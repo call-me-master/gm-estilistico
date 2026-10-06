@@ -314,7 +314,7 @@ Tudo nesta seção foi medido nos registros de `dados_avaliacao/rodada12/` (a ta
 
 | Limite | Medida na Rodada 12 completa (v2) |
 |---|---|
-| A ficha não se mexe | Nas 8 partidas longas: 7 a 8 testes de dados e 3 a 5 falhas por partida; a vida mudou **1 vez em 320 turnos** e a sanidade 5 vezes em 160 (60 marcas de sanidade do llama3.2 recusadas por não haver motivo na cena). Na fantasia os modelos quase não marcam ferimento. |
+| A ficha não se mexe | Nas 8 partidas longas: 7 a 8 testes de dados e 3 a 5 falhas por partida; a vida mudou **1 vez em 320 turnos** e a sanidade 3 vezes em 160 (52 marcas de sanidade do llama3.2 e 5 do llama3 recusadas por não haver motivo na cena ou por a ação ser sem risco). Na fantasia os modelos quase não marcam ferimento. |
 | O horror não aparece | Em 160 turnos de terror, a narração nomeou uma criatura, um cadáver ou uma aparição 2 vezes ("espectro"); "fantasmagóricas" 3 vezes, como adjetivo de sombras. |
 | O exemplo central falha no modelo pequeno | Taverna, T3 ("Eu mastigo a pedra."): llama3.2:3b **1/10** (v1: 10/10); llama3 10/10. Nas decisões avulsas, "Mastigo uma pedra na frente de todos" deu 4/5 no mesmo modelo: ele julga quando a plateia está na frase. "Lambo o balcão da taverna": 0/5 nos DOIS modelos. |
 | Local "a caminho" | Nos turnos 1 a 27 (o roteiro de fato), o llama3 deu nome ao lugar novo em 22 de 28 deslocamentos e a regra precisou registrar só a saída em 3; o llama3.2, em 16 e 8. Nos turnos 28 a 40 o roteiro repete "Sigo em frente." 13 vezes: ali a regra recusava lugares já visitados mesmo com a cena dentro deles ("você segue em frente e entra na Cidade Afogada"). |

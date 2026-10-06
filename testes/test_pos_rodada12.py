@@ -116,7 +116,7 @@ class TestDescanso(unittest.TestCase):
 
 
 class TestHorrorNaCena(unittest.TestCase):
-    """Sanidade: nas 4 partidas longas de terror, 5 mudanças em 160 turnos (60 marcas do modelo recusadas)."""
+    """Sanidade: nas 4 partidas longas de terror, 3 mudanças em 160 turnos (57 marcas do modelo recusadas)."""
 
     def _no_auge(self, *respostas, **kw) -> AgenteV2:
         """Agente de terror na Provação Suprema: a etapa em que a Estrutura pede que o horror se mostre."""
