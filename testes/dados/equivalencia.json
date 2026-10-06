@@ -1,0 +1,36 @@
+{
+  "revisao": "30b508a930",
+  "contagem": {
+    "acoes_no_lexico": 79,
+    "narracoes_na_politica": 5092,
+    "turnos_bancada": 1216,
+    "turnos_longas": 1051,
+    "turnos_casos_especiais": 1331,
+    "turnos_replay": 5820
+  },
+  "impressoes": {
+    "lexico": "94f8bc772f7284b484b3",
+    "politica": "2cb4f25fb1ed46f26694",
+    "contrato": "791919fa8045ab438f0d",
+    "bancada_v1": "9a49f182107ab08a7f28",
+    "bancada_v2": "172278b3655cf65cc027",
+    "longas_v1": "99aa1111e734b6f71549",
+    "longas_v2": "90565e365f2fc7326c68",
+    "criacao": "ce5b66617c6a530406b2",
+    "partida_salva": "c61997bedd1a827a8466",
+    "casos_especiais": "bf663145a9827b9cc36d",
+    "replay_curto_gravado_sem_dados": "d99ebf11a643924d76c9",
+    "replay_longo_gravado_sem_dados": "adfe7dbef2577a5f5a12",
+    "replay_curto_gravado_com_dados": "76334a843c9189cc4b7b",
+    "replay_longo_gravado_com_dados": "22569119c90646451a47",
+    "replay_curto_marca_tudo_sem_dados": "451543586a3f39d0fe72",
+    "replay_longo_marca_tudo_sem_dados": "bacaa16a2bdbea9b0a14",
+    "replay_curto_marca_tudo_com_dados": "d43c712bfa7e7cc75195",
+    "replay_longo_marca_tudo_com_dados": "1595ddc44313edce8dbe",
+    "replay_curto_nao_marca_sem_dados": "3df441b818892f84893a",
+    "replay_longo_nao_marca_sem_dados": "8c9296fcdc7be687b6e9",
+    "replay_curto_nao_marca_com_dados": "c009b8e7164d4028076b",
+    "replay_longo_nao_marca_com_dados": "97c9f4b563bf15db899f",
+    "prompts": "59dd3c55dd3e4822a911"
+  }
+}

@@ -1,0 +1,278 @@
+{
+  "reputacao_social": 0,
+  "status_npcs": {},
+  "inventario_jogador": [
+    "tocha",
+    "corda de cânhamo"
+  ],
+  "flags_jogador": {},
+  "historico_eventos": [
+    {
+      "descricao": "etapa concluída: Mundo Comum (limite de turnos da etapa)",
+      "timestamp": 1791328275.0683243,
+      "consequencias": {}
+    },
+    {
+      "descricao": "deslocou-se para: a caminho (saiu de portão em ruínas) (saída registrada pela regra)",
+      "timestamp": 1791328275.074336,
+      "consequencias": {}
+    },
+    {
+      "descricao": "etapa concluída: Chamado à Aventura (limite de turnos da etapa)",
+      "timestamp": 1791328275.074346,
+      "consequencias": {}
+    },
+    {
+      "descricao": "etapa concluída: Recusa do Chamado (limite de turnos da etapa)",
+      "timestamp": 1791328275.082046,
+      "consequencias": {}
+    },
+    {
+      "descricao": "Bram entrou para a crew",
+      "timestamp": 1791328275.0860348,
+      "consequencias": {}
+    }
+  ],
+  "ficha": {
+    "nome": "Dorn Varra",
+    "conceito": "pirata arrependido",
+    "historia": "Procura o feiticeiro que transformou sua cidade natal em pedra numa única noite.",
+    "forca": 3,
+    "agilidade": 3,
+    "intelecto": 3,
+    "vida_max": 8,
+    "sanidade_max": 0,
+    "vida": 8,
+    "sanidade": 0,
+    "sistema": "fantasia",
+    "classe": "mago",
+    "atributos": {
+      "forca": 8,
+      "destreza": 13,
+      "constituicao": 14,
+      "inteligencia": 15,
+      "sabedoria": 12,
+      "carisma": 10
+    }
+  },
+  "cenario": {
+    "titulo": "O Portão da Cidade Afogada",
+    "local_inicial": "portão em ruínas",
+    "resumo": "Ao entardecer, a maré baixa revela o portão de uma cidade que o mar engoliu há mil anos."
+  },
+  "localizacao_atual": "a caminho (saiu de portão em ruínas)",
+  "turnos_recentes": [
+    {
+      "entrada": "Tento convencer quem encontrei a me ajudar.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move."
+    },
+    {
+      "entrada": "Sigo as pistas mais adiante.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move."
+    },
+    {
+      "entrada": "Enfrento o que bloqueia o caminho.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move."
+    }
+  ],
+  "historico_turnos": [
+    {
+      "n": 1,
+      "entrada": "(abertura)",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Mundo Comum"
+    },
+    {
+      "n": 2,
+      "entrada": "Digo a quem estiver por perto que me chamo Dorn Varra e que procuro meu irmão, Tomé, desaparecido há semanas.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Mundo Comum"
+    },
+    {
+      "n": 3,
+      "entrada": "Observo o lugar com atenção.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Mundo Comum"
+    },
+    {
+      "n": 4,
+      "entrada": "Pergunto o que de estranho tem acontecido por aqui.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Mundo Comum"
+    },
+    {
+      "n": 5,
+      "entrada": "Aceito investigar o que está acontecendo.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "testes": [
+        {
+          "tipo": "acao",
+          "atributo": "inteligencia",
+          "rotulo": "Inteligência",
+          "dado": "d20",
+          "rolagem": 11,
+          "bonus": 4,
+          "total": 15,
+          "alvo": 12,
+          "sucesso": true,
+          "grau": ""
+        }
+      ],
+      "etapa": "Mundo Comum"
+    },
+    {
+      "n": 6,
+      "entrada": "Hesito e pergunto quais são os riscos.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Chamado à Aventura"
+    },
+    {
+      "n": 7,
+      "entrada": "Procuro alguém que conheça a história deste lugar e peço conselho.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "etapa": "Chamado à Aventura"
+    },
+    {
+      "n": 8,
+      "entrada": "Examino com cuidado o que essa pessoa me mostrou.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "portão em ruínas",
+      "testes": [
+        {
+          "tipo": "acao",
+          "atributo": "inteligencia",
+          "rotulo": "Inteligência",
+          "dado": "d20",
+          "rolagem": 5,
+          "bonus": 4,
+          "total": 9,
+          "alvo": 12,
+          "sucesso": false,
+          "grau": ""
+        }
+      ],
+      "etapa": "Chamado à Aventura"
+    },
+    {
+      "n": 9,
+      "entrada": "Sigo para o lugar de onde vem o perigo.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "etapa": "Chamado à Aventura"
+    },
+    {
+      "n": 10,
+      "entrada": "Avanço com cautela pelo caminho desconhecido.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "etapa": "Recusa do Chamado"
+    },
+    {
+      "n": 11,
+      "entrada": "Pergunto se alguém aqui sabe algo sobre a pessoa que eu procuro.",
+      "narrativa": "Você repete o que já tinha dito: “me chamo Dorn Varra e que procuro meu irmão, Tomé, desaparecido há semanas”. Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "etapa": "Recusa do Chamado"
+    },
+    {
+      "n": 12,
+      "entrada": "Me escondo quando ouço alguém se aproximando.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "testes": [
+        {
+          "tipo": "acao",
+          "atributo": "destreza",
+          "rotulo": "Destreza",
+          "dado": "d20",
+          "rolagem": 13,
+          "bonus": 1,
+          "total": 14,
+          "alvo": 12,
+          "sucesso": true,
+          "grau": ""
+        }
+      ],
+      "etapa": "Recusa do Chamado"
+    },
+    {
+      "n": 13,
+      "entrada": "Tento convencer quem encontrei a me ajudar.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "testes": [
+        {
+          "tipo": "acao",
+          "atributo": "carisma",
+          "rotulo": "Carisma",
+          "dado": "d20",
+          "rolagem": 2,
+          "bonus": 0,
+          "total": 2,
+          "alvo": 12,
+          "sucesso": false,
+          "grau": ""
+        }
+      ],
+      "etapa": "Recusa do Chamado"
+    },
+    {
+      "n": 14,
+      "entrada": "Sigo as pistas mais adiante.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "etapa": "Encontro com o Mentor"
+    },
+    {
+      "n": 15,
+      "entrada": "Enfrento o que bloqueia o caminho.",
+      "narrativa": "Você faz o que pretendia. O lugar continua como antes, e ninguém se move.",
+      "local": "a caminho (saiu de portão em ruínas)",
+      "etapa": "Encontro com o Mentor"
+    }
+  ],
+  "objetos_no_local": {},
+  "crew": [
+    {
+      "nome": "Bram",
+      "papel": "guarda",
+      "sistema": "fantasia",
+      "classe": "guerreiro",
+      "atributos": {
+        "forca": 15,
+        "constituicao": 14,
+        "destreza": 13,
+        "sabedoria": 12,
+        "carisma": 10,
+        "inteligencia": 8
+      },
+      "vida_max": 12,
+      "vida": 12,
+      "sanidade_max": 0,
+      "sanidade": 0
+    }
+  ],
+  "jornada": {
+    "atual": "Encontro com o Mentor",
+    "concluidas": [
+      "Mundo Comum",
+      "Chamado à Aventura",
+      "Recusa do Chamado"
+    ],
+    "turnos_na_etapa": 2
+  },
+  "limitar_reputacao": true,
+  "fatos_jogador": [
+    {
+      "n": 2,
+      "texto": "Digo a quem estiver por perto que me chamo Dorn Varra e que procuro meu irmão, Tomé, desaparecido há semanas."
+    }
+  ]
+}
