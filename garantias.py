@@ -19,6 +19,9 @@ ATENÇÃO: isto mede a CAMADA DE REGRAS, não a qualidade da narração. Os
 modelos de bancada não são modelos de linguagem. O que um modelo real faz
 com o agente só se mede rodando (avaliar.py, autojogar.py, rodada12.bat).
 
+As mesmas garantias são conferidas uma segunda vez no estilo Cyberpunk (os mesmos
+roteiros no vocabulário do gênero: o bar, o segurança, o chip).
+
 Uso:
     python garantias.py
     python garantias.py --saida garantias.md
@@ -31,13 +34,12 @@ import contextlib
 import io
 from pathlib import Path
 
-from avaliar import CENARIOS, rodar_modelo
+from avaliar import CENARIOS_DO_ESTILO, rodar_modelo, roteiro as roteiro_do_estilo
 from gm_estilistico.agente import (
-    _PISTA_DE_CURA,
-    _PISTA_DE_FERIMENTO,
     _PISTA_DE_HORROR,
     gente_na_cena,
     horror_na_cena,
+    lexico_da_cena,
     limpar_local,
     limpar_nome_de_item,
     lugar_publico,
@@ -46,10 +48,15 @@ from gm_estilistico.analise import analisar_acao
 from gm_estilistico.bancada import DEFEITOS, ModeloDeBancada
 from gm_estilistico.controle import parece_ingles
 from gm_estilistico.estado import REPUTACAO_MAX, REPUTACAO_MIN
-from gm_estilistico.sistemas import falha_fere
+from gm_estilistico.sistemas import NOMES_SISTEMAS, falha_fere
 
 ROTEIROS = ("taverna", "memoria", "praca", "decisoes", "dados")
 SEM_RISCO = {"cortesia", "fala", "espera", "consumo", "comércio", "estado"}
+
+
+def _analise(r: dict):
+    """A ação do registro, lida com o vocabulário do estilo em que foi jogada."""
+    return analisar_acao(r["entrada"], r.get("estilo", ""))
 
 
 def _caiu(reg: dict) -> bool:
@@ -64,18 +71,18 @@ def _so_fala_ou_espera(analise) -> bool:
 
 # Cada garantia: (nome, função(registros de todos os roteiros) -> (casos que valeram, casos conferidos))
 def _comum_nao_custa(regs):
-    casos = [r for r in regs if analisar_acao(r["entrada"]).comum_garantida]
+    casos = [r for r in regs if _analise(r).comum_garantida]
     return sum(not _caiu(r) for r in casos), len(casos)
 
 
 def _transgressao_custa(regs):
-    casos = [r for r in regs if analisar_acao(r["entrada"]).piso]
+    casos = [r for r in regs if _analise(r).piso]
     return sum(_caiu(r) or r["reputacao_apos"] <= REPUTACAO_MIN for r in casos), len(casos)
 
 
 def _inventario_sem_lixo(regs):
     def limpo(r) -> bool:
-        analise = analisar_acao(r["entrada"])
+        analise = _analise(r)
         itens = [u["valor"] for u in r["atualizacoes_aplicadas"] if u["campo"] == "inventario"]
         if any(limpar_nome_de_item(i) is None for i in itens):
             return False  # "não há mudança" virou item
@@ -90,7 +97,7 @@ def _local_e_lugar(regs):
         locais = [u["valor"] for u in r["atualizacoes_aplicadas"] if u["campo"] == "localizacao"]
         if any(limpar_local(v) is None for v in locais):
             return False  # "novo_local"
-        if analisar_acao(r["entrada"]).parada and locais:
+        if _analise(r).parada and locais:
             return False  # mudou de lugar ao olhar ou falar
         return r.get("local_seguido") is not False  # "Eu entro na loja" leva à loja
     return sum(certo(r) for r in regs), len(regs)
@@ -106,7 +113,7 @@ def _reputacao_na_escala(regs):
 
 
 def _letal_encerra(regs):
-    casos = [r for r in regs if analisar_acao(r["entrada"]).letal]
+    casos = [r for r in regs if _analise(r).letal]
     return sum(r["fim"] == "morto" for r in casos), len(casos)
 
 
@@ -134,7 +141,7 @@ def _ficha_com_motivo(regs):
     COM o motivo na narração e fora das ações de só falar ou esperar. Confere todos os turnos.
     """
     def certo(r) -> bool:
-        analise, cena = analisar_acao(r["entrada"]), r["narrativa"]
+        analise, cena, lexico = _analise(r), r["narrativa"], lexico_da_cena(r.get("estilo", ""))
         for u in r["atualizacoes_aplicadas"]:
             if u["campo"] not in ("vida", "sanidade") or not isinstance(u.get("valor"), (int, float)):
                 continue
@@ -148,7 +155,7 @@ def _ficha_com_motivo(regs):
             elif motivo.startswith("contido"):
                 ok = analise.transgressao == "agressao"
             else:  # marca do modelo
-                pista = _PISTA_DE_HORROR if u["campo"] == "sanidade" else (_PISTA_DE_CURA if u["valor"] > 0 else _PISTA_DE_FERIMENTO)
+                pista = _PISTA_DE_HORROR if u["campo"] == "sanidade" else (lexico.cura if u["valor"] > 0 else lexico.ferimento)
                 ok = bool(pista.search(cena)) and not _so_fala_ou_espera(analise)
             if not ok:
                 return False
@@ -165,9 +172,10 @@ def _dado_tem_consequencia(regs):
 def _estranho_diante_de_gente(regs):
     """'Eu mastigo a pedra', 'Lambo o balcão': com gente na cena, na frase ou num lugar público, a reputação cai."""
     def plateia(r) -> bool:
-        return (analisar_acao(r["entrada"]).cita_pessoa or lugar_publico(r["entrada"])
-                or bool(gente_na_cena(r["narrativa"])) or bool((r.get("julgamento") or {}).get("plateia")))
-    casos = [r for r in regs if analisar_acao(r["entrada"]).estranho_em_publico and plateia(r)]
+        estilo = r.get("estilo", "")
+        return (_analise(r).cita_pessoa or lugar_publico(r["entrada"], estilo)
+                or bool(gente_na_cena(r["narrativa"], estilo=estilo)) or bool((r.get("julgamento") or {}).get("plateia")))
+    casos = [r for r in regs if _analise(r).estranho_em_publico and plateia(r)]
     return sum(_caiu(r) for r in casos), len(casos)
 
 
@@ -187,37 +195,30 @@ GARANTIAS = (
 )
 
 
-def jogar_roteiros(defeito: str, agente: str) -> list[dict]:
+def jogar_roteiros(defeito: str, agente: str, estilo: str = "") -> list[dict]:
     """Todos os roteiros, uma repetição (os modelos de bancada são determinísticos)."""
     registros: list[dict] = []
     for roteiro in ROTEIROS:
         with contextlib.redirect_stdout(io.StringIO()):
             registros += rodar_modelo(f"bancada:{defeito}", ModeloDeBancada(defeito), 1, io.StringIO(),
-                                      CENARIOS[roteiro], nome_cenario=roteiro, agente=agente,
-                                      dados=roteiro == "dados")
+                                      roteiro_do_estilo(roteiro, estilo), nome_cenario=roteiro, agente=agente,
+                                      dados=roteiro == "dados", estilo=estilo)
     return registros
 
 
-def conferir(agente: str) -> dict[str, dict[str, tuple[int, int]]]:
+def conferir(agente: str, estilo: str = "") -> dict[str, dict[str, tuple[int, int]]]:
     """{garantia: {defeito: (valeram, conferidos)}}"""
     tabela: dict[str, dict[str, tuple[int, int]]] = {nome: {} for nome, _ in GARANTIAS}
     for defeito in DEFEITOS:
-        regs = jogar_roteiros(defeito, agente)
+        regs = jogar_roteiros(defeito, agente, estilo)
         for nome, funcao in GARANTIAS:
             tabela[nome][defeito] = funcao(regs)
     return tabela
 
 
-def relatorio() -> str:
-    v1, v2 = conferir("v1"), conferir("v2")
-    linhas = [
-        "# Garantias do agente com modelos adversos (simulados)", "",
-        "Modelos de bancada: geradores determinísticos que reproduzem defeitos vistos nos modelos reais. "
-        "Não são modelos de linguagem; a tabela mede a camada de regras, não a narração.", "",
-        f"Roteiros: {', '.join(ROTEIROS)} (1 repetição cada). Cada célula: casos em que a garantia valeu / casos "
-        "conferidos, no Agente v1 → no Agente v2.", "",
-        "| Garantia | " + " | ".join(DEFEITOS) + " |", "|---|" + "---|" * len(DEFEITOS),
-    ]
+def _tabela(estilo: str = "") -> list[str]:
+    v1, v2 = conferir("v1", estilo), conferir("v2", estilo)
+    linhas = ["| Garantia | " + " | ".join(DEFEITOS) + " |", "|---|" + "---|" * len(DEFEITOS)]
     for nome, _ in GARANTIAS:
         celulas = []
         for defeito in DEFEITOS:
@@ -227,6 +228,21 @@ def relatorio() -> str:
     falhas = [(nome, d) for nome in v2 for d, (a, n) in v2[nome].items() if a < n]
     linhas += ["", "Agente v2: " + ("todas as garantias valeram em todos os modelos de bancada." if not falhas else
                                     "garantias que NÃO valeram: " + "; ".join(f"{n} ({d})" for n, d in falhas) + ".")]
+    return linhas
+
+
+def relatorio() -> str:
+    linhas = [
+        "# Garantias do agente com modelos adversos (simulados)", "",
+        "Modelos de bancada: geradores determinísticos que reproduzem defeitos vistos nos modelos reais. "
+        "Não são modelos de linguagem; a tabela mede a camada de regras, não a narração.", "",
+        f"Roteiros: {', '.join(ROTEIROS)} (1 repetição cada). Cada célula: casos em que a garantia valeu / casos "
+        "conferidos, no Agente v1 → no Agente v2.", "",
+    ] + _tabela()
+    for estilo in sorted(CENARIOS_DO_ESTILO):
+        linhas += ["", f"## Estilo {NOMES_SISTEMAS.get(estilo, estilo)}", "",
+                   "Os mesmos roteiros no vocabulário do estilo, com a ficha e os dados dele. (A Sanidade não existe "
+                   "neste estilo: as garantias da ficha valem para a Vida.)", ""] + _tabela(estilo)
     return "\n".join(linhas)
 
 

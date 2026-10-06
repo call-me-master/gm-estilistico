@@ -18,13 +18,22 @@ from dataclasses import dataclass, field
 
 from .estado import TAMANHO_MAX_HISTORIA, FichaPersonagem
 from .sistemas import (
+    ATRIBUTOS_CYBERPUNK,
     ATRIBUTOS_FANTASIA,
+    BONUS_DO_PAPEL,
+    BONUS_PROFICIENCIA,
     CLASSES,
+    CYBERPUNK,
     FANTASIA,
+    NOMES_CYBERPUNK,
     NOMES_FANTASIA,
+    PAPEIS,
+    SIGLAS_CYBERPUNK,
+    SIGLAS_FANTASIA,
     TERROR,
     modificador,
     pv_maximos,
+    vida_do_papel,
 )
 
 ATRIBUTOS = ("forca", "agilidade", "intelecto")
@@ -120,6 +129,24 @@ HISTORIAS_FANTASIA = [
 ]
 
 
+# ============================================================ Cyberpunk ===
+# Quatro atributos de 2 a 8, 20 pontos (um ponto custa um ponto), e um papel no lugar da classe.
+PONTOS_CYBERPUNK = 20
+ITENS_CYBERPUNK = [
+    "pistola (8 balas)", "faca de cerâmica", "deck de invasão", "kit de ferramentas", "kit médico",
+    "lanterna tática", "chip de crédito", "óculos de visão noturna", "cabo de fibra", "drone de bolso",
+    "máscara filtradora", "cartão de acesso falso",
+]
+NOMES_ALEATORIOS_CYBERPUNK = ["Rin Takeda", "Dante Moreau", "Iara Voss", "Kato Almeida", "Nyx Ferreira"]
+CONCEITOS_CYBERPUNK = ["ex-segurança de corporação", "invasora de redes de aluguel", "médico de clínica clandestina",
+                       "contrabandista de chips", "detetive particular falido"]
+HISTORIAS_CYBERPUNK = [
+    "Foi demitido da corporação na noite em que o laboratório pegou fogo; guarda um crachá que ainda abre uma porta.",
+    "Deve dinheiro a quem pagou pelo implante que salvou sua vida, e o prazo acabou ontem.",
+    "Procura a irmã, que entrou num prédio da Zona Alta para uma entrevista de emprego e não apareceu em câmera nenhuma depois.",
+]
+
+
 @dataclass(frozen=True)
 class RegrasDeCriacao:
     """O que a tela de criação precisa saber de cada estilo (a interface é uma só)."""
@@ -134,6 +161,34 @@ class RegrasDeCriacao:
     itens: list
     n_itens: int = N_ITENS_INICIAIS
     classes: dict = field(default_factory=dict)  # {} = sem classe
+    rotulo_da_classe: str = "classe"  # no Cyberpunk a escolha se chama "papel"
+
+    def _tabela(self) -> dict:
+        """As classes (ou papéis) deste estilo, com as regras de cada uma."""
+        return PAPEIS if self.sistema == CYBERPUNK else (CLASSES if self.sistema == FANTASIA else {})
+
+    def descricao_da_classe(self, chave: str) -> str:
+        """Linha mostrada na criação quando o jogador escolhe a classe ou o papel."""
+        c = self._tabela().get(chave)
+        if c is None:
+            return ""
+        if self.sistema == CYBERPUNK:
+            siglas = "/".join(SIGLAS_CYBERPUNK[a] for a in c.proficiencias)
+            return (f"{c.nome}: {c.descricao}. Vida {c.pv_base} + Corpo. "
+                    f"Bônus do papel (+{BONUS_DO_PAPEL}) em testes de {siglas}.")
+        siglas = "/".join(SIGLAS_FANTASIA[a] for a in c.proficiencias)
+        return (f"{c.nome}: {c.descricao}. PV {c.pv_base} + CON. "
+                f"Proficiência (+{BONUS_PROFICIENCIA}) em testes de {siglas}.")
+
+    def titulo_dos_atributos(self) -> str:
+        if self.sistema == FANTASIA:
+            return "ATRIBUTOS (compra por pontos: 8 a 15)"
+        if self.sistema == CYBERPUNK:
+            return f"ATRIBUTOS ({self.minimo} a {self.maximo}; d10 + atributo contra a dificuldade)"
+        return "ATRIBUTOS"
+
+    def valor_exibido(self, valor: int) -> str:
+        return f"{valor} ({modificador(valor):+d})" if self.sistema == FANTASIA else str(valor)
 
     def custo(self, atributos: dict[str, int]) -> int:
         if self.sistema == FANTASIA:
@@ -143,16 +198,20 @@ class RegrasDeCriacao:
     def iniciais(self, classe: str = "") -> dict[str, int]:
         if self.sistema == FANTASIA and classe in CLASSES:
             return dict(CLASSES[classe].sugestao)
+        if self.sistema == CYBERPUNK:
+            if classe in PAPEIS:
+                return dict(PAPEIS[classe].sugestao)
+            return {a: self.pontos // len(self.atributos) for a in self.atributos}  # 5/5/5/5: ficha equilibrada
         return {a: self.minimo for a in self.atributos}
 
     def problemas(self, nome: str, atributos: dict[str, int], itens: list[str], classe: str = "") -> list[str]:
-        if self.sistema != FANTASIA:
+        if not self.classes:
             return problemas_da_criacao(nome, atributos, itens)
         problemas = []
         if not nome.strip():
             problemas.append("dê um nome ao personagem")
-        if classe not in CLASSES:
-            problemas.append("escolha uma classe")
+        if classe not in self._tabela():
+            problemas.append("escolha um papel" if self.sistema == CYBERPUNK else "escolha uma classe")
         for a in self.atributos:
             if not self.minimo <= atributos.get(a, 0) <= self.maximo:
                 problemas.append(f"{self.nomes[a]} deve ficar entre {self.minimo} e {self.maximo}")
@@ -169,7 +228,7 @@ class RegrasDeCriacao:
 
     def criar(self, nome: str, conceito: str, atributos: dict[str, int], itens: list[str],
               historia: str = "", classe: str = "") -> FichaPersonagem:
-        if self.sistema != FANTASIA:
+        if not self.classes:
             return criar_ficha(nome, conceito, atributos, itens, historia)
         problemas = self.problemas(nome, atributos, itens, classe)
         if problemas:
@@ -177,12 +236,17 @@ class RegrasDeCriacao:
         return FichaPersonagem(
             nome=nome.strip(), conceito=conceito.strip(),
             historia=" ".join(historia.split())[:TAMANHO_MAX_HISTORIA],
-            sistema=FANTASIA, classe=classe, atributos={a: atributos[a] for a in self.atributos},
+            sistema=self.sistema, classe=classe, atributos={a: atributos[a] for a in self.atributos},
         )
 
     def aleatorio(self, rng: random.Random | None = None) -> dict:
         """Personagem válido para uma partida rápida: nome, conceito, classe, atributos, itens, historia."""
         rng = rng or random.Random()
+        if self.sistema == CYBERPUNK:
+            papel = rng.choice(sorted(PAPEIS))
+            return dict(nome=rng.choice(NOMES_ALEATORIOS_CYBERPUNK), conceito=rng.choice(CONCEITOS_CYBERPUNK),
+                        classe=papel, atributos=self.iniciais(papel), itens=rng.sample(self.itens, self.n_itens),
+                        historia=rng.choice(HISTORIAS_CYBERPUNK))
         if self.sistema != FANTASIA:
             nome, conceito, atributos, itens = personagem_aleatorio(rng)
             return dict(nome=nome, conceito=conceito, classe="", atributos=atributos, itens=itens,
@@ -193,6 +257,11 @@ class RegrasDeCriacao:
                     historia=rng.choice(HISTORIAS_FANTASIA))
 
     def derivados(self, atributos: dict[str, int], classe: str = "") -> str:
+        if self.sistema == CYBERPUNK:
+            papel = PAPEIS.get(classe)
+            vida = vida_do_papel(classe, atributos.get("corpo", self.minimo)) if papel else "—"
+            bonus = ("  Bônus do papel: " + ", ".join(NOMES_CYBERPUNK[a] for a in papel.proficiencias)) if papel else ""
+            return f"Vida máx.: {vida}{bonus}"
         if self.sistema == FANTASIA:
             mods = "  ".join(f"{self.nomes[a][:3].upper()} {modificador(atributos.get(a, 10)):+d}" for a in self.atributos)
             pv = pv_maximos(classe, atributos.get("constituicao", 10)) if classe in CLASSES else "—"
@@ -215,5 +284,12 @@ REGRAS = {
          "constituicao": "resistir; aumenta os PV", "inteligencia": "investigar, decifrar, magia",
          "sabedoria": "perceber, rastrear, fé", "carisma": "convencer, enganar, intimidar"},
         8, 15, PONTOS_FANTASIA, ITENS_FANTASIA, classes={k: c.nome for k, c in CLASSES.items()},
+    ),
+    CYBERPUNK: RegrasDeCriacao(
+        CYBERPUNK, ATRIBUTOS_CYBERPUNK, NOMES_CYBERPUNK,
+        {"corpo": "brigar, arrombar, aguentar; aumenta a Vida", "reflexos": "atirar, esquivar, furtividade, pilotar",
+         "tecnica": "invadir sistemas, consertar, tratar ferimentos", "atitude": "convencer, blefar, intimidar, negociar"},
+        2, 8, PONTOS_CYBERPUNK, ITENS_CYBERPUNK, classes={k: c.nome for k, c in PAPEIS.items()},
+        rotulo_da_classe="papel",
     ),
 }

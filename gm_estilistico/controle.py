@@ -31,6 +31,7 @@ from .estado import (
 from .geracao import ModuloDeGeracao, RespostaGeracao
 from .narrativa import GrafoDaJornada
 from .sistemas import (
+    CYBERPUNK,
     FANTASIA,
     MAX_COMPANHEIROS,
     TERROR,
@@ -88,6 +89,12 @@ _INTRO_FANTASIA = (
     "estado do mundo. Narre em segunda pessoa, com ação direta, vigorosa e "
     "visual, seguindo o estilo do gênero. "
 )
+_INTRO_CYBERPUNK = (
+    "Você é o Mestre de Jogo (GM) de um RPG cyberpunk (megacidade, corporações, "
+    "hackers, implantes e crime). O cenário, o local atual, a ficha do personagem "
+    "e os turnos anteriores estão no estado do mundo. Narre em segunda pessoa, em "
+    "tom noir, seco e urbano, seguindo o estilo do gênero. "
+)
 _CONTINUIDADE = (
     "Continue a partir do "
     "último turno: mantenha o LOCAL ATUAL e o clima coerentes — só mude "
@@ -104,6 +111,12 @@ _ATRIBUTOS_FANTASIA = (
     "arrombar; Destreza: esquiva, furtividade e arcos; Constituição: resistir; "
     "Inteligência: investigar e magia; Sabedoria: perceber e rastrear; "
     "Carisma: convencer e intimidar).\n\n"
+)
+_ATRIBUTOS_CYBERPUNK = (
+    "Considere o papel e os atributos da ficha ao narrar (Corpo: brigar, arrombar "
+    "e aguentar; Reflexos: atirar, esquivar, furtividade e pilotar; Técnica: "
+    "invadir sistemas, consertar e tratar ferimentos; Atitude: convencer, blefar "
+    "e intimidar).\n\n"
 )
 _REGRAS_DE_ESTADO = (
     "Critério para atualizar o estado: só inclua uma entrada em "
@@ -141,6 +154,13 @@ _FICHA_FANTASIA = (
     "letais podem matar o personagem: se a narração descrever a morte, "
     "inclua 'morte' com a causa (a partida termina).\n\n"
 )
+_FICHA_CYBERPUNK = (
+    "Ficha: se a narração descrever um ferimento, inclua 'vida' negativa (de -1 "
+    "a -5); uma cura concreta (kit médico, estimulante, descanso) é 'vida' "
+    "positiva. Não há Sanidade neste jogo: nunca use o campo 'sanidade'. Não "
+    "narre dano sem registrá-lo. Ações letais podem matar o personagem: se a "
+    "narração descrever a morte, inclua 'morte' com a causa (a partida termina).\n\n"
+)
 _FINAL = (
     "A narração é a história, não a ficha: nunca cite termos de jogo (reputação, "
     "vida, sanidade, PV, pontos, atributos, testes, dados); mostre as consequências "
@@ -157,7 +177,11 @@ PROMPT_SISTEMA_PADRAO = _INTRO_TERROR + _CONTINUIDADE + _ATRIBUTOS_TERROR + _REG
 PROMPT_SISTEMA_FANTASIA = (
     _INTRO_FANTASIA + _CONTINUIDADE + _ATRIBUTOS_FANTASIA + _REGRAS_DE_ESTADO + _FICHA_FANTASIA + _FINAL
 )
-PROMPTS_POR_SISTEMA = {TERROR: PROMPT_SISTEMA_PADRAO, FANTASIA: PROMPT_SISTEMA_FANTASIA}
+PROMPT_SISTEMA_CYBERPUNK = (
+    _INTRO_CYBERPUNK + _CONTINUIDADE + _ATRIBUTOS_CYBERPUNK + _REGRAS_DE_ESTADO + _FICHA_CYBERPUNK + _FINAL
+)
+PROMPTS_POR_SISTEMA = {TERROR: PROMPT_SISTEMA_PADRAO, FANTASIA: PROMPT_SISTEMA_FANTASIA,
+                       CYBERPUNK: PROMPT_SISTEMA_CYBERPUNK}
 
 # O jogador precisa PEDIR para alguém entrar no grupo (o modelo não recruta sozinho).
 INTENCAO_DE_RECRUTAR = re.compile(
@@ -258,15 +282,21 @@ _SUCESSO = re.compile(
 )
 
 
-def coerencia_com_dado(narrativa: str, sucesso: bool) -> bool | None:
+def coerencia_com_dado(narrativa: str, sucesso: bool, falha_do_estilo: re.Pattern | None = None,
+                       sucesso_do_estilo: re.Pattern | None = None) -> bool | None:
     """
     Heurística: a narração indica falha ou sucesso? True se bate com o dado,
     False se contradiz, None se ambígua (indica as duas coisas ou nenhuma).
+    Um estilo pode acrescentar as suas expressões ("acesso negado", "acesso liberado").
     """
     falha = bool(_FALHA.search(narrativa))
     # "você tenta decifrar" não é sucesso: tira o verbo que vem depois de "tenta"
     sem_tentativa = re.sub(r"\btent(a|ou|ando)\s+\S+", " ", _FALHA.sub(" ", narrativa), flags=re.IGNORECASE)
     exito = bool(_SUCESSO.search(sem_tentativa))
+    if falha_do_estilo is not None:
+        falha = falha or bool(falha_do_estilo.search(narrativa))
+    if sucesso_do_estilo is not None:
+        exito = exito or bool(sucesso_do_estilo.search(sem_tentativa))
     if falha == exito:
         return None
     return exito if sucesso else falha
@@ -367,7 +397,7 @@ class LoopDeJogo:
         """
         memoria_longa=False desliga a recuperação de turnos antigos (comparação na avaliação).
         dados=False desliga os testes de dados (a avaliação da Rodada 5 rodou sem eles).
-        prompt_sistema=None usa o prompt do estilo da ficha (terror ou fantasia).
+        prompt_sistema=None usa o prompt do estilo da ficha (terror, fantasia ou cyberpunk).
         """
         self.gerador = gerador
         self.memoria_longa = memoria_longa

@@ -23,15 +23,21 @@ from pathlib import Path
 from typing import Any
 
 from .sistemas import (
-    CLASSES,
+    ATRIBUTOS_CYBERPUNK,
+    CYBERPUNK,
     FANTASIA,
     MAX_COMPANHEIROS,
+    NOMES_CYBERPUNK,
     NOMES_TERROR,
     NOMES_FANTASIA,
+    SEM_SANIDADE,
+    SIGLAS_CYBERPUNK,
     SIGLAS_FANTASIA,
     TERROR,
+    classe_ou_papel,
     modificador,
     pv_maximos,
+    vida_do_papel,
 )
 
 # Limiar da "condição de evento" (Yu et al., 2025): reputação ABAIXO deste
@@ -80,6 +86,8 @@ class FichaPersonagem:
     Ficha do personagem. sistema="terror": Vida e Sanidade + Força, Agilidade
     e Intelecto (1 a 5). sistema="fantasia": classe, PV (guardados em vida) e
     seis atributos (8 a 15) em `atributos`; não há Sanidade (sanidade_max = 0).
+    sistema="cyberpunk": papel (guardado em `classe`), Vida e quatro atributos
+    (2 a 8) em `atributos`; também sem Sanidade.
     """
 
     nome: str = "Investigador"
@@ -93,13 +101,17 @@ class FichaPersonagem:
     vida: int = -1  # -1 = começa cheia
     sanidade: int = -1
     sistema: str = TERROR
-    classe: str = ""  # só na fantasia (chave de CLASSES)
-    atributos: dict[str, int] = field(default_factory=dict)  # só na fantasia
+    classe: str = ""  # fantasia: chave de CLASSES; cyberpunk: chave de PAPEIS
+    atributos: dict[str, int] = field(default_factory=dict)  # fantasia e cyberpunk
 
     def __post_init__(self) -> None:
         if self.sistema == FANTASIA:
             if self.vida_max <= 0:
                 self.vida_max = pv_maximos(self.classe, self.atributos.get("constituicao", 10))
+            self.sanidade_max = self.sanidade = 0
+        elif self.sistema == CYBERPUNK:
+            if self.vida_max <= 0:
+                self.vida_max = vida_do_papel(self.classe, self.atributos.get("corpo", 4))
             self.sanidade_max = self.sanidade = 0
         else:
             if self.vida_max <= 0:
@@ -113,16 +125,20 @@ class FichaPersonagem:
 
     @property
     def tem_sanidade(self) -> bool:
-        return self.sistema != FANTASIA
+        return self.sistema not in SEM_SANIDADE
 
     @property
     def nome_da_classe(self) -> str:
-        c = CLASSES.get(self.classe)
+        c = classe_ou_papel(self.classe)
         return c.nome if c else ""
 
     def resumo(self) -> str:
         conceito = f" ({self.conceito})" if self.conceito else ""
         # (a história entra em linha própria no prompt; ver EstadoDoMundo.resumo_para_prompt)
+        if self.sistema == CYBERPUNK:
+            attrs = ", ".join(f"{NOMES_CYBERPUNK[a]} {self.atributos[a]}" for a in ATRIBUTOS_CYBERPUNK if a in self.atributos)
+            return (f"{self.nome}{conceito}, {self.nome_da_classe or 'forasteiro'} — "
+                    f"Vida {self.vida}/{self.vida_max}, {attrs}")
         if self.sistema == FANTASIA:
             attrs = ", ".join(
                 f"{NOMES_FANTASIA[a]} {self.atributos[a]} ({modificador(self.atributos[a]):+d})"
@@ -156,6 +172,10 @@ class Companheiro:
             if self.vida_max <= 0:
                 self.vida_max = pv_maximos(self.classe, self.atributos.get("constituicao", 10))
             self.sanidade_max = self.sanidade = 0
+        elif self.sistema == CYBERPUNK:
+            if self.vida_max <= 0:
+                self.vida_max = vida_do_papel(self.classe, self.atributos.get("corpo", 4))
+            self.sanidade_max = self.sanidade = 0
         else:
             if self.vida_max <= 0:
                 self.vida_max = VIDA_BASE + self.atributos.get("forca", 2)
@@ -168,16 +188,20 @@ class Companheiro:
 
     @property
     def nome_da_classe(self) -> str:
-        c = CLASSES.get(self.classe)
+        c = classe_ou_papel(self.classe)
         return c.nome if c else ""
 
     def linha_de_atributos(self) -> str:
+        if self.sistema == CYBERPUNK:
+            return " ".join(f"{SIGLAS_CYBERPUNK[a]} {self.atributos[a]}" for a in SIGLAS_CYBERPUNK if a in self.atributos)
         if self.sistema == FANTASIA:
             return " ".join(f"{SIGLAS_FANTASIA[a]} {self.atributos[a]}" for a in SIGLAS_FANTASIA if a in self.atributos)
         return " ".join(f"{NOMES_TERROR[a][:3]} {self.atributos.get(a, 0)}" for a in NOMES_TERROR)
 
     def resumo(self) -> str:
         papel = f" ({self.papel})" if self.papel else ""
+        if self.sistema == CYBERPUNK:
+            return f"{self.nome}{papel}, {self.nome_da_classe} — Vida {self.vida}/{self.vida_max}, {self.linha_de_atributos()}"
         if self.sistema == FANTASIA:
             return f"{self.nome}{papel}, {self.nome_da_classe} — PV {self.vida}/{self.vida_max}, {self.linha_de_atributos()}"
         return (f"{self.nome}{papel} — Vida {self.vida}/{self.vida_max}, Sanidade {self.sanidade}/"
@@ -332,7 +356,7 @@ class EstadoDoMundo:
 
     def ajustar_sanidade(self, delta: int, motivo: str) -> int:
         if not self.ficha.tem_sanidade:
-            return 0  # Espada e Feitiçaria não tem Sanidade
+            return 0  # Espada e Feitiçaria e Cyberpunk não têm Sanidade
         antes = self.ficha.sanidade
         self.ficha.sanidade = max(0, min(self.ficha.sanidade_max, antes + delta))
         efetivo = self.ficha.sanidade - antes

@@ -13,6 +13,11 @@ novo. Para um modelo NOVO (que não estava na Rodada 12), use --com-v1.
     python rodada13.py --api NOME --url-api https://.../v1    modelo online compatível com a API da OpenAI
                                                         (a chave vai na variável de ambiente GM_API_KEY)
 
+    python rodada13.py --estilo cyberpunk --com-v1 --modelos llama3.2:3b
+                                                        o estilo que entrou depois (não há Rodada 12 dele para
+                                                        comparar: mede v1 e v2 nos mesmos roteiros, no vocabulário
+                                                        do gênero, e a partida longa; ~1 h 30 num modelo de 3B)
+
 Cada execução grava numa pasta nova (resultados/rodada13_AAAAMMDD_HHMM): nada se mistura com
 rodadas anteriores. Um modelo termina inteiro antes de o próximo começar e a comparação é
 refeita a cada modelo: pode parar quando quiser e mandar o que já saiu.
@@ -63,7 +68,11 @@ def _alvo(modelo: str, tipo: str, url_api: str, script: str) -> list[str]:
     return ["--modelos", modelo] if script == "avaliar" else ["--modelo", modelo]
 
 
-def comparar(pasta: Path, agentes: list[str], com_plateia: bool) -> None:
+def comparar(pasta: Path, agentes: list[str], com_plateia: bool, estilo: str = "") -> None:
+    if estilo:  # estilo sem rodada anterior: as séries são os agentes medidos agora
+        _rodar(["comparar_agentes.py", str(pasta), "--estilo", estilo, "--saida", str(pasta / "comparacao.md")],
+               f"comparação entre os agentes no estilo {estilo}")
+        return
     series = []
     if BASE_R12.exists():
         series += [f"{BASE_R12}:v1=v1-R12", f"{BASE_R12}:v2=v2-R12"]
@@ -88,7 +97,11 @@ def main() -> None:
     p.add_argument("--sem-longas", action="store_true", help="pula as partidas longas (a parte mais demorada)")
     p.add_argument("--saida", default=None, help="pasta de resultados (padrão: resultados/rodada13_<data>_<hora>)")
     p.add_argument("--mock", action="store_true", help="teste do script, sem modelo nenhum")
+    p.add_argument("--estilo", choices=["cyberpunk"], default="",
+                   help="mede um estilo que entrou depois das Rodadas 12 e 13, nos mesmos roteiros (use com --com-v1)")
     args = p.parse_args()
+    if args.estilo:
+        args.sem_plateia = True  # o experimento A/B é sobre os estilos já medidos
 
     alvos: list[tuple[str, str]] = [("mock", "mock")] if args.mock else []
     if not args.mock:
@@ -98,9 +111,12 @@ def main() -> None:
         alvos += [(m, "api") for m in args.api] + [(m, "claude") for m in args.claude]
     agentes = ["v1", "v2"] if args.com_v1 else ["v2"]
     coluna = 2 if args.rapida else 1
-    pasta = Path(args.saida) if args.saida else AQUI / "resultados" / f"rodada13_{datetime.now():%Y%m%d_%H%M}"
+    prefixo = args.estilo or "rodada13"
+    pasta = Path(args.saida) if args.saida else AQUI / "resultados" / f"{prefixo}_{datetime.now():%Y%m%d_%H%M}"
+    do_estilo = ["--estilo", args.estilo] if args.estilo else []
+    longas = ((args.estilo, 2, 1),) if args.estilo else LONGAS
     pasta.mkdir(parents=True, exist_ok=True)
-    print(f"Rodada 13 -> {pasta}\nModelos: {', '.join(m for m, _ in alvos)} · agentes: {', '.join(agentes)} · "
+    print(f"{'Medição do estilo ' + args.estilo if args.estilo else 'Rodada 13'} -> {pasta}\nModelos: {', '.join(m for m, _ in alvos)} · agentes: {', '.join(agentes)} · "
           f"{'RÁPIDA' if args.rapida else 'completa (repetições da Rodada 12)'}", flush=True)
     inicio = time.perf_counter()
     _rodar(["garantias.py", "--saida", str(pasta / "garantias.md")], "garantias com modelos simulados (segundos, sem GPU)")
@@ -112,7 +128,7 @@ def main() -> None:
         for agente in agentes:
             for roteiro, *reps in CURTOS:
                 ok = _rodar(["avaliar.py", "--agente", agente, "--cenario", roteiro, "--repeticoes", str(reps[coluna - 1]),
-                             "--temperatura", TEMPERATURA, "--saida", str(pasta / f"{roteiro}_{agente}"),
+                             "--temperatura", TEMPERATURA, "--saida", str(pasta / f"{roteiro}_{agente}"), *do_estilo,
                              *_alvo(modelo, tipo, args.url_api, "avaliar")], f"{modelo} · {roteiro} · agente {agente}")
                 if not ok:
                     break  # modelo ausente ou servidor fora do ar: não adianta insistir nos outros roteiros
@@ -130,12 +146,12 @@ def main() -> None:
                         *_alvo(modelo, tipo, args.url_api, "avaliar")], f"{modelo} · {roteiro} · v2 + plateia (experimento)")
         if not args.sem_longas:
             for agente in agentes:
-                for estilo, *reps in LONGAS:
+                for estilo, *reps in longas:
                     _rodar(["autojogar.py", "--agente", agente, "--estilo", estilo, "--repeticoes", str(reps[coluna - 1]),
                             "--temperatura", TEMPERATURA, "--saida", str(pasta / f"longa_{estilo}_{agente}"),
                             *_alvo(modelo, tipo, args.url_api, "autojogar")],
                            f"{modelo} · partida longa de {estilo} · agente {agente}")
-        comparar(pasta, agentes, not args.sem_plateia)  # refeita a cada modelo: dá para parar no meio
+        comparar(pasta, agentes, not args.sem_plateia, args.estilo)  # refeita a cada modelo: dá para parar no meio
 
     minutos = (time.perf_counter() - inicio) / 60
     print(f"\nTERMINOU em {minutos:.0f} min. A tabela está em {pasta / 'comparacao.md'}.")

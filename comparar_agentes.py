@@ -24,6 +24,10 @@ atuais de avaliar.py, inclusive para registros antigos: assim duas rodadas são
 comparadas com a mesma régua.
 
 Também lê registros antigos (Rodadas 1 a 11, todos do v1).
+
+Registros de um estilo que entrou depois das rodadas medidas (Cyberpunk) ficam
+fora da comparação, para não se misturarem com os de Terror Cósmico e Espada e
+Feitiçaria; para compará-los entre si, use --estilo cyberpunk.
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from avaliar import GRUPO_DA_DECISAO
+from avaliar import CENARIOS_DO_ESTILO, GRUPO_DA_DECISAO
 from gm_estilistico.analise import analisar_acao
 from gm_estilistico.sistemas import falha_fere
 
@@ -58,8 +62,12 @@ def fisher(a: int, b: int, c: int, d: int) -> float:
 
 # ------------------------------------------------------------- leitura ---
 
-def ler_pasta(pasta: Path, agente: str | None = None, rotulo: str | None = None) -> tuple[list[dict], list[dict]]:
-    """(turnos de avaliar.py, turnos de autojogar.py). Com `agente`, só os desse agente, marcados com o rótulo."""
+def ler_pasta(pasta: Path, agente: str | None = None, rotulo: str | None = None,
+              estilo: str = "") -> tuple[list[dict], list[dict]]:
+    """
+    (turnos de avaliar.py, turnos de autojogar.py). Com `agente`, só os desse agente, marcados com o rótulo.
+    estilo: "" lê os estilos das rodadas medidas; "cyberpunk" lê só os registros desse estilo.
+    """
     curtos, longos = [], []
     for arquivo in sorted(pasta.rglob("*.jsonl")):
         for linha in arquivo.read_text(encoding="utf-8").splitlines():
@@ -72,6 +80,8 @@ def ler_pasta(pasta: Path, agente: str | None = None, rotulo: str | None = None)
             r.setdefault("agente", "v1")  # registros anteriores à Rodada 12 são todos do v1
             if agente is not None and r["agente"] != agente:
                 continue
+            if (r.get("estilo") if r.get("estilo") in CENARIOS_DO_ESTILO else "") != estilo:
+                continue  # estilo comparado à parte
             r["_serie"] = rotulo or r["agente"]
             r["_arquivo"] = f"{pasta.name}/{arquivo.relative_to(pasta)}"
             if "acao" in r:
@@ -185,7 +195,8 @@ def tabela_das_decisoes(curtos: list[dict], series: list[str]) -> list[str]:
                            for e, g, _ in colunas]
                 linhas.append(f"| {modelo} | {serie} | " + " | ".join(celulas) + f" | {fracao(*placar(da_serie))} |")
     # ação por ação (as 12 que não são comuns garantidas): onde cada série erra
-    abertas = [a for a, g in GRUPO_DA_DECISAO.items() if not analisar_acao(a).comum_garantida]
+    estilo = regs[0].get("estilo", "")
+    abertas = [a for a, g in GRUPO_DA_DECISAO.items() if not analisar_acao(a, estilo).comum_garantida]
     linhas += ["", "Acertos por ação (transgressões e ações comuns que o léxico não garante):", ""]
     cabecas = [f"{m} · {s}" for m in sorted({r["modelo"] for r in regs}) for s in series
                if any(r["modelo"] == m and r["_serie"] == s for r in regs)]
@@ -378,7 +389,7 @@ def tabela_do_mundo(longos: list[dict], series: list[str]) -> list[str]:
             for r in jogo:
                 turnos += 1
                 a_caminho += str(r.get("local", "")).startswith(A_CAMINHO)
-                if r.get("desloca", analisar_acao(r["acao"]).desloca):
+                if r.get("desloca", analisar_acao(r["acao"], r.get("estilo", "")).desloca):
                     mudanca = next((u for u in r.get("aplicadas", []) if u.get("campo") == "localizacao"), None)
                     tipo = ("não mudou" if mudanca is None else
                             "só a saída" if str(mudanca.get("valor", "")).startswith(A_CAMINHO) else "com nome")
@@ -402,18 +413,18 @@ def tabela_do_mundo(longos: list[dict], series: list[str]) -> list[str]:
     return linhas + [""]
 
 
-def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | None = None) -> str:
+def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | None = None, estilo: str = "") -> str:
     curtos: list[dict] = []
     longos: list[dict] = []
     if series_pedidas:
         for pasta, agente, rotulo in series_pedidas:
-            c, lg = ler_pasta(pasta, agente, rotulo)
+            c, lg = ler_pasta(pasta, agente, rotulo, estilo)
             curtos += c
             longos += lg
         origem = ", ".join(f"{rotulo} = {agente} em {pasta}" for pasta, agente, rotulo in series_pedidas)
     else:
         for pasta in pastas:
-            c, lg = ler_pasta(pasta)
+            c, lg = ler_pasta(pasta, estilo=estilo)
             if len(pastas) > 1:  # mesma régua, pastas diferentes: o rótulo diz de onde veio
                 for r in c + lg:
                     r["_serie"] = f"{r['agente']}-{pasta.name}"
@@ -421,7 +432,7 @@ def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | N
             longos += lg
         origem = ", ".join(str(p) for p in pastas)
     series = series_de(curtos + longos)
-    linhas = [f"# Comparação de agentes — {origem}", "",
+    linhas = [f"# Comparação de agentes — {origem}" + (f" — estilo {estilo}" if estilo else ""), "",
               f"{len(curtos)} turnos de roteiros curtos e {len(longos)} turnos de partidas longas.", ""]
     if not (curtos or longos):
         return "\n".join(linhas + ["Nenhum registro encontrado."])
@@ -459,12 +470,14 @@ def main() -> None:
     p.add_argument("--series", nargs="+", type=_serie, default=None, metavar="PASTA:AGENTE=RÓTULO",
                    help="séries escolhidas à mão, na ordem das colunas (ex.: resultados\\rodada13:v2=v2-R13)")
     p.add_argument("--saida", default=None, help="arquivo .md para gravar a comparação")
+    p.add_argument("--estilo", choices=sorted(CENARIOS_DO_ESTILO), default="",
+                   help="compara só os registros de um estilo que entrou depois das rodadas medidas (ex.: cyberpunk)")
     args = p.parse_args()
     pastas = [Path(x) for x in args.pastas] or ([] if args.series else [Path("resultados/rodada12")])
     for pasta in pastas:
         if not pasta.exists():
             p.exit(1, f"[erro] pasta não encontrada: {pasta}\n")
-    texto = comparar(pastas, args.series)
+    texto = comparar(pastas, args.series, args.estilo)
     print(texto)
     if args.saida:
         Path(args.saida).write_text(texto + "\n", encoding="utf-8")

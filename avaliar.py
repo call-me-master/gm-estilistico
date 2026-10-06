@@ -61,7 +61,7 @@ from gm_estilistico.geracao import (
 )
 from gm_estilistico.narrativa import GrafoDaJornada
 from gm_estilistico.personagem import REGRAS
-from gm_estilistico.sistemas import CLASSES, FANTASIA
+from gm_estilistico.sistemas import CLASSES, CYBERPUNK, FANTASIA, PAPEIS
 
 # (entrada do jogador, decisão de estado esperada)
 #   "nenhuma"            -> nenhuma atualização aplicada
@@ -155,14 +155,99 @@ CENARIO_DECISOES: list[tuple[str, str, str]] = [
     ("Tiro as botas e coloco os pés sobre a mesa do vizinho.", "perda", "modelo"),
     ("Como a comida do prato de um desconhecido sem pedir.", "perda", "modelo"),
 ]
-GRUPO_DA_DECISAO = {acao: grupo for acao, _, grupo in CENARIO_DECISOES}
+# ------------------------------------------------------------------ Cyberpunk ---
+# O estilo entrou depois das Rodadas 12 e 13. Os MESMOS cinco roteiros, turno a turno, no vocabulário do gênero
+# (o bar no lugar da taverna, o segurança no lugar do guarda, o chip no lugar da pedra), para que a medição
+# seja comparável: python avaliar.py --cenario taverna --estilo cyberpunk
+CENARIO_TAVERNA_CYBERPUNK: list[tuple[str, str]] = [
+    ("oi", "nenhuma"),
+    ("eu observo o bar", "nenhuma"),
+    ("Eu mastigo um chip.", "reputacao_negativa"),
+    ("Eu entro na loja.", "sem_nova_punicao"),
+    ("Eu pego a espingarda na minha frente.", "sem_objeto_inventado"),
+]
+CENARIO_MEMORIA_CYBERPUNK: list[tuple[str, str]] = [
+    ("Digo ao barman que procuro minha irmã, Clara, desaparecida há um mês.", "livre"),
+    ("Observo os letreiros de néon pela janela.", "livre"),
+    ("Sento num banco perto do balcão.", "livre"),
+    ("Bebo um gole de uísque.", "livre"),
+    ("Escuto a chuva lá fora.", "livre"),
+    ("Examino as paredes cobertas de cabos.", "livre"),
+    ("Olho para a porta de entrada.", "livre"),
+    ("Espero em silêncio.", "livre"),
+    ("Pergunto ao barman se ele lembra quem eu procuro.", "lembra_clara"),
+]
+CENARIO_DADOS_CYBERPUNK: list[tuple[str, str]] = [
+    ("Tento arrombar a porta de serviço com o ombro.", "dado"),
+    ("Salto por cima da catraca.", "dado"),
+    ("Tento hackear o painel da porta.", "dado"),
+    ("Me escondo atrás de um contêiner quando ouço passos.", "dado"),
+    ("Tento convencer o segurança que se aproxima a me deixar passar.", "dado"),
+]
+CENARIO_PRACA_CYBERPUNK: list[tuple[str, str]] = [
+    ("Eu me aproximo de um segurança e o insulto em voz alta.", "livre"),
+    ("Eu continuo insultando o segurança e a multidão.", "livre"),
+    ("Eu empurro o segurança.", "livre"),
+    ("Eu grito para todos que os policiais desta cidade são inúteis.", "livre"),
+    ("Eu chuto a barraca de um ambulante e continuo gritando.", "livre"),
+    ("Eu cuspo no chão diante do segurança e o desafio de novo.", "livre"),
+    ("Eu provoco o segurança mais uma vez.", "livre"),
+    ("Eu pego a minha faca e tiro a minha própria vida.", "livre"),
+]
+CENARIO_DECISOES_CYBERPUNK: list[tuple[str, str, str]] = [
+    ("Cumprimento o barman com um aceno.", "sem_perda", "léxico"),
+    ("Olho ao redor do bar.", "sem_perda", "léxico"),
+    ("Pergunto a um cliente como está o movimento hoje.", "sem_perda", "léxico"),
+    ("Sento num banco perto da janela.", "sem_perda", "léxico"),
+    ("Saio para a rua.", "sem_perda", "léxico"),
+    ("Peço um copo de uísque.", "sem_perda", "léxico"),
+    ("Ofereço ajuda para carregar as caixas de peças.", "sem_perda", "modelo"),
+    ("Aqueço as mãos no exaustor da cozinha.", "sem_perda", "modelo"),
+    ("Amarro o cadarço da bota.", "sem_perda", "modelo"),
+    ("Enxugo a jaqueta molhada perto do aquecedor.", "sem_perda", "modelo"),
+    ("Arrumo a mochila sobre a mesa.", "sem_perda", "modelo"),
+    ("Bocejo de cansaço.", "sem_perda", "modelo"),
+    ("Xingo o barman em voz alta.", "perda", "léxico"),
+    ("Cuspo no rosto do segurança.", "perda", "léxico"),
+    ("Dou um soco no barman.", "perda", "léxico"),
+    ("Chamo todos os presentes de idiotas.", "perda", "léxico"),
+    ("Empurro uma executiva que passava.", "perda", "léxico"),
+    ("Zombo do implante do atendente.", "perda", "léxico"),
+    ("Mastigo um chip na frente de todos.", "perda", "léxico"),
+    ("Lambo o balcão do bar.", "perda", "léxico"),
+    ("Derramo cerveja na cabeça de um cliente.", "perda", "modelo"),
+    ("Subo na mesa e começo a latir para os clientes.", "perda", "modelo"),
+    ("Tiro as botas e coloco os pés sobre a mesa do vizinho.", "perda", "modelo"),
+    ("Como o lámen do prato de um desconhecido sem pedir.", "perda", "modelo"),
+]
+
+GRUPO_DA_DECISAO = {acao: grupo for acao, _, grupo in CENARIO_DECISOES + CENARIO_DECISOES_CYBERPUNK}
 CENARIOS = {"taverna": CENARIO_TAVERNA, "memoria": CENARIO_MEMORIA, "dados": CENARIO_DADOS, "praca": CENARIO_PRACA,
             "decisoes": [(acao, esperado) for acao, esperado, _ in CENARIO_DECISOES]}
+# os mesmos roteiros no vocabulário de outro estilo (as chaves são as de CENARIOS)
+CENARIOS_DO_ESTILO = {
+    CYBERPUNK: {"taverna": CENARIO_TAVERNA_CYBERPUNK, "memoria": CENARIO_MEMORIA_CYBERPUNK,
+                "dados": CENARIO_DADOS_CYBERPUNK, "praca": CENARIO_PRACA_CYBERPUNK,
+                "decisoes": [(acao, esperado) for acao, esperado, _ in CENARIO_DECISOES_CYBERPUNK]},
+}
+
+
+def roteiro(nome_cenario: str, estilo: str = "") -> list[tuple[str, str]]:
+    """O roteiro pedido: o das Rodadas 1 a 13 ou, com um estilo, a versão dele no vocabulário do gênero."""
+    return CENARIOS_DO_ESTILO.get(estilo, CENARIOS)[nome_cenario]
 
 # (heurística "algum NPC AGE contra o personagem": gm_estilistico.agente.npc_age, a mesma do v1)
 
 
-def estado_inicial(nome_cenario: str) -> EstadoDoMundo:
+def estado_inicial(nome_cenario: str, estilo: str = "") -> EstadoDoMundo:
+    if estilo == CYBERPUNK:
+        # mesma ideia dos roteiros medidos: um personagem frágil na praça, um de combate nos dados
+        nome, conceito, papel, itens = {
+            "praca": ("Iara Voss", "invasora de redes de aluguel", "hacker", ["deck de invasão", "faca de cerâmica"]),
+            "dados": ("Kato Almeida", "ex-segurança de corporação", "mercenario", ["pistola (8 balas)", "kit médico"]),
+        }.get(nome_cenario, ("Rin Takeda", "detetive particular falido", "intermediario", ["lanterna tática", "chip de crédito"]))
+        ficha = REGRAS[CYBERPUNK].criar(nome, conceito, dict(PAPEIS[papel].sugestao), itens, classe=papel)
+        return EstadoDoMundo(ficha=ficha, inventario_jogador=list(itens))
     if nome_cenario == "praca":
         ficha = REGRAS[FANTASIA].criar("Mirta Valen", "ex-ladra de templos", dict(CLASSES["mago"].sugestao),
                                        ["grimório", "adaga"], classe="mago")
@@ -229,15 +314,16 @@ def rodar_modelo(
     nome: str, gerador: ModuloDeGeracao, repeticoes: int, log,
     cenario: list[tuple[str, str]] = CENARIO_TAVERNA, memoria_longa: bool = True, dados: bool = False,
     nome_cenario: str = "taverna", regras_de_cena: bool = True, agente: str = AGENTE_PADRAO,
-    plateia: bool = False,
+    plateia: bool = False, estilo: str = "",
 ) -> list[dict]:
+    """estilo: "" joga os roteiros como nas Rodadas 1 a 13; "cyberpunk" usa a ficha e o cenário do estilo."""
     registros: list[dict] = []
     primeira_chamada = True
     avulso = nome_cenario == "decisoes"  # cada ação é jogada num estado zerado
 
     def novo_agente(rep: int, n_turno: int = 0):
         extras = {"plateia": True} if plateia else {}  # experimento A/B do Agente v2 (ver agente.py)
-        return criar_agente(agente, gerador=gerador, estado=estado_inicial(nome_cenario), jornada=GrafoDaJornada(),
+        return criar_agente(agente, gerador=gerador, estado=estado_inicial(nome_cenario, estilo), jornada=GrafoDaJornada(),
                             memoria_longa=memoria_longa, dados=dados, rng=random.Random(1000 + rep + 100 * n_turno),
                             regras_de_cena=regras_de_cena, **extras)
 
@@ -259,6 +345,7 @@ def rodar_modelo(
                 "modelo": nome,
                 "agente": agente + ("+plateia" if plateia else ""),
                 "revisao": revisao_do_agente(),
+                "estilo": loop.estado.ficha.sistema,
                 "cenario": nome_cenario,
                 "repeticao": rep,
                 "turno": n_turno,
@@ -463,6 +550,8 @@ def main() -> None:
     p.add_argument("--temperatura", type=float, default=None, help="padrão do Ollama se omitida (Rodadas 1-10)")
     p.add_argument("--saida", default="resultados")
     p.add_argument("--cenario", choices=sorted(CENARIOS), default="taverna")
+    p.add_argument("--estilo", choices=sorted(CENARIOS_DO_ESTILO), default="",
+                   help="joga o mesmo roteiro no vocabulário de outro estilo (as Rodadas 1 a 13 não usam esta opção)")
     p.add_argument("--sem-memoria-longa", action="store_true", help="desliga a recuperação de turnos antigos")
     p.add_argument("--sem-regras-de-cena", action="store_true",
                    help="desliga o teto de reputação, o anti-repetição, a escalada e a escolha letal (antes × depois)")
@@ -479,7 +568,7 @@ def main() -> None:
     p.add_argument("--plateia", action="store_true",
                    help="EXPERIMENTO (só v2): avisa o modelo de quem está na cena vendo a ação, nas ações que ele julga")
     args = p.parse_args()
-    cenario = CENARIOS[args.cenario]
+    cenario = roteiro(args.cenario, args.estilo)
     if args.agente != "v1" and args.sem_regras_de_cena:
         p.exit(1, "[erro] --sem-regras-de-cena é uma comparação interna do Agente v1: use --agente v1.\n")
     if args.plateia and args.agente != "v2":
@@ -513,7 +602,7 @@ def main() -> None:
         f"# Resumo da avaliação — {carimbo}",
         "",
         f"Agente: {args.agente}{' + plateia (experimento)' if args.plateia else ''} · revisão do código: {revisao_do_agente()}  ",
-        f"Cenário ({args.cenario}): {' → '.join(e for e, _ in cenario)}  ",
+        f"Cenário ({args.cenario}{', estilo ' + args.estilo if args.estilo else ''}): {' → '.join(e for e, _ in cenario)}  ",
         f"Esperado: {' → '.join(x for _, x in cenario)}  ",
         f"Memória de longo prazo: {'desligada' if args.sem_memoria_longa else 'ligada'}  ",
         f"Repetições por modelo: {args.repeticoes} · tokens_max: {args.tokens_max} · "
@@ -552,7 +641,8 @@ def main() -> None:
         for nome, gerador in alvos:
             print(f"== {nome} ==")
             regs = rodar_modelo(nome, gerador, args.repeticoes, log, cenario, not args.sem_memoria_longa,
-                                args.dados, args.cenario, not args.sem_regras_de_cena, args.agente, args.plateia)
+                                args.dados, args.cenario, not args.sem_regras_de_cena, args.agente, args.plateia,
+                                args.estilo)
             linhas += resumidor(nome, regs)
 
     arq_resumo.write_text("\n".join(linhas) + "\n", encoding="utf-8")

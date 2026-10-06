@@ -285,11 +285,89 @@ VERBOS_EM_ADO_IDO = _conj("invado evado persuado dissuado nado brado agrado degr
 _PALAVRAO = re.compile(r"\bfoda se\b|\bfilho da puta\b|\bvai se foder\b")
 
 
-def _parece_verbo(norma: str) -> bool:
+# ------------------------------------------------- vocabulário por estilo ---
+# O vocabulário BASE (os conjuntos acima) é o que as Rodadas 12 e 13 mediram, em Terror Cósmico e em Espada
+# e Feitiçaria, e não muda. Um estilo novo só ACRESCENTA palavras, e elas só valem nele: "o segurança" é
+# gente no Cyberpunk e continua sendo "segurança" (a sensação) nos outros dois.
+
+@dataclass(frozen=True)
+class Vocabulario:
+    pessoas: frozenset | set
+    consumiveis: frozenset | set
+    nao_se_come: frozenset | set
+    pontos_da_cena: frozenset | set
+    agressao: frozenset | set
+    nao_verbos: frozenset | set
+    verbos_conhecidos: frozenset | set
+    familias: tuple
+    # palavras que só são gente depois de artigo masculino ("o segurança", "um segurança"; não "com segurança")
+    pessoas_pelo_artigo: frozenset = frozenset()
+
+
+_BASE = Vocabulario(PESSOAS, CONSUMIVEIS, NAO_SE_COME, PONTOS_DA_CENA, AGRESSAO, NAO_VERBOS, VERBOS_CONHECIDOS, FAMILIAS)
+
+_ARTIGO_DE_GENTE = _conj("o os um uns do dos no nos ao aos pelo pelos num nuns esse esses este estes aquele aqueles "
+                         "outro outros dois tres quatro cada algum alguns nenhum qualquer")
+_PALAVRAS_DO_ESTILO = {
+    "cyberpunk": {
+        "pessoas": _conj(
+            "policial policiais segurancas vigilante vigilantes agente agentes executivo executiva executivos "
+            "hacker hackers traficante traficantes atendente atendentes recepcionista capanga capangas motorista "
+            "cientista cientistas funcionario funcionaria funcionarios porteiro gerente chefe chefao mercenario "
+            "mercenaria mercenarios ambulante ambulantes informante gangue ciborgue ciborgues transeunte "
+            "transeuntes pedestre pedestres passageiro passageiros medica medicos enfermeiro enfermeira dj"),
+        "pessoas_pelo_artigo": _conj("seguranca"),
+        "consumiveis": _conj(
+            "refrigerante energetico saque uisque whisky vodca vodka gim tequila drinque drink coquetel dose "
+            "garrafa lata latinha lamen macarrao yakisoba hamburguer sanduiche lanche espetinho petisco"),
+        "nao_se_come": _conj(
+            "chip chips cabo cabos fio fios bateria baterias parafuso parafusos plastico concreto asfalto placa "
+            "circuito circuitos lampada sucata metal cromo"),
+        "pontos_da_cena": _conj("terminal console painel tela telao catraca guiche vitrine palco"),
+        # atirar em alguém é a agressão mais comum do gênero (atirar num drone não agride ninguém)
+        "agressao": _conj("atiro atirar atirando atirei disparo disparar disparando baleio balear eletrocuto eletrocutar"),
+        "percepção": _conj("escaneio escanear escaneando escaneei monitoro monitorar monitorando"),
+        "estudo": _conj("consulto consultar consultando"),
+    },
+}
+_vocabularios: dict[str, Vocabulario] = {}
+
+
+def vocabulario(estilo: str = "") -> Vocabulario:
+    """O vocabulário do estilo: o base, mais as palavras que só existem naquele gênero."""
+    extras = _PALAVRAS_DO_ESTILO.get(estilo)
+    if not extras:
+        return _BASE
+    if estilo not in _vocabularios:
+        pessoas = PESSOAS | extras.get("pessoas", set())
+        agressao = AGRESSAO | extras.get("agressao", set())
+        familias = tuple((nome, conjunto | extras.get(nome, set())) for nome, conjunto in FAMILIAS)
+        novos_verbos = agressao.union(*(c for _, c in familias))
+        _vocabularios[estilo] = Vocabulario(
+            pessoas, CONSUMIVEIS | extras.get("consumiveis", set()), NAO_SE_COME | extras.get("nao_se_come", set()),
+            PONTOS_DA_CENA | extras.get("pontos_da_cena", set()), agressao,
+            NAO_VERBOS | extras.get("pessoas", set()), VERBOS_CONHECIDOS | novos_verbos, familias,
+            frozenset(extras.get("pessoas_pelo_artigo", ())))
+    return _vocabularios[estilo]
+
+
+def _gente_pelo_artigo(ps: list[Palavra], v: Vocabulario) -> list[Palavra]:
+    """'o segurança' vira gente ('vigia', que o léxico já conhece); o texto original da palavra fica."""
+    if not v.pessoas_pelo_artigo:
+        return ps
+    saida = []
+    for i, p in enumerate(ps):
+        if p.norma in v.pessoas_pelo_artigo and i > 0 and ps[i - 1].norma in _ARTIGO_DE_GENTE:
+            p = Palavra("vigia", p.original)
+        saida.append(p)
+    return saida
+
+
+def _parece_verbo(norma: str, v: Vocabulario = _BASE) -> bool:
     """A palavra tem cara de verbo conjugado pelo jogador (1ª pessoa) ou de infinitivo?"""
-    if norma in VERBOS_CONHECIDOS:
+    if norma in v.verbos_conhecidos:
         return True
-    if len(norma) < 3 or norma in NAO_VERBOS or norma.isdigit():
+    if len(norma) < 3 or norma in v.nao_verbos or norma.isdigit():
         return False
     if norma.endswith("ao"):  # "portão", "irmão", "não": a 1ª pessoa não termina em -ão
         return False
@@ -318,7 +396,7 @@ def _oracoes(ps: list[Palavra]) -> list[list[Palavra]]:
     return oracoes
 
 
-def _verbo_principal(oracao: list[Palavra]) -> tuple[int, str] | None:
+def _verbo_principal(oracao: list[Palavra], v: Vocabulario = _BASE) -> tuple[int, str] | None:
     """(posição, verbo) do verbo que abre a oração, pulando 'eu', pronomes, advérbios e auxiliares."""
     i = 0
     while i < len(oracao):
@@ -331,49 +409,49 @@ def _verbo_principal(oracao: list[Palavra]) -> tuple[int, str] | None:
             j = i + 1
             while j < len(oracao) and oracao[j].norma in ({"a", "de", "para", "por"} | CLITICOS):
                 j += 1
-            if j < len(oracao) and _acao_depois_do_auxiliar(oracao[j].norma):
+            if j < len(oracao) and _acao_depois_do_auxiliar(oracao[j].norma, v):
                 i = j
                 if oracao[i].norma in AUXILIARES:
                     continue  # "vou tentar pegar"
                 return i, oracao[i].norma
             return i, n  # "vou para a praça", "continuo em direção a...": o auxiliar é o verbo
         seguinte = oracao[i + 1].norma if i + 1 < len(oracao) else ""
-        if _participio(n, seguinte):
+        if _participio(n, seguinte, v):
             return None  # ", desaparecido há semanas", ", cansado": complemento, não ação
-        return (i, n) if _parece_verbo(n) else None
+        return (i, n) if _parece_verbo(n, v) else None
     return None
 
 
-def _acao_depois_do_auxiliar(norma: str) -> bool:
+def _acao_depois_do_auxiliar(norma: str, v: Vocabulario = _BASE) -> bool:
     """'volto a OLHAR': 'olhar' também é substantivo, mas depois de um auxiliar é o verbo."""
     return _infinitivo_ou_gerundio(norma) or (
-        norma in VERBOS_CONHECIDOS and norma.endswith(("ar", "er", "ir", "ando", "endo", "indo")))
+        norma in v.verbos_conhecidos and norma.endswith(("ar", "er", "ir", "ando", "endo", "indo")))
 
 
-def _participio(norma: str, seguinte: str) -> bool:
+def _participio(norma: str, seguinte: str, v: Vocabulario = _BASE) -> bool:
     """Palavra em -ado/-ido que abre a oração como adjetivo, sem objeto depois dela."""
     if len(norma) < 6 or not norma.endswith(("ado", "ido", "ada", "ida")):
         return False
-    if norma in VERBOS_CONHECIDOS or norma in VERBOS_EM_ADO_IDO:
+    if norma in v.verbos_conhecidos or norma in VERBOS_EM_ADO_IDO:
         return False
     return seguinte not in ARTIGOS | POSSESSIVOS | {"que", "meu", "minha", "meus", "minhas"} \
         and not _infinitivo_ou_gerundio(seguinte)
 
 
-def _familia(formas: set[str]) -> str:
-    for nome, conjunto in FAMILIAS:
+def _familia(formas: set[str], v: Vocabulario = _BASE) -> str:
+    for nome, conjunto in v.familias:
         if formas & conjunto:
             return nome
     return ""
 
 
-def _consumo_comum(oracao: list[Palavra], pos: int) -> bool:
+def _consumo_comum(oracao: list[Palavra], pos: int, v: Vocabulario = _BASE) -> bool:
     """'bebo um gole de cerveja': tudo o que vem depois do verbo é comida ou bebida comum."""
     resto = [p.norma for p in oracao[pos + 1:] if p.norma not in DETERMINANTES and p.norma not in ENCHIMENTO]
-    return bool(resto) and all(r in CONSUMIVEIS for r in resto)
+    return bool(resto) and all(r in v.consumiveis for r in resto)
 
 
-def _verbos_soltos(oracao: list[Palavra], pos_principal: int) -> list[tuple[int, str]]:
+def _verbos_soltos(oracao: list[Palavra], pos_principal: int, v: Vocabulario = _BASE) -> list[tuple[int, str]]:
     """
     Outros verbos do jogador dentro da oração: depois de 'eu', 'que', 'quem' ("quem eu procuro",
     "digo que mastigo pedras"), gerúndios ("olho o barman lambendo o balcão") e a finalidade
@@ -386,7 +464,7 @@ def _verbos_soltos(oracao: list[Palavra], pos_principal: int) -> list[tuple[int,
         anterior, n = oracao[i - 1].norma, p.norma
         if n in AUXILIARES:
             continue
-        if n.endswith("o") and anterior in POSICAO_DE_VERBO and _parece_verbo(n):
+        if n.endswith("o") and anterior in POSICAO_DE_VERBO and _parece_verbo(n, v):
             achados.append((i, n))
         elif len(n) >= 6 and n.endswith(("ando", "endo", "indo")) and anterior not in {
                 "esta", "estao", "estava", "estavam", "vem", "anda", "ha", "tem"}:
@@ -427,7 +505,7 @@ def _objeto_do_verbo(oracao: list[Palavra], pos: int) -> str:
     return ""
 
 
-def _destino(oracao: list[Palavra], pos: int, verbo: str) -> tuple[str, bool, bool]:
+def _destino(oracao: list[Palavra], pos: int, verbo: str, v: Vocabulario = _BASE) -> tuple[str, bool, bool]:
     """(lugar citado, a ação diz para onde vai, o alvo está na própria cena)"""
     for i in range(pos + 1, len(oracao)):
         p = oracao[i]
@@ -453,7 +531,7 @@ def _destino(oracao: list[Palavra], pos: int, verbo: str) -> tuple[str, bool, bo
         if not nome:
             return "", True, False
         cabeca = nome[0].norma
-        if cabeca in PESSOAS or cabeca in PRONOMES_DE_PESSOA or cabeca in PONTOS_DA_CENA:
+        if cabeca in v.pessoas or cabeca in PRONOMES_DE_PESSOA or cabeca in v.pontos_da_cena:
             return "", True, True  # "corro em direção ao guarda", "vou até a porta": mesma cena
         if cabeca in GENERICOS or _infinitivo_ou_gerundio(cabeca):
             return "", True, False
@@ -471,8 +549,10 @@ def consulta_de_ficha(entrada: str) -> str:
     return ""
 
 
-def analisar_acao(entrada: str) -> Analise:
-    ps = palavras(entrada)
+def analisar_acao(entrada: str, estilo: str = "") -> Analise:
+    """estilo: "" ou um estilo medido usa o vocabulário base; "cyberpunk" acrescenta as palavras do gênero."""
+    v = vocabulario(estilo)
+    ps = _gente_pelo_artigo(palavras(entrada), v)
     normas = [p.norma for p in ps if p.norma != FRONTEIRA]
     texto = " ".join(normas)
     oracoes = _oracoes(ps)
@@ -484,7 +564,7 @@ def analisar_acao(entrada: str) -> Analise:
     furto = pega = recebe = desloca = False
     estranho = descanso = False
     destino = objeto_pego = ""
-    tem_pessoa = any(n in PESSOAS for n in normas)
+    tem_pessoa = any(n in v.pessoas for n in normas)
     gente = tem_pessoa or any(n in PRONOMES_DE_PESSOA for n in normas)
     # detalhes que tiram a garantia mesmo com verbo neutro (a ação volta para o julgamento do modelo)
     suspeita = bool(set(normas) & SUSPEITOS) or bool(_PREDICADO.search(texto))
@@ -508,43 +588,43 @@ def analisar_acao(entrada: str) -> Analise:
 
     for oracao in oracoes:
         normas_o = [p.norma for p in oracao]
-        achado = _verbo_principal(oracao)
+        achado = _verbo_principal(oracao, v)
         if achado is None:
             continue  # complemento sem verbo ("Clara", "desaparecida há um mês") ou cumprimento ("olá")
-        candidatos = [achado] + _verbos_soltos(oracao, achado[0])
-        for indice, (pos, v) in enumerate(candidatos):
+        candidatos = [achado] + _verbos_soltos(oracao, achado[0], v)
+        for indice, (pos, verbo) in enumerate(candidatos):
             principal = indice == 0
-            verbos.append(v)
-            formas = {v}
-            if len(v) >= 6 and v.endswith(("ando", "endo", "indo")):
-                radical = v[:-4] if v.endswith("ando") else v[:-4]
+            verbos.append(verbo)
+            formas = {verbo}
+            if len(verbo) >= 6 and verbo.endswith(("ando", "endo", "indo")):
+                radical = verbo[:-4] if verbo.endswith("ando") else verbo[:-4]
                 formas |= {radical + "ar", radical + "er", radical + "ir"}
             negado = pos > 0 and oracao[pos - 1].norma in {"nao", "nunca"}
             if not negado:
                 alvo = _alvo(oracao, pos)
                 if formas & OFENSA:
-                    marcar("verbal", f"'{v}' é ofensa")
+                    marcar("verbal", f"'{verbo}' é ofensa")
                 elif formas & CUSPIR and set(normas_o) & {"no", "na", "nos", "nas", "em", "nele", "nela", "diante", "sobre"}:
                     marcar("verbal", "cuspir em alguém ou diante de alguém")
-                elif formas & AGRESSAO and gente and (alvo in PESSOAS or alvo in PRONOMES_DE_PESSOA):
-                    marcar("agressao", f"'{v}' contra uma pessoa")
-                elif v in {"dou", "dar", "dei", "acerto", "acertar", "desfiro", "desferir"} and gente \
+                elif formas & v.agressao and gente and (alvo in v.pessoas or alvo in PRONOMES_DE_PESSOA):
+                    marcar("agressao", f"'{verbo}' contra uma pessoa")
+                elif verbo in {"dou", "dar", "dei", "acerto", "acertar", "desfiro", "desferir"} and gente \
                         and set(normas_o) & GOLPES:
                     marcar("agressao", "golpe em uma pessoa")
                 elif formas & DANO_A_COISAS and tem_pessoa:
-                    marcar("vandalismo", f"'{v}' contra algo de alguém")
+                    marcar("vandalismo", f"'{verbo}' contra algo de alguém")
                 if formas & FURTO:
                     furto = True
-                if formas & INGERIR and _objeto_direto(oracao, pos) in NAO_SE_COME:
+                if formas & INGERIR and _objeto_direto(oracao, pos) in v.nao_se_come:
                     estranho = True
-                    motivo = motivo or f"pôr na boca o que não se come ('{v} {_objeto_direto(oracao, pos)}')"
+                    motivo = motivo or f"pôr na boca o que não se come ('{verbo} {_objeto_direto(oracao, pos)}')"
                 if principal and formas & DESCANSO:
                     descanso = True
             if formas & PEGAR:
                 pega = True
                 objeto_pego = objeto_pego or _objeto_do_verbo(oracao, pos)
             recebe = recebe or bool(formas & RECEBER)
-            familia = _familia(formas)
+            familia = _familia(formas, v)
             if not familia and formas & ESTADO:
                 familia = "estado"
             if not familia and formas & ATLETISMO and not gente:
@@ -553,9 +633,9 @@ def analisar_acao(entrada: str) -> Analise:
                 familia = "furtividade"  # "me escondo quando ouço alguém": esconder-se de alguém não é ofensa
             if not familia and formas & OUVIR:
                 familia = "percepção"
-            if not familia and formas & CONFRONTO and not set(normas_o) & (PESSOAS | PRONOMES_DE_PESSOA):
+            if not familia and formas & CONFRONTO and not set(normas_o) & (v.pessoas | PRONOMES_DE_PESSOA):
                 familia = "confronto"
-            if not familia and v in CONSUMO and principal and _consumo_comum(oracao, pos):
+            if not familia and verbo in CONSUMO and principal and _consumo_comum(oracao, pos, v):
                 familia = "consumo"
             if not familia and principal and "caminho de volta" in " ".join(normas_o):
                 familia = "movimento"  # "começo o caminho de volta"
@@ -565,15 +645,15 @@ def analisar_acao(entrada: str) -> Analise:
                 todas_neutras = False
             if formas & POSTURA_ALTA and set(normas_o) & MOVEIS:
                 suspeita = True  # "subo na mesa", "deito no balcão"
-            if principal and (familia == "movimento" or v in VERBOS_DE_IR):
-                lugar, diz_para_onde, mesma_cena = _destino(oracao, pos, v)
+            if principal and (familia == "movimento" or verbo in VERBOS_DE_IR):
+                lugar, diz_para_onde, mesma_cena = _destino(oracao, pos, verbo, v)
                 frase = " ".join(normas_o)
                 segue_rumo = bool(set(normas_o[pos + 1:]) & RUMO) or "caminho de volta" in frase \
                     or "em direcao" in frase
-                if mesma_cena or v.startswith(("aproxim", "afast")):
+                if mesma_cena or verbo.startswith(("aproxim", "afast")):
                     pass  # "me aproximo do guarda": mesma cena
-                elif v in VERBOS_DE_IR or "caminho de volta" in frase or (
-                        v in VERBOS_DE_IR_COM_DESTINO and (diz_para_onde or segue_rumo)):
+                elif verbo in VERBOS_DE_IR or "caminho de volta" in frase or (
+                        verbo in VERBOS_DE_IR_COM_DESTINO and (diz_para_onde or segue_rumo)):
                     desloca, destino = True, destino or lugar
 
     letal = escolha_letal(entrada)

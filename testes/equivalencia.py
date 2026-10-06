@@ -78,6 +78,8 @@ _ANALISE = ("acao", "comum_garantida", "transgressao", "furto", "desloca", "dest
             "consulta", "verbos", "familias", "motivo")
 _FORA_DO_REGISTRO = {"segundos", "fria", "revisao", "tokens_do_prompt", "tokens_gerados", "latencia_media",
                      "latencia_1a_metade", "latencia_2a_metade", "abertura_s"}
+# campos que entraram nos registros de avaliar.py DEPOIS da revisão medida (aditivos: só rotulam o registro)
+_NOVOS_EM_AVALIAR = {"estilo"}
 
 
 def _canonico(objeto) -> str:
@@ -102,6 +104,10 @@ def turno_canonico(turno) -> dict:
 
 def _limpo(registro: dict) -> dict:
     return {k: v for k, v in registro.items() if k not in _FORA_DO_REGISTRO}
+
+
+def _limpo_de_avaliar(registro: dict) -> dict:
+    return {k: v for k, v in _limpo(registro).items() if k not in _NOVOS_EM_AVALIAR}
 
 
 class _Espiao(ModuloDeGeracao):
@@ -259,7 +265,7 @@ def _bancada(agente: str, prompts) -> list:
             with contextlib.redirect_stdout(io.StringIO()):
                 regs = avaliar.rodar_modelo(f"bancada:{defeito}", gerador, 2, io.StringIO(), avaliar.CENARIOS[roteiro],
                                             nome_cenario=roteiro, agente=agente, dados=roteiro == "dados")
-            saida.append([defeito, roteiro, gerador.chamadas, [_limpo(r) for r in regs]])
+            saida.append([defeito, roteiro, gerador.chamadas, [_limpo_de_avaliar(r) for r in regs]])
     return saida
 
 
@@ -384,12 +390,12 @@ def _casos_especiais(prompts) -> list:
                 regs = avaliar.rodar_modelo(f"bancada:{defeito}", _Espiao(ModeloDeBancada(defeito), prompts), 1,
                                             io.StringIO(), avaliar.CENARIOS[roteiro], nome_cenario=roteiro, agente="v2",
                                             plateia=True)
-            saida.append(["plateia", defeito, roteiro, [_limpo(r) for r in regs]])
+            saida.append(["plateia", defeito, roteiro, [_limpo_de_avaliar(r) for r in regs]])
         for roteiro in ("taverna", "praca", "memoria"):
             with contextlib.redirect_stdout(io.StringIO()):
                 regs = avaliar.rodar_modelo(f"bancada:{defeito}", _Espiao(_SoContratoAntigo(ModeloDeBancada(defeito)), prompts),
                                             1, io.StringIO(), avaliar.CENARIOS[roteiro], nome_cenario=roteiro, agente="v2")
-            saida.append(["contrato antigo", defeito, roteiro, [_limpo(r) for r in regs]])
+            saida.append(["contrato antigo", defeito, roteiro, [_limpo_de_avaliar(r) for r in regs]])
     for rotulo, turnos in _partidas_da_rodada("v2"):
         estilo = turnos[0].get("estilo")
         if estilo not in ESTILOS_MEDIDOS or turnos[0]["repeticao"] != 1:

@@ -10,6 +10,10 @@ Cada estilo de RPG tem a sua ficha e o seu jeito de resolver ações:
   classe, Pontos de Vida e seis atributos (8 a 15, compra por pontos) com
   modificadores; testes de d20 + modificador (+ proficiência) contra uma
   dificuldade.
+- "cyberpunk" — Cyberpunk (megacidade, corporações, implantes): papel, Vida
+  e quatro atributos (2 a 8, 20 pontos); testes de d10 + atributo (+ bônus
+  do papel) contra uma dificuldade. Entrou depois das Rodadas 12 e 13: não
+  foi medido com modelo real (ver README).
 
 Os testes são a parte SIMBÓLICA da resolução: o código decide QUAL atributo
 a ação exige (por palavras-chave da ação do jogador), rola o dado e informa
@@ -26,11 +30,15 @@ from dataclasses import asdict, dataclass
 
 TERROR = "terror"
 FANTASIA = "fantasia"
-NOMES_SISTEMAS = {TERROR: "Terror Cósmico", FANTASIA: "Espada e Feitiçaria"}
+CYBERPUNK = "cyberpunk"
+NOMES_SISTEMAS = {TERROR: "Terror Cósmico", FANTASIA: "Espada e Feitiçaria", CYBERPUNK: "Cyberpunk"}
 DESCRICOES_SISTEMAS = {
     TERROR: "Investigação e horror: Vida, Sanidade e testes de d100. O mundo é maior do que a mente aguenta.",
     FANTASIA: "Aventura e combate: classe, Pontos de Vida, seis atributos e testes de d20.",
+    CYBERPUNK: "Neon e concreto: papel, Vida, quatro atributos e testes de d10. Na megacidade, tudo tem dono e preço.",
 }
+# estilos cuja ficha não tem Sanidade
+SEM_SANIDADE = frozenset({FANTASIA, CYBERPUNK})
 
 # ------------------------------------------------------------- terror ---
 ATRIBUTOS_TERROR = ("forca", "agilidade", "intelecto")
@@ -77,6 +85,41 @@ CLASSES = {
 }
 
 
+# ---------------------------------------------------------- cyberpunk ---
+ATRIBUTOS_CYBERPUNK = ("corpo", "reflexos", "tecnica", "atitude")
+NOMES_CYBERPUNK = {"corpo": "Corpo", "reflexos": "Reflexos", "tecnica": "Técnica", "atitude": "Atitude"}
+SIGLAS_CYBERPUNK = {"corpo": "COR", "reflexos": "REF", "tecnica": "TEC", "atitude": "ATI"}
+DIFICULDADE_CYBERPUNK = 12  # d10 + atributo: 5 acerta em 40%; 8 com o bônus do papel, em 80%
+BONUS_DO_PAPEL = 2
+
+# O "papel" faz as vezes da classe (mesmo formato): Vida máxima = pv_base + Corpo; o bônus do papel
+# entra nos testes dos atributos em `proficiencias`; a sugestão soma exatamente 20 pontos.
+PAPEIS = {
+    "mercenario": Classe("Mercenário", 8, ("corpo", "reflexos"),
+                         {"corpo": 7, "reflexos": 6, "atitude": 4, "tecnica": 3},
+                         "combate e armas; aguenta pancada"),
+    "hacker": Classe("Hacker", 5, ("tecnica", "reflexos"),
+                     {"tecnica": 8, "reflexos": 5, "atitude": 4, "corpo": 3},
+                     "invade redes, câmeras e trancas eletrônicas; frágil"),
+    "tecnico": Classe("Técnico", 6, ("tecnica", "corpo"),
+                      {"tecnica": 7, "corpo": 5, "reflexos": 4, "atitude": 4},
+                      "conserta, improvisa e trata ferimentos"),
+    "intermediario": Classe("Intermediário", 6, ("atitude", "reflexos"),
+                            {"atitude": 8, "reflexos": 5, "tecnica": 4, "corpo": 3},
+                            "negocia, blefa e conhece todo mundo"),
+}
+
+
+def vida_do_papel(papel: str, corpo: int) -> int:
+    p = PAPEIS.get(papel) or PAPEIS["mercenario"]
+    return max(1, p.pv_base + corpo)
+
+
+def classe_ou_papel(chave: str) -> Classe | None:
+    """A classe (Espada e Feitiçaria) ou o papel (Cyberpunk) com esta chave; as chaves não se repetem."""
+    return CLASSES.get(chave) or PAPEIS.get(chave)
+
+
 def modificador(valor: int) -> int:
     """Modificador de atributo do d20: 10-11 -> 0, 15 -> +2, 8 -> -1."""
     return (valor - 10) // 2
@@ -111,7 +154,24 @@ _SABEDORIA = "rastreio|rastrear|escuto|escutar|rezo|rezar|oro|orar|curo|curar|me
 _CARISMA = ("convenco|convencer|persuado|persuadir|minto|mentir|engano|enganar|intimido|intimidar|"
             "ameaco|ameacar|barganho|barganhar|negocio|negociar|seduzo|seduzir|blefo|blefar")
 
+# Cyberpunk: os mesmos verbos de risco, mais os do gênero (invadir um sistema, pilotar, subornar)
+_TECNICA = (_INTELECTO + "|hackeio|hackear|haqueio|haquear|craqueio|craquear|decodifico|decodificar|descriptografo|"
+            "descriptografar|conserto|consertar|reparo|reparar|programo|programar|reprogramo|reprogramar|"
+            "desativo|desativar|saboto|sabotar|desbloqueio|desbloquear|rastreio|rastrear|curo|curar|opero|operar|"
+            "suturo|suturar|soldo|soldar|clono|clonar"
+            # "invado a rede", "invado o sistema de câmeras" (invadir um prédio não é um teste de Técnica)
+            r"|(?:invado|invadir)\s+(?:\w+\s+){0,3}?(?:rede|redes|sistema|sistemas|servidor|servidores|terminal|"
+            r"banco de dados|cameras|firewall|mainframe|conta|contas|drone|drones|painel|computador|console)")
+_REFLEXOS = _AGIL + "|piloto|pilotar|manobro|manobrar|persigo|perseguir|miro|mirar"
+_ATITUDE = _CARISMA + "|suborno|subornar|chantageio|chantagear|pressiono|pressionar"
+
 GATILHOS = {
+    CYBERPUNK: {
+        "corpo": re.compile(_verbos(_FORCA, _CONSTITUICAO)),
+        "reflexos": re.compile(_verbos(_REFLEXOS)),
+        "tecnica": re.compile(_verbos(_TECNICA)),
+        "atitude": re.compile(_verbos(_ATITUDE)),
+    },
     TERROR: {
         "forca": re.compile(_verbos(_FORCA)),
         "agilidade": re.compile(_verbos(_AGIL)),
@@ -184,8 +244,9 @@ class Teste:
     grau: str = ""  # "", "crítico", "extremo", "desastre"
 
     def descricao(self) -> str:
-        if self.dado == "d20":
-            conta = f"d20 = {self.rolagem} {'+' if self.bonus >= 0 else '-'} {abs(self.bonus)} = {self.total} contra dificuldade {self.alvo}"
+        if self.dado in ("d20", "d10"):
+            conta = (f"{self.dado} = {self.rolagem} {'+' if self.bonus >= 0 else '-'} {abs(self.bonus)} = {self.total} "
+                     f"contra dificuldade {self.alvo}")
         else:
             conta = f"d100 = {self.rolagem} contra {self.alvo}%"
         resultado = "SUCESSO" if self.sucesso else "FALHA"
@@ -214,13 +275,28 @@ class Teste:
 
 
 def valor_do_atributo(ficha, atributo: str) -> int:
-    if getattr(ficha, "sistema", TERROR) == FANTASIA:
+    sistema = getattr(ficha, "sistema", TERROR)
+    if sistema == FANTASIA:
         return int(ficha.atributos.get(atributo, 10))
+    if sistema == CYBERPUNK:
+        return int(ficha.atributos.get(atributo, 4))
     return int(getattr(ficha, atributo, 3))
 
 
 def rolar_teste(ficha, atributo: str, rng: random.Random, dificuldade: int = DIFICULDADE_PADRAO) -> Teste:
     valor = valor_do_atributo(ficha, atributo)
+    if getattr(ficha, "sistema", TERROR) == CYBERPUNK:
+        papel = PAPEIS.get(ficha.classe)
+        bonus = valor + (BONUS_DO_PAPEL if papel and atributo in papel.proficiencias else 0)
+        d = rng.randint(1, 10)
+        total = d + bonus
+        if d == 10:
+            sucesso, grau = True, "crítico"
+        elif d == 1:
+            sucesso, grau = False, "desastre"
+        else:
+            sucesso, grau = total >= DIFICULDADE_CYBERPUNK, ""
+        return Teste("acao", atributo, NOMES_CYBERPUNK[atributo], "d10", d, bonus, total, DIFICULDADE_CYBERPUNK, sucesso, grau)
     if getattr(ficha, "sistema", TERROR) == FANTASIA:
         classe = CLASSES.get(ficha.classe)
         bonus = modificador(valor) + (BONUS_PROFICIENCIA if classe and atributo in classe.proficiencias else 0)
@@ -279,6 +355,16 @@ PAPEIS_TERROR = {
 }
 
 
+PAPEIS_DE_COMPANHEIRO_CYBERPUNK = {
+    "mercenario": ("mercenari", "soldado", "seguranca", "guarda", "capanga", "policial", "militar", "lutador",
+                   "atirador", "cacador", "cacadora", "samurai", "motoqueir"),
+    "hacker": ("hacker", "invasor", "programador", "analista", "pirata", "decodificador"),
+    "tecnico": ("tecnic", "mecanic", "medic", "engenheir", "cirurgi", "doutor", "enfermeir", "cientista"),
+    "intermediario": ("intermediari", "contrabandista", "negociante", "traficante", "informante", "jornalista",
+                      "executiv", "vendedor", "barman", "detetive", "advogad", "cantor"),
+}
+
+
 def _papel_em(papel: str, tabela: dict) -> str | None:
     texto = _normalizar(papel)
     for chave, radicais in tabela.items():
@@ -289,6 +375,9 @@ def _papel_em(papel: str, tabela: dict) -> str | None:
 
 def ficha_de_companheiro(sistema: str, papel: str, rng: random.Random) -> dict:
     """classe e atributos de um companheiro, a partir do papel dele na história."""
+    if sistema == CYBERPUNK:
+        chave = _papel_em(papel, PAPEIS_DE_COMPANHEIRO_CYBERPUNK) or "mercenario"
+        return {"classe": chave, "atributos": dict(PAPEIS[chave].sugestao)}
     if sistema == FANTASIA:
         classe = _papel_em(papel, PAPEIS_FANTASIA) or "guerreiro"
         return {"classe": classe, "atributos": dict(CLASSES[classe].sugestao)}

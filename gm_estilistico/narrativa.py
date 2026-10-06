@@ -62,6 +62,16 @@ OBJETIVOS_DO_ESTILO: dict[str, dict[EtapaJornada, str]] = {
                                        "criatura ou a força que está por trás de tudo (descreva o que ele vê) e "
                                        "com a verdade central da história",
     },
+    # Cyberpunk (entrou depois das Rodadas 12 e 13; não medido com modelo real)
+    "cyberpunk": {
+        EtapaJornada.CHAMADO_AVENTURA: "um contato, uma mensagem ou um contrato chama o personagem para um serviço "
+                                       "ou um mistério",
+        EtapaJornada.ENCONTRO_MENTOR: "alguém ou algo (um contato, um veterano das ruas, uma inteligência "
+                                      "artificial, um arquivo) dá uma pista, um acesso ou um equipamento importante",
+        EtapaJornada.PROVACAO_SUPREMA: "o confronto com quem está por trás de tudo (uma corporação, uma "
+                                       "inteligência artificial, um traidor) ou com a verdade central da história",
+        EtapaJornada.RECOMPENSA: "o personagem obtém o que buscava (um arquivo, um pagamento, uma prova, um resgate)",
+    },
 }
 
 

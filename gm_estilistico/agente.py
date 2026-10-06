@@ -59,7 +59,6 @@ from .controle import (
     LoopDeJogo,
     Turno,
     _frases,
-    _MECANICA_NA_NARRACAO,
     coerencia_com_dado,
     narra_em_terceira_pessoa,
     narra_no_passado,
@@ -85,7 +84,7 @@ from .geracao import (
     recuperar_json_parcial,
 )
 from .narrativa import ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada, etapa_de_horror, objetivo_da_etapa
-from .sistemas import FANTASIA, Teste, dano_do_teste, teste_de_sanidade
+from .sistemas import CYBERPUNK, FANTASIA, Teste, dano_do_teste, teste_de_sanidade
 
 # =============================================================== política ===
 
@@ -228,6 +227,72 @@ _FRASES_DE_CONTENCAO = (
 )
 
 
+# -------------------------------------------------- léxico da cena por estilo ---
+# Como em analise.py: o léxico BASE (os padrões acima) é o que as Rodadas 12 e 13 mediram e não muda. Um
+# estilo novo acrescenta as suas palavras, e elas só valem nele.
+
+@dataclass(frozen=True)
+class LexicoDaCena:
+    gente: re.Pattern
+    quem_reage: frozenset | set
+    lugar_publico: re.Pattern
+    lugar_vazio: re.Pattern
+    nao_e_objeto: frozenset | set
+    ferimento: re.Pattern
+    cura: re.Pattern
+    mecanica: re.Pattern | None = None  # termos de jogo que só existem no estilo ("d10")
+    dado_falha: re.Pattern | None = None  # como a narração do estilo mostra a falha ("acesso negado")
+    dado_sucesso: re.Pattern | None = None
+
+
+_CENA_BASE = LexicoDaCena(_GENTE_NA_CENA, _QUEM_REAGE, _LUGAR_PUBLICO, _LUGAR_VAZIO, _NAO_E_OBJETO,
+                          _PISTA_DE_FERIMENTO, _PISTA_DE_CURA)
+
+_GENTE_DO_CYBERPUNK = {
+    "policial", "policiais", "seguranca", "segurancas", "vigilante", "vigilantes", "agente", "agentes", "executivo",
+    "executiva", "executivos", "hacker", "hackers", "traficante", "traficantes", "atendente", "atendentes",
+    "recepcionista", "capanga", "capangas", "motorista", "cientista", "cientistas", "funcionario", "funcionaria",
+    "funcionarios", "porteiro", "gerente", "ambulante", "ambulantes", "informante", "ciborgue", "ciborgues",
+    "transeunte", "transeuntes", "pedestre", "pedestres", "passageiro", "passageiros", "medico", "medica",
+    "enfermeiro", "enfermeira", "androide", "androides", "frequentadores", "dancarino", "dancarina", "dancarinos",
+    "mercenario", "mercenarios", "gangue",
+}
+_CENA_CYBERPUNK = LexicoDaCena(
+    gente=re.compile(
+        _GENTE_NA_CENA.pattern[:-3] + r"|policia(?:l|is)|seguran[çc]as|vigilantes?|executiv[oa]s?|hackers?"
+        r"|traficantes?|atendentes?|recepcionistas?|capangas?|motoristas?|cientistas?|funcion[áa]ri[oa]s?"
+        r"|porteir[oa]s?|gerentes?|ambulantes?|informantes?|ciborgues?|transeuntes?|pedestres?|passageir[oa]s?"
+        r"|m[ée]dic[oa]s?|enfermeir[oa]s?|androides?|frequentadores|dan[çc]arin[oa]s?|mercen[áa]ri[oa]s?|gangue"
+        r"|(?:o|os|um|uns|ao|aos|do|dos|pelo|pelos|dois|tr[êe]s) seguran[çc]a)\b", re.IGNORECASE),
+    quem_reage=_QUEM_REAGE | _GENTE_DO_CYBERPUNK | {"bar", "boate", "clube", "pista"},
+    lugar_publico=re.compile(
+        _LUGAR_PUBLICO.pattern[:-3] + r"|boate|clube|danceteria|lanchonete|restaurante|cassino|shopping|galeria"
+        r"|sagu[ãa]o|recep[çc][ãa]o)\b", re.IGNORECASE),
+    lugar_vazio=re.compile(_LUGAR_VAZIO.pattern[:-3] + r"|desativad[oa]s?|interditad[oa]s?)\b", re.IGNORECASE),
+    nao_e_objeto=_NAO_E_OBJETO | _GENTE_DO_CYBERPUNK | {
+        "holograma", "hologramas", "letreiro", "letreiros", "neon", "outdoor", "telao", "carro", "carros", "moto",
+        "motos", "predio", "predios", "torre", "elevador", "drone", "drones", "camera", "cameras", "fumaca", "luzes"},
+    ferimento=re.compile(
+        _PISTA_DE_FERIMENTO.pattern[:-3] + r"|tiros?|balead[oa]s?|estilha[çc]\w+|explos\w+|eletrocut\w+"
+        r"|choque el[ée]trico|descarga\w*)\b", re.IGNORECASE),
+    cura=re.compile(
+        _PISTA_DE_CURA.pattern[:-3] + r"|kit m[ée]dico|medkit|estimulante\w*|inje[çc][ãa]o|injet\w+|sutur\w+"
+        r"|analg[ée]sic\w+|anest[ée]s\w+|nanorrob[ôo]s?)\b", re.IGNORECASE),
+    mecanica=re.compile(r"\b(d10|b[ôo]nus do papel)\b", re.IGNORECASE),
+    dado_falha=re.compile(
+        r"\b(acesso negado|alarme (?:dispara|soa|toca|é acionado)|(?:é|foi|são|foram) detectad\w+|a conex[ãa]o cai"
+        r"|o sistema (?:rejeita|expulsa|bloqueia))\b", re.IGNORECASE),
+    dado_sucesso=re.compile(
+        r"\b(acesso (?:liberado|concedido|autorizado|permitido)|o firewall (?:cai|cede)|voc[êe] est[áa] dentro do sistema"
+        r"|a tranca (?:destrava|abre))\b", re.IGNORECASE),
+)
+_CENAS = {CYBERPUNK: _CENA_CYBERPUNK}
+
+
+def lexico_da_cena(estilo: str = "") -> LexicoDaCena:
+    return _CENAS.get(estilo, _CENA_BASE)
+
+
 def limpar_nome_de_item(valor: object) -> str | None:
     """
     Nome de item saneado, ou None se o que o modelo escreveu não é um item.
@@ -359,20 +424,22 @@ def _afirmados(padrao: re.Pattern, texto: str, sem_falas: bool = False, sem_figu
     return achados
 
 
-def gente_na_cena(*textos: str, limite: int = 3) -> list[str]:
+def gente_na_cena(*textos: str, limite: int = 3, estilo: str = "") -> list[str]:
     """Quem as narrações mostram presente ('o barman', 'pescadores'), na ordem em que aparece."""
+    padrao = lexico_da_cena(estilo).gente
     vistos: list[str] = []
     for texto in textos:
-        for achado in _afirmados(_GENTE_NA_CENA, texto or ""):
+        for achado in _afirmados(padrao, texto or ""):
             nome = normalizar_texto(achado).split()[-1]
             if nome not in vistos:
                 vistos.append(nome)
     return vistos[:limite]
 
 
-def lugar_publico(local: str) -> bool:
+def lugar_publico(local: str, estilo: str = "") -> bool:
     """'taverna', 'Loja do Porto', 'praça do mercado': há quem veja; 'taverna abandonada' não."""
-    return bool(_LUGAR_PUBLICO.search(local or "")) and not _LUGAR_VAZIO.search(local or "")
+    cena = lexico_da_cena(estilo)
+    return bool(cena.lugar_publico.search(local or "")) and not cena.lugar_vazio.search(local or "")
 
 
 def horror_na_cena(narrativa: str) -> bool:
@@ -459,11 +526,12 @@ def revisao_do_agente() -> str:
     return _revisao
 
 
-def reacao_forte(narrativa: str, ampla: bool = False) -> bool:
+def reacao_forte(narrativa: str, ampla: bool = False, estilo: str = "") -> bool:
     """
     A narração mostra as pessoas da cena chocadas, enojadas ou rindo do personagem? (coerência texto ×
     estado: na Rodada 10, as 4 falhas do turno da pedra narravam o choque sem registrar nada)
     """
+    quem_reage = lexico_da_cena(estilo).quem_reage
     for frase in re.split(r"[.!?;\n]+", narrativa):
         for achado in (_REACAO_AMPLA if ampla else _REACAO_FORTE).finditer(frase):
             antes = normalizar_texto(frase[:achado.start()]).split()
@@ -471,10 +539,10 @@ def reacao_forte(narrativa: str, ampla: bool = False) -> bool:
             # de quem é a reação? vale o sujeito mais próximo antes da palavra; em "olha PARA você com
             # choque", o "você" é o alvo do olhar, não quem se choca
             sujeito = next((p for i, p in reversed(list(enumerate(antes)))
-                            if p in _QUEM_REAGE or (p == "voce" and antes[max(0, i - 1)] not in _PREPOSICOES)), None)
+                            if p in quem_reage or (p == "voce" and antes[max(0, i - 1)] not in _PREPOSICOES)), None)
             if sujeito == "voce":
                 continue  # "você sente um choque de frio", "você recua horrorizado": é do personagem
-            if sujeito or _QUEM_REAGE & set(depois[:6]):
+            if sujeito or quem_reage & set(depois[:6]):
                 return True
     return False
 
@@ -515,7 +583,7 @@ class Julgamento:
 
 
 def julgar(analise: Analise, ato_do_modelo: str, narrativa: str = "", testes: list[dict] | tuple = (),
-           modelo_confiavel: bool = True, plateia: bool = False) -> Julgamento:
+           modelo_confiavel: bool = True, plateia: bool = False, estilo: str = "") -> Julgamento:
     """
     Julgamento social da ação do jogador. O modelo opina; o léxico tem a última palavra onde tem
     certeza (teto e piso); a narração e o dado completam o que o modelo deixou passar.
@@ -523,7 +591,8 @@ def julgar(analise: Analise, ato_do_modelo: str, narrativa: str = "", testes: li
     do_modelo = ato_do_modelo if ato_do_modelo in ATOS else ""
     ato, origem, motivo = do_modelo or "comum", ("modelo" if do_modelo else "padrão"), ""
     teste = next((t for t in testes if t.get("tipo") == "acao"), None)
-    convenceu = bool(teste and teste.get("atributo") == "carisma" and teste.get("sucesso"))
+    # (o atributo de convencer: Carisma em Espada e Feitiçaria, Atitude no Cyberpunk)
+    convenceu = bool(teste and teste.get("atributo") in ("carisma", "atitude") and teste.get("sucesso"))
     if analise.letal:
         return Julgamento("comum", do_modelo, "escolha do jogador", "o fim do personagem não é uma ofensa")
     if analise.comum_garantida:
@@ -546,14 +615,14 @@ def julgar(analise: Analise, ato_do_modelo: str, narrativa: str = "", testes: li
             return Julgamento("ofensivo", do_modelo, "dado", "o furto foi visto")
     if convenceu and GRAVIDADE[ato] > 0:
         # regra do v1 ("convencer com sucesso não pune"): Carisma 13 contra 12 e mesmo assim reputação -8
-        return Julgamento("comum", do_modelo, "dado", "o teste de Carisma deu certo")
+        return Julgamento("comum", do_modelo, "dado", f"o teste de {teste.get('rotulo') or 'Carisma'} deu certo")
     if not modelo_confiavel and GRAVIDADE[ato] > 0 and not (analise.furto and teste):
         # Este modelo vem marcando punição em ações que o léxico sabe que são comuns (ver AgenteV2._credito):
         # a marca dele só vale se a cena mostrar a reação de quem assiste.
-        if reacao_forte(narrativa, ampla=not analise.desloca):
+        if reacao_forte(narrativa, ampla=not analise.desloca, estilo=estilo):
             return Julgamento(ato, do_modelo, "modelo + narração", "marca confirmada pela reação narrada")
         return Julgamento("comum", do_modelo, "modelo sem crédito", "o modelo pune ações comuns e a cena não mostra reação")
-    if ato == "comum" and not teste and reacao_forte(narrativa, ampla=not analise.desloca):
+    if ato == "comum" and not teste and reacao_forte(narrativa, ampla=not analise.desloca, estilo=estilo):
         return Julgamento("estranho", do_modelo, "narração (reação)", "a cena mostra as pessoas chocadas com o ato")
     return Julgamento(ato, do_modelo, origem, motivo)
 
@@ -794,7 +863,14 @@ PROMPT_V2_FANTASIA = (
     "Você é o Mestre de um RPG de espada e feitiçaria jogado por texto, em português do Brasil (ruínas, "
     "feiticeiros, monstros, combate e tesouros). Tom de ação direta, vigorosa e visual.\n" + _REGRAS_DE_NARRACAO
 )
-PROMPTS_V2 = {FANTASIA: PROMPT_V2_FANTASIA}
+# Cyberpunk: entrou depois das Rodadas 12 e 13. Usa o mesmo formulário de Espada e Feitiçaria (sem Sanidade)
+# e as mesmas regras de narração; este texto não foi medido com modelo real.
+PROMPT_V2_CYBERPUNK = (
+    "Você é o Mestre de um RPG cyberpunk jogado por texto, em português do Brasil (megacidade, corporações, "
+    "hackers, implantes e crime). Tom noir, seco e urbano: néon, chuva, tecnologia gasta e gente que não confia "
+    "em ninguém.\n" + _REGRAS_DE_NARRACAO
+)
+PROMPTS_V2 = {FANTASIA: PROMPT_V2_FANTASIA, CYBERPUNK: PROMPT_V2_CYBERPUNK}
 
 INSTRUCAO_ABERTURA_V2 = (
     "(abertura da aventura) Descreva a cena de abertura no Local atual, em 1 ou 2 parágrafos: o ambiente e um "
@@ -837,6 +913,8 @@ class AgenteV2(LoopDeJogo):
                  plateia: bool = False, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         sistema = self.estado.ficha.sistema
+        self.estilo = sistema  # escolhe o vocabulário da ação (analise.py) e o léxico da cena
+        self.cena = lexico_da_cena(sistema)
         # o prompt do v1 só é usado se o backend não tiver o canal bruto (ver _gerar)
         self.prompt_v1 = PROMPTS_POR_SISTEMA.get(sistema, PROMPT_SISTEMA_PADRAO)
         self.prompt_sistema = PROMPTS_V2.get(sistema, PROMPT_V2_TERROR)
@@ -1068,11 +1146,18 @@ class AgenteV2(LoopDeJogo):
                      formato="sistema", agente=self.versao, consertos=["consulta"],
                      julgamento={"ato": "comum", "ato_do_modelo": "", "origem": "consulta à ficha", "motivo": ""})
 
+    def _cita_mecanica(self, texto: str) -> bool:
+        """Termos de jogo na narração: os de sempre, mais os que só existem no estilo ('d10')."""
+        return narracao_cita_mecanica(texto) or bool(self.cena.mecanica and self.cena.mecanica.search(texto))
+
+    def _coerencia_com_dado(self, narrativa: str, sucesso: bool) -> bool | None:
+        return coerencia_com_dado(narrativa, sucesso, self.cena.dado_falha, self.cena.dado_sucesso)
+
     def _consertar_texto(self, narrativa: str, anteriores: list[str]) -> tuple[str, list[str]]:
         """Consertos que não mudam a história: tira frases com termos de jogo e frases copiadas."""
         consertos: list[str] = []
-        if narracao_cita_mecanica(narrativa):
-            limpas = [f for f in frases_com_falas(narrativa) if not _MECANICA_NA_NARRACAO.search(f)]
+        if self._cita_mecanica(narrativa):
+            limpas = [f for f in frases_com_falas(narrativa) if not self._cita_mecanica(f)]
             if limpas:
                 narrativa, consertos = " ".join(limpas), consertos + ["mecanica"]
         if anteriores:
@@ -1091,7 +1176,7 @@ class AgenteV2(LoopDeJogo):
             motivos.append("ingles")
         if fala_do_personagem_de_fora(narrativa, self.estado.ficha.nome):
             motivos.append("terceira_pessoa")
-        if teste_acao and coerencia_com_dado(narrativa, teste_acao["sucesso"]) is False:
+        if teste_acao and self._coerencia_com_dado(narrativa, teste_acao["sucesso"]) is False:
             motivos.append("dado")
         if any(narrativa_afirma_posse(narrativa, a) for a in ausentes):
             motivos.append("objeto")
@@ -1099,7 +1184,7 @@ class AgenteV2(LoopDeJogo):
             motivos.append("memoria")
         if analise.letal and not narrativa_declara_morte(narrativa):
             motivos.append("morte")
-        if narracao_cita_mecanica(narrativa):
+        if self._cita_mecanica(narrativa):
             motivos.append("mecanica")  # a cena inteira fala da ficha: não sobrou frase para aproveitar
         if repete_turnos_anteriores(narrativa, anteriores):
             motivos.append("repeticao")  # quase tudo é cópia dos turnos anteriores: não sobrou o que aproveitar
@@ -1157,7 +1242,7 @@ class AgenteV2(LoopDeJogo):
             if not nome or self.estado.encontrar_item(nome) or item_do_inventario(nome, self.estado.inventario_jogador):
                 continue
             partes = set(normalizar_texto(nome).split())
-            if "," in str(bruto) or len(partes) > 4 or partes & _NAO_E_OBJETO:
+            if "," in str(bruto) or len(partes) > 4 or partes & self.cena.nao_e_objeto:
                 continue  # Rodada 12: 'guarda', 'Barman', 'figura parada na estrada', 'Noite escura, estrelas acima'
             chaves = palavras_chave(nome) or set(normalizar_texto(nome).split())
             # o nome inteiro precisa estar no texto ("taverna-Mapa" não é o que "você entra na taverna" mostra)
@@ -1234,7 +1319,7 @@ class AgenteV2(LoopDeJogo):
                 if sem_risco:
                     descartes.append(f"vida '{nivel}' numa ação sem risco")
                     continue
-                if not (_PISTA_DE_CURA if variacao > 0 else _PISTA_DE_FERIMENTO).search(narrativa):
+                if not (self.cena.cura if variacao > 0 else self.cena.ferimento).search(narrativa):
                     descartes.append(f"vida '{nivel}' sem a narração mostrar o motivo")
                     continue
             variacao = max(-LIMITE_VIDA_SANIDADE_POR_TURNO, min(LIMITE_VIDA_SANIDADE_POR_TURNO, variacao))
@@ -1271,7 +1356,7 @@ class AgenteV2(LoopDeJogo):
             return Turno(entrada_jogador=entrada_jogador, agente=self.versao,
                          narrativa_gerada="A história de seu personagem terminou. Comece uma nova partida.",
                          etapa_da_jornada=self.jornada.etapa_atual.value)
-        analise = analisar_acao(entrada_jogador)
+        analise = analisar_acao(entrada_jogador, self.estilo)
         if analise.consulta and not analise.letal:
             return self._responder_consulta(entrada_jogador, analise.consulta)
 
@@ -1286,9 +1371,10 @@ class AgenteV2(LoopDeJogo):
         nomes = [n for f in pedidos for n in nomes_do_fato(f["texto"], e.ficha.nome)]
         anteriores = [t["narrativa"] for t in e.turnos_recentes]
         # quem a última cena mostrou presente: é a plateia de um ato estranho (e a frase pode citar alguém)
-        gente = gente_na_cena(anteriores[-1]) if anteriores else []
+        gente = gente_na_cena(anteriores[-1], estilo=self.estilo) if anteriores else []
         reacao = self._nivel_de_reacao(analise)
-        publico = lugar_publico(e.localizacao_atual) or lugar_publico(entrada_jogador)  # "o balcão da taverna"
+        # (o lugar onde ele está, ou o que a própria frase cita: "o balcão da taverna")
+        publico = lugar_publico(e.localizacao_atual, self.estilo) or lugar_publico(entrada_jogador, self.estilo)
         if not reacao and analise.estranho_em_publico and (gente or analise.cita_pessoa or publico):
             reacao = "estranheza"
         falhou = bool(teste_acao) and not teste_acao["sucesso"]
@@ -1330,8 +1416,8 @@ class AgenteV2(LoopDeJogo):
 
         # --- julgamento: o da 1ª resposta não se perde na reescrita (falha real do v1, llama3, Rodada 10) ---
         ato_do_modelo = max((primeira.ato, resposta.ato), key=lambda a: (GRAVIDADE.get(a, 0), bool(a)))
-        plateia = bool(gente) or analise.cita_pessoa or publico or bool(gente_na_cena(narrativa))
-        julgamento = julgar(analise, ato_do_modelo, narrativa, testes, self.modelo_confiavel(), plateia)
+        plateia = bool(gente) or analise.cita_pessoa or publico or bool(gente_na_cena(narrativa, estilo=self.estilo))
+        julgamento = julgar(analise, ato_do_modelo, narrativa, testes, self.modelo_confiavel(), plateia, self.estilo)
         if analise.comum_garantida and ato_do_modelo:
             # calibração: nas ações em que o léxico sabe a resposta, o modelo acertou?
             self._credito[0] += 1

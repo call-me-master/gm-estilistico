@@ -26,7 +26,7 @@ import random
 
 from .estado import Cenario
 from .geracao import ErroDeBackend, ModuloDeGeracao
-from .sistemas import FANTASIA, TERROR
+from .sistemas import CYBERPUNK, FANTASIA, TERROR
 
 # Cenário fixo usado pela linha de comando e pela avaliação (avaliar.py),
 # para manter os resultados comparáveis entre rodadas.
@@ -128,12 +128,55 @@ PROMPT_SISTEMA_CENARIOS_FANTASIA = (
     "com combate, ruínas, feiticeiros e tesouros). Escreva em português do Brasil. Responda somente em JSON."
 )
 
+# ------------------------------------------------------------ Cyberpunk ---
+CENARIO_PADRAO_CYBERPUNK = Cenario(
+    titulo="O Último Sinal",
+    local_inicial="bar Último Sinal",
+    resumo="Um bar apertado sob os trilhos do metrô elevado, numa noite de chuva; aqui todo mundo deve algo a alguém.",
+)
+
+TIPOS_DE_LUGAR_CYBERPUNK = [
+    "arranha-céu de corporação", "mercado negro", "boate", "clínica clandestina", "favela vertical",
+    "estação de metrô desativada", "laboratório de biotecnologia", "porto de cargas", "central de servidores",
+    "ferro-velho de androides", "bairro alagado", "arena de lutas ilegais", "hotel-cápsula", "rodovia elevada",
+    "usina desativada", "cassino flutuante", "delegacia privatizada", "estúdio de realidade virtual",
+    "feira de implantes", "cobertura de luxo",
+]
+
+RESERVA_CYBERPUNK: dict[str, Cenario] = {
+    "arranha-céu de corporação": Cenario("Andar 77", "saguão da torre",
+                                         "A torre de uma corporação à meia-noite: o elevador para o andar 77 não aparece em nenhuma planta."),
+    "mercado negro": Cenario("A Feira Sem Nome", "entrada do mercado",
+                             "Um mercado sob o viaduto onde se vende de tudo; desde ontem, alguém vende as memórias de um morto."),
+    "boate": Cenario("Luz Fria", "pista da boate",
+                     "Uma boate de néon onde a dona paga bem a quem achar a cantora que sumiu no meio do show."),
+    "clínica clandestina": Cenario("Sem Receita", "sala de espera da clínica",
+                                   "Uma clínica de implantes num porão; os pacientes da última semana acordaram sabendo a mesma senha."),
+    "estação de metrô desativada": Cenario("Linha Morta", "plataforma abandonada",
+                                           "Uma estação fechada há vinte anos em que um trem sem maquinista para toda madrugada."),
+    "porto de cargas": Cenario("Contêiner 4471", "cais de cargas",
+                               "No porto automatizado, um contêiner sem dono emite um sinal de socorro que só você captou."),
+    "central de servidores": Cenario("Zona Fria", "corredor dos servidores",
+                                     "Uma central de dados enterrada sob a cidade, onde uma máquina desligada continua respondendo."),
+    "ferro-velho de androides": Cenario("Peças Usadas", "portão do ferro-velho",
+                                        "Um ferro-velho de androides na periferia; um deles pede ajuda com a voz de alguém que você conhece."),
+}
+
+PROMPT_SISTEMA_CENARIOS_CYBERPUNK = (
+    "Você cria cenários de abertura para um RPG cyberpunk (megacidade futurista, corporações, hackers, "
+    "implantes cibernéticos, crime e néon). Escreva em português do Brasil. Responda somente em JSON."
+)
+
 # dados de cenário de cada estilo: (tipos de lugar, reserva, prompt do sistema)
 DADOS_DE_CENARIO = {
     TERROR: (TIPOS_DE_LUGAR, RESERVA, PROMPT_SISTEMA_CENARIOS),
     FANTASIA: (TIPOS_DE_LUGAR_FANTASIA, RESERVA_FANTASIA, PROMPT_SISTEMA_CENARIOS_FANTASIA),
+    CYBERPUNK: (TIPOS_DE_LUGAR_CYBERPUNK, RESERVA_CYBERPUNK, PROMPT_SISTEMA_CENARIOS_CYBERPUNK),
 }
-CENARIOS_PADRAO = {TERROR: CENARIO_PADRAO, FANTASIA: CENARIO_PADRAO_FANTASIA}
+CENARIOS_PADRAO = {TERROR: CENARIO_PADRAO, FANTASIA: CENARIO_PADRAO_FANTASIA, CYBERPUNK: CENARIO_PADRAO_CYBERPUNK}
+# o lugar-comum de cada gênero, que o pedido de cenários manda evitar
+CLICHE_PADRAO = "Nada de tavernas nem vilas de pescadores."
+CLICHES = {CYBERPUNK: "Nada de becos genéricos nem de bares sem nome."}
 
 
 def _limpar(texto: object, limite: int) -> str:
@@ -150,6 +193,7 @@ class EscolhaDeCenario:
     ) -> None:
         self.gerador = gerador
         self.tipos, self.reserva, self.prompt_sistema = DADOS_DE_CENARIO.get(sistema, DADOS_DE_CENARIO[TERROR])
+        self.cliche = CLICHES.get(sistema, CLICHE_PADRAO)
         self.historia_personagem = historia_personagem.strip()
         self.rng = rng or random.Random()
         self.rerolagens_restantes = REROLAGENS
@@ -194,8 +238,8 @@ class EscolhaDeCenario:
             f"nesta ordem:\n{lista}\n\n"
             "Para cada um: 'titulo' (até 6 palavras, evocativo), 'local_inicial' (o ponto "
             "exato onde o personagem começa, 2 a 5 palavras) e 'resumo' (1 ou 2 frases, até "
-            "35 palavras: o lugar, a hora ou a época, e o mistério). Nada de tavernas nem "
-            f"vilas de pescadores. Não repita estes títulos: {evitar}."
+            f"35 palavras: o lugar, a hora ou a época, e o mistério). {self.cliche} "
+            f"Não repita estes títulos: {evitar}."
         )
         if self.historia_personagem:
             prompt += (
