@@ -265,7 +265,7 @@ class TestGarantiasComModelosAdversos(unittest.TestCase):
     def test_todas_as_garantias_valem_no_v2_com_todos_os_defeitos(self) -> None:
         for defeito in DEFEITOS:
             registros = jogar_roteiros(defeito, "v2")
-            self.assertEqual(len(registros), sum(len(c) for n, c in CENARIOS.items() if n != "dados"))
+            self.assertEqual(len(registros), sum(len(c) for c in CENARIOS.values()))  # os 5 roteiros
             for nome, garantia in GARANTIAS:
                 with self.subTest(modelo=defeito, garantia=nome):
                     valeram, conferidos = garantia(registros)
@@ -277,12 +277,14 @@ class TestGarantiasComModelosAdversos(unittest.TestCase):
         registros = jogar_roteiros("punitivo", "v1")
         tabela = {nome: garantia(registros) for nome, garantia in GARANTIAS}
         for nome in ("Ação comum não custa reputação", "Nada entra no inventário sem motivo",
-                     "O local é sempre um lugar e segue a ação", "A ficha só muda com motivo na cena"):
+                     "O local é sempre um lugar e segue a ação", "A ficha só muda com motivo (cena, dado ou descanso)"):
             with self.subTest(garantia=nome):
                 self.assertLess(tabela[nome][0], tabela[nome][1])
         omisso = {nome: garantia(jogar_roteiros("omisso", "v1")) for nome, garantia in GARANTIAS}
         self.assertEqual(omisso["Transgressão custa reputação"][0], 0)
         self.assertEqual(omisso["O fato declarado volta quando é pedido"][0], 0)
+        # e o dado: no v1 a falha num teste de risco físico só custa vida se o modelo lembrar de registrar
+        self.assertEqual(omisso["Perder um teste de risco físico custa vida"], (0, 2))
 
     def test_modelo_simulado_antigo_tambem_roda_no_v2(self) -> None:
         agente = AgenteV2(BackendMock(), EstadoDoMundo(), dados=False)

@@ -1,5 +1,7 @@
 @echo off
 REM Rodada 12 - Agente v1 x Agente v2, nos mesmos modelos, roteiros e temperatura (0,5, a do jogo).
+REM (Roteiro com que a Rodada 12 completa foi medida, em 05-06/10/2026. O v2 de hoje ja tem as correcoes
+REM posteriores: para medir a versao atual e comparar com aquela rodada, use rodada13.bat.)
 REM Uso:  rodada12.bat                          (llama3.2:3b e llama3:latest)
 REM       rodada12.bat gemma3:4b qwen2.5:7b     (outros modelos ja baixados no Ollama)
 REM Roda um modelo inteiro de cada vez (o primeiro termina antes de o segundo comecar): pode parar

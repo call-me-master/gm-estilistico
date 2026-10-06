@@ -109,9 +109,12 @@ def _cabecalho(colunas: list[str]) -> list[str]:
 
 
 def _pares(series: list[str]) -> list[tuple[str, str]]:
-    """Comparações que interessam: cada série contra a primeira e cada série contra a anterior."""
-    pares = [(series[0], s) for s in series[1:]]
-    pares += [(a, b) for a, b in zip(series[1:], series[2:]) if (a, b) not in pares]
+    """
+    Comparações que interessam: cada série contra a anterior (v1 × v2, antes × depois de uma correção,
+    com × sem um experimento) e a primeira (a linha de base) contra cada v2 posterior que não seja experimento.
+    """
+    pares = list(zip(series, series[1:]))
+    pares += [(series[0], s) for s in series[2:] if s.startswith("v2") and "+" not in s]
     return pares
 
 
