@@ -50,6 +50,25 @@ OBJETIVOS: dict[EtapaJornada, str] = {
     EtapaJornada.CAMINHO_DE_VOLTA: "a fuga ou o retorno, com uma última ameaça",
     EtapaJornada.RETORNO_TRANSFORMADO: "o desfecho: o personagem volta transformado e a história se encerra",
 }
+# Objetivos que mudam com o estilo (só o Agente v2 usa; o que não está aqui vale o objetivo geral).
+# Terror: na Rodada 12 completa, em 4 partidas de 40 turnos a narração nomeou uma criatura, um cadáver ou uma
+# aparição 2 vezes. O prompt pede que o horror "cresça aos poucos, por sinais, antes de se mostrar", e ninguém
+# dizia QUANDO ele se mostra. Quem diz é a Estrutura: na metade da história ele se deixa ver, no auge aparece.
+OBJETIVOS_DO_ESTILO: dict[str, dict[EtapaJornada, str]] = {
+    "terror": {
+        EtapaJornada.PROVACOES: "desafios, aliados e inimigos aparecem no caminho, e algo que não deveria "
+                                "existir se deixa ver por um instante",
+        EtapaJornada.PROVACAO_SUPREMA: "o horror se mostra por inteiro: o personagem fica frente a frente com a "
+                                       "criatura ou a força que está por trás de tudo (descreva o que ele vê) e "
+                                       "com a verdade central da história",
+    },
+}
+
+
+def objetivo_da_etapa(etapa: EtapaJornada, estilo: str = "") -> str:
+    return OBJETIVOS_DO_ESTILO.get(estilo, {}).get(etapa) or OBJETIVOS[etapa]
+
+
 MIN_TURNOS_POR_ETAPA = 2  # uma etapa não pode ser "pulada" no mesmo turno em que começou
 # Partida longa de 01/10/2026 (llama3, 2 × 32 turnos): com a instrução de conduzir só depois de 6
 # turnos e o avanço dependendo do modelo, a história fez 1 avanço em 32 turnos nas duas partidas.

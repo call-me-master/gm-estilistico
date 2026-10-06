@@ -348,6 +348,7 @@ class Turno:
     motivos_reescrita: list[str] = field(default_factory=list)  # por que o turno foi reescrito
     consertos: list[str] = field(default_factory=list)  # v2: o que a regra arrumou sem chamar o modelo de novo
     julgamento: dict = field(default_factory=dict)  # v2: ato, ato do modelo e quem decidiu
+    rascunho: str = ""  # v2: a 1ª narração, quando o turno foi reescrito (para ver o que a regra recusou)
 
 
 class LoopDeJogo:

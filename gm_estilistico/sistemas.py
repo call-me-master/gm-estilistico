@@ -142,6 +142,32 @@ def atributo_da_acao(sistema: str, entrada: str) -> str | None:
     return min(achados)[1] if achados else None
 
 
+# Ações em que PERDER o teste machuca: brigar, forçar uma passagem, saltar, fugir. Falhar em se esconder, em
+# decifrar ou em convencer tem outro custo (ser visto, não entender, ouvir um não), mas não fere.
+_FERE_NA_FALHA = re.compile(_verbos(
+    "ataco|atacar|golpeio|golpear|soco|socar|chuto|chutar|luto|lutar|estrangulo|esmago|arrombo|arrombar|"
+    "forco|forcar|derrubo|derrubar|fujo|fugir|corro|correr|salto|saltar|pulo|pular|esquivo|esquivar|"
+    "desvio|desviar|escalo|escalar"))
+DANO_DA_FALHA = 1  # falha comum num teste de risco físico
+DANO_DO_DESASTRE = 2  # 1 natural no d20; 96 a 100 no d100
+
+
+def falha_fere(entrada: str) -> bool:
+    """A ação é das que machucam quando o dado falha? (a consequência é da regra, não do modelo)"""
+    return bool(_FERE_NA_FALHA.search(_normalizar(entrada)))
+
+
+def dano_do_teste(teste: dict | None, entrada: str) -> int:
+    """
+    Vida perdida por causa do dado: 0 se o teste deu certo ou a ação não é de risco físico.
+    Rodada 12 completa: em 8 partidas de 40 turnos houve de 7 a 8 testes e de 3 a 5 falhas por partida, e a
+    vida mudou 1 vez em 320 turnos, porque dependia de o modelo marcar o ferimento.
+    """
+    if not teste or teste.get("tipo") != "acao" or teste.get("sucesso") or not falha_fere(entrada):
+        return 0
+    return DANO_DO_DESASTRE if teste.get("grau") == "desastre" else DANO_DA_FALHA
+
+
 # -------------------------------------------------------------- testes ---
 
 @dataclass

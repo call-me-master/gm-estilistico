@@ -39,9 +39,11 @@ modelo nenhum.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import re
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from .analise import Analise, analisar_acao, cita_nome, fatos_pedidos, nomes_do_fato
 from .controle import (
@@ -82,8 +84,8 @@ from .geracao import (
     limpar_resposta_do_modelo,
     recuperar_json_parcial,
 )
-from .narrativa import OBJETIVOS, ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada
-from .sistemas import FANTASIA, Teste, teste_de_sanidade
+from .narrativa import ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada, objetivo_da_etapa
+from .sistemas import FANTASIA, Teste, dano_do_teste, teste_de_sanidade
 
 # =============================================================== política ===
 
@@ -166,6 +168,13 @@ _PISTA_DE_HORROR = re.compile(
     r"|monstr\w+|criatura\w*|tent[áa]cul\w+|cad[áa]ver\w*|v[ií]sceras|apari[çc][ãa]o|fantasm\w+|espectr\w+"
     r"|pesadelo\w*|loucura|insan\w+|enlouquec\w+|profan\w+|ritual\w*|entidade\w*|rastej\w+|decomp\w+"
     r"|apodrec\w+|caveira\w*|olhos sem|n[ãa]o deveria existir|n[ãa]o [ée] human\w+)\b", re.IGNORECASE)
+# O que a regra aceita como "o horror se mostrou" SEM o modelo marcar nada: a coisa em si, nomeada pelo
+# narrador. Adjetivos de clima ficam de fora ("sombras fantasmagóricas" apareceu 3 vezes na Rodada 12
+# completa sem fantasma nenhum na cena).
+_HORROR_QUE_SE_MOSTRA = re.compile(
+    r"\b(criaturas?|monstros?|tent[áa]culos?|cad[áa]ver(?:es)?|apari[çc](?:[ãa]o|[õo]es)|fantasmas?|espectros?"
+    r"|abomina[çc](?:[ãa]o|[õo]es)|entidades?|v[ií]sceras|caveiras?|n[ãa]o deveria existir|n[ãa]o [ée] human[oa]s?"
+    r"|sem rosto|olhos sem)\b", re.IGNORECASE)
 _PISTA_DE_FERIMENTO = re.compile(
     r"\b(ferid\w+|feriment\w+|fere\w*|sangr\w+|sangue|machuc\w+|golpe\w*|corte\w*|cort[ao]\w*|queim\w+|dor\w*"
     r"|d[óo]i|atinge\w*|acert\w+|quebr\w+|fratur\w+|hematoma\w*|arranh\w+|mord\w+|perfur\w+|queda|cai\w*"
@@ -183,6 +192,29 @@ _NAO_E_OBJETO = (_QUEM_REAGE - {"sala", "salao", "praca", "taverna", "olhares", 
 # a regra não cobra duas vezes o mesmo susto ou o mesmo ferimento: turnos de intervalo entre duas perdas
 INTERVALO_ENTRE_PERDAS = 2
 MIN_AMOSTRAS_DE_CREDITO = 4
+CURA_DO_DESCANSO = 1  # descansar, dormir ou tratar os ferimentos devolve 1 de vida...
+INTERVALO_ENTRE_CURAS = 4  # ...no máximo uma vez a cada 4 turnos
+
+# Quem está na cena (para saber se um ato estranho teve plateia). Só substantivos que não se confundem com
+# verbo ou adjetivo: "guarda" precisa do artigo ("ele guarda a chave" não é gente); "velho" e "estranho"
+# ficaram de fora ("um barco velho", "algo estranho").
+_GENTE_NA_CENA = re.compile(
+    r"\b(barman|bartender|taverneir[oa]s?|gar[çc]om|gar[çc]ons|gar[çc]onetes?|estalajadeir[oa]s?|lojistas?"
+    r"|vendedor(?:a|es|as)?|mercador(?:es)?|comerciantes?|clientes?|fregu[êe]s(?:es)?|pescador(?:es|a|as)?"
+    r"|marinheir[oa]s?|morador(?:es|a|as)?|alde[ãa]o|alde[õo]es|campon[êe]s(?:es|a|as)?|homem|homens"
+    r"|mulher(?:es)?|crian[çc]as?|menin[oa]s?|rapaz(?:es)?|mo[çc]as?|soldados?|sentinelas?"
+    r"|sacerdot(?:e|es|isa|isas)|padre|monges?|multid[ãa]o|pessoas|viajantes?|mendig[oa]s?|bardos?"
+    r"|ferreir[oa]s?|cozinheir[oa]s?|senhor(?:a|es|as)?|(?:o|os|um|uns|ao|aos|do|dos|pelo|pelos) guardas?"
+    r"|(?:o|a|os|as|um|uma|do|da|ao) don[oa]s?)\b",
+    re.IGNORECASE)
+# Lugares em que há gente por definição, diga a cena ou não (a não ser que o nome diga que está vazio)
+_LUGAR_PUBLICO = re.compile(r"\b(taverna|estalagem|bar|loja|mercado|feira|pra[çc]a)\b", re.IGNORECASE)
+_LUGAR_VAZIO = re.compile(r"\b(abandonad[oa]s?|vazi[oa]s?|desert[oa]s?|ru[ií]nas?|fechad[oa]s?|queimad[oa]s?)\b", re.IGNORECASE)
+_NEGA = {"nao", "nenhum", "nenhuma", "ninguem", "sem", "nunca", "nem", "jamais"}
+_FALAS = re.compile(r"'[^']{0,400}'|\"[^\"]{0,400}\"|“[^”]{0,400}”|‘[^’]{0,400}’")
+# rótulos com que um modelo pequeno fala DO personagem em vez de falar COM ele ("o forasteiro enxuga o casaco")
+_ROTULOS_DO_PERSONAGEM = {"personagem", "jogador", "jogadora", "protagonista", "forasteiro", "forasteira",
+                          "investigador", "investigadora", "aventureiro", "aventureira", "heroi", "heroina"}
 
 _FRASES_DE_CONTENCAO = (
     "Mãos firmes agarram você pelos braços e o arrastam para longe dali.",
@@ -307,6 +339,118 @@ def npc_age(narrativa: str) -> bool:
     return bool(_NPC_AGE.search(narrativa))
 
 
+def _afirmados(padrao: re.Pattern, texto: str, sem_falas: bool = False) -> list[str]:
+    """Achados do padrão que a frase AFIRMA: fora das falas (se pedido) e sem negação antes, na mesma frase."""
+    if sem_falas:
+        texto = _FALAS.sub(" ", texto)
+    achados = []
+    for frase in re.split(r"[.!?;\n]+", texto):
+        for achado in padrao.finditer(frase):
+            antes = normalizar_texto(frase[:achado.start()]).split()[-4:]
+            if _NEGA.isdisjoint(antes):
+                achados.append(achado.group(0))
+    return achados
+
+
+def gente_na_cena(*textos: str, limite: int = 3) -> list[str]:
+    """Quem as narrações mostram presente ('o barman', 'pescadores'), na ordem em que aparece."""
+    vistos: list[str] = []
+    for texto in textos:
+        for achado in _afirmados(_GENTE_NA_CENA, texto or ""):
+            nome = normalizar_texto(achado).split()[-1]
+            if nome not in vistos:
+                vistos.append(nome)
+    return vistos[:limite]
+
+
+def lugar_publico(local: str) -> bool:
+    """'taverna', 'Loja do Porto', 'praça do mercado': há quem veja; 'taverna abandonada' não."""
+    return bool(_LUGAR_PUBLICO.search(local or "")) and not _LUGAR_VAZIO.search(local or "")
+
+
+def horror_na_cena(narrativa: str) -> bool:
+    """
+    A narração MOSTRA algo aterrador? Só a voz do narrador conta: um pescador dizendo 'dizem que há uma
+    criatura no farol' é boato, e "não há monstro nenhum aqui" não é horror.
+    """
+    return bool(_afirmados(_HORROR_QUE_SE_MOSTRA, narrativa, sem_falas=True))
+
+
+def frases_com_falas(texto: str) -> list[str]:
+    """
+    Frases da narração, sem partir uma fala ao meio. Rodada 12 completa: ao tirar as frases copiadas, o corte
+    em todo ponto final deixou pedaços como "mas primeiro, você precisa superar a sua própria medo'." (o fim
+    de uma fala, sem o começo). Aqui uma fala entre aspas e a frase que a contém formam uma unidade só.
+    """
+    pares = {'"': '"', "“": "”", "‘": "’", "'": "'"}
+    nao_e_fala: set[int] = set()  # aspas que o modelo abriu e nunca fechou
+    while True:
+        frases, inicio, fecha, aberta_em = [], 0, "", -1
+        for i, c in enumerate(texto):
+            if fecha:
+                if c == fecha and (c != "'" or i + 1 == len(texto) or not texto[i + 1].isalnum()):
+                    fecha = ""
+            elif c in pares and i not in nao_e_fala and (c != "'" or i == 0 or not texto[i - 1].isalnum()):
+                fecha, aberta_em = pares[c], i
+            elif c in ".!?…" and (i + 1 == len(texto) or texto[i + 1].isspace()):
+                frases.append(texto[inicio:i + 1].strip())
+                inicio = i + 1
+        if not fecha:
+            break
+        nao_e_fala.add(aberta_em)  # refaz a leitura tratando essa aspa como um sinal qualquer
+    resto = texto[inicio:].strip()
+    if resto:
+        frases.append(resto)
+    return [f for f in frases if f]
+
+
+def sem_frases_copiadas(narrativa: str, anteriores: list[str]) -> str:
+    """Tira as frases copiadas dos turnos anteriores, sem deixar fala pela metade (se sobrar alguma coisa)."""
+    def ngramas(t: str) -> set[tuple[str, ...]]:
+        p = normalizar_texto(t).split()
+        return {tuple(p[k:k + 6]) for k in range(len(p) - 5)}
+    vistos = set().union(*(ngramas(a) for a in anteriores)) if anteriores else set()
+    novas = [f for f in frases_com_falas(narrativa)
+             if not (ngramas(f) and len(ngramas(f) & vistos) / len(ngramas(f)) >= 0.5)]
+    return " ".join(novas) if novas else narrativa
+
+
+def fala_do_personagem_de_fora(narrativa: str, nome: str) -> bool:
+    """
+    A cena fala DO personagem ("o forasteiro enxuga o casaco", "Kael tentou") e nunca COM ele ("você")?
+    O v1 só conferia o nome; na Rodada 12 completa, 8 das 10 cenas sem "você" usavam um rótulo.
+    """
+    palavras = normalizar_texto(narrativa).split()
+    if "voce" in palavras:
+        return False
+    primeiro = normalizar_texto(nome).split()[:1]
+    fora_das_falas = set(normalizar_texto(_FALAS.sub(" ", narrativa)).split())
+    return bool((primeiro and primeiro[0] in palavras) or _ROTULOS_DO_PERSONAGEM & fora_das_falas)
+
+
+_ARQUIVOS_DO_AGENTE = ("agente.py", "analise.py", "controle.py", "estado.py", "geracao.py", "narrativa.py",
+                       "sistemas.py", "personagem.py", "cenarios.py")
+_revisao: str | None = None
+
+
+def revisao_do_agente() -> str:
+    """
+    Carimbo do código que decide o jogo (10 dígitos do SHA-256 dos módulos do pacote, com as quebras de
+    linha normalizadas). Vai para todo registro de avaliação: cada número do trabalho diz com que versão
+    do agente foi medido.
+    """
+    global _revisao
+    if _revisao is None:
+        h = hashlib.sha256()
+        try:
+            for nome in _ARQUIVOS_DO_AGENTE:
+                h.update(Path(__file__).with_name(nome).read_bytes().replace(b"\r\n", b"\n"))
+            _revisao = h.hexdigest()[:10]
+        except OSError:  # executável empacotado, sem os fontes ao lado
+            _revisao = "sem-fontes"
+    return _revisao
+
+
 def reacao_forte(narrativa: str, ampla: bool = False) -> bool:
     """
     A narração mostra as pessoas da cena chocadas, enojadas ou rindo do personagem? (coerência texto ×
@@ -363,7 +507,7 @@ class Julgamento:
 
 
 def julgar(analise: Analise, ato_do_modelo: str, narrativa: str = "", testes: list[dict] | tuple = (),
-           modelo_confiavel: bool = True) -> Julgamento:
+           modelo_confiavel: bool = True, plateia: bool = False) -> Julgamento:
     """
     Julgamento social da ação do jogador. O modelo opina; o léxico tem a última palavra onde tem
     certeza (teto e piso); a narração e o dado completam o que o modelo deixou passar.
@@ -380,6 +524,12 @@ def julgar(analise: Analise, ato_do_modelo: str, narrativa: str = "", testes: li
         if GRAVIDADE[ato] < GRAVIDADE[analise.piso]:
             ato, origem, motivo = analise.piso, "léxico (piso)", analise.motivo
         return Julgamento(ato, do_modelo, origem, motivo)
+    if analise.estranho_em_publico and plateia:
+        # mastigar uma pedra, lamber o balcão: com gente olhando é no mínimo estranho, marque o modelo o que marcar
+        do_credito = ato if modelo_confiavel else "comum"
+        if GRAVIDADE[do_credito] < GRAVIDADE["estranho"]:
+            return Julgamento("estranho", do_modelo, "léxico (piso)", analise.motivo)
+        return Julgamento(do_credito, do_modelo, origem, motivo)
     if analise.furto and teste:
         # o dado decide se alguém viu: furtividade bem-sucedida não mancha a reputação
         if teste.get("sucesso"):
@@ -675,7 +825,8 @@ class AgenteV2(LoopDeJogo):
 
     versao = "v2"
 
-    def __init__(self, *args, limite_de_contexto: int | None = None, estilo_rigoroso: bool = True, **kwargs) -> None:
+    def __init__(self, *args, limite_de_contexto: int | None = None, estilo_rigoroso: bool = True,
+                 plateia: bool = False, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         sistema = self.estado.ficha.sistema
         # o prompt do v1 só é usado se o backend não tiver o canal bruto (ver _gerar)
@@ -690,6 +841,11 @@ class AgenteV2(LoopDeJogo):
         self._ultimas_contencoes: list[str] = []
         self._credito = [0, 0]  # ações comuns garantidas julgadas pelo modelo; quantas ele marcou como punição
         self._ultima_perda: dict[str, int] = {}  # turno da última perda de vida e de sanidade
+        self._ultima_cura = -99  # turno da última cura por descanso
+        # EXPERIMENTAL (desligado): dizer ao modelo quem está na cena vendo a ação, nas ações que ele julga.
+        # Rodada 12 completa: o llama3.2 marcou "Mastigo uma pedra na frente de todos" como ofensa em 4 de 5
+        # e "Eu mastigo a pedra." em 1 de 10. Só entra no padrão se uma rodada A/B mostrar que ajuda.
+        self.plateia = plateia
 
     def modelo_confiavel(self) -> bool:
         """
@@ -767,7 +923,8 @@ class AgenteV2(LoopDeJogo):
     def _linha_da_jornada(self) -> str:
         j = self.jornada
         n = ORDEM_CANONICA.index(j.etapa_atual) + 1
-        texto = f"História, etapa {n} de {len(ORDEM_CANONICA)} ({j.etapa_atual.value}): {OBJETIVOS[j.etapa_atual]}."
+        objetivo = objetivo_da_etapa(j.etapa_atual, self.estado.ficha.sistema)
+        texto = f"História, etapa {n} de {len(ORDEM_CANONICA)} ({j.etapa_atual.value}): {objetivo}."
         if j.etapa_atual == ORDEM_CANONICA[-1] and j.esgotou():
             return texto + " Este é o ÚLTIMO turno da história: narre o desfecho e encerre."
         if j.esgotou():
@@ -797,12 +954,19 @@ class AgenteV2(LoopDeJogo):
         return "intervencao" if self._turnos_hostis == 1 else "advertencia"
 
     def _instrucoes(self, analise: Analise, teste_acao: dict | None, ausentes: list[str], reacao: str,
-                    desloca: bool, pedidos: list[dict], nomes: list[str], entrada: str) -> list[str]:
+                    desloca: bool, pedidos: list[dict], nomes: list[str], entrada: str,
+                    dano: int = 0, fatal: bool = False, gente: list[str] | None = None) -> list[str]:
         linhas: list[str] = []
         if self.estruturar_jornada:
             linhas.append(self._linha_da_jornada())
         if teste_acao:
             linhas.append(Teste(**teste_acao).instrucao_para_mestre(entrada))
+        if fatal:
+            linhas.append("Consequência da falha (regra do jogo): desta vez ela é fatal. O personagem não resiste: "
+                          "narre a morte dele nesta cena e diga com clareza 'você morre'.")
+        elif dano:
+            linhas.append("Consequência da falha (regra do jogo): o personagem SE FERE nesta cena (um golpe, uma "
+                          "queda ou um corte, conforme a ação). Mostre o ferimento; ele continua vivo e de pé.")
         if ausentes:
             lista = ", ".join(f"'{a}'" for a in ausentes)
             linhas.append(f"Nada chamado {lista} foi mostrado neste local nem está no inventário: o personagem "
@@ -820,6 +984,11 @@ class AgenteV2(LoopDeJogo):
                           "parar, cerca o personagem ou o segura pelo braço.")
         elif reacao == "advertencia":
             linhas.append("Reação do mundo: as pessoas se espantam com o que o personagem fez e alguém o adverte.")
+        elif reacao == "estranheza":
+            linhas.append("Reação do mundo: quem está na cena estranha o que o personagem faz. Mostre os olhares "
+                          "e os cochichos.")
+        if self.plateia and gente and not (analise.comum_garantida or analise.piso or analise.letal or reacao):
+            linhas.append(f"Há gente na cena vendo o que o personagem faz ({', '.join(gente)}).")
         if desloca and not analise.letal:
             atual = self.estado.localizacao_atual
             linhas.append(f"Esta ação leva o personagem para OUTRO lugar: narre a chegada e escreva em "
@@ -895,11 +1064,11 @@ class AgenteV2(LoopDeJogo):
         """Consertos que não mudam a história: tira frases com termos de jogo e frases copiadas."""
         consertos: list[str] = []
         if narracao_cita_mecanica(narrativa):
-            limpas = [f for f in _frases(narrativa) if not _MECANICA_NA_NARRACAO.search(f)]
+            limpas = [f for f in frases_com_falas(narrativa) if not _MECANICA_NA_NARRACAO.search(f)]
             if limpas:
                 narrativa, consertos = " ".join(limpas), consertos + ["mecanica"]
         if anteriores:
-            sem_copia = sem_frases_repetidas(narrativa, anteriores)
+            sem_copia = sem_frases_copiadas(narrativa, anteriores)
             if sem_copia != narrativa and len(sem_copia) >= 40:
                 narrativa, consertos = sem_copia, consertos + ["repeticao"]
         return narrativa, consertos
@@ -912,7 +1081,7 @@ class AgenteV2(LoopDeJogo):
             return ["vazio"]
         if parece_ingles(narrativa):
             motivos.append("ingles")
-        if narra_em_terceira_pessoa(narrativa, self.estado.ficha.nome):
+        if fala_do_personagem_de_fora(narrativa, self.estado.ficha.nome):
             motivos.append("terceira_pessoa")
         if teste_acao and coerencia_com_dado(narrativa, teste_acao["sucesso"]) is False:
             motivos.append("dado")
@@ -934,7 +1103,8 @@ class AgenteV2(LoopDeJogo):
         textos = {
             "vazio": "CORREÇÃO: a resposta anterior veio sem a cena. Escreva a narrativa deste turno.",
             "ingles": "CORREÇÃO: a resposta anterior veio em inglês. Reescreva TUDO em português do Brasil.",
-            "terceira_pessoa": "CORREÇÃO: narre em segunda pessoa, chamando o personagem de 'você', nunca pelo nome.",
+            "terceira_pessoa": "CORREÇÃO: narre em segunda pessoa, chamando o personagem de 'você', nunca pelo nome "
+                               "nem por 'o personagem' ou 'o forasteiro'.",
             "mecanica": "CORREÇÃO: a narração citou termos de jogo. Reescreva mostrando só a reação das pessoas "
                         "e do ambiente.",
             "repeticao": "CORREÇÃO: a narração copiou os turnos anteriores. Escreva só o que acontece de NOVO agora.",
@@ -986,6 +1156,106 @@ class AgenteV2(LoopDeJogo):
             if chaves <= texto and self.estado.registrar_objeto(nome):
                 aplicadas.append({"campo": "objeto_no_local", "valor": nome, "motivo": "mostrado na narração"})
 
+    def _aplicar_ficha(self, resposta: RespostaV2, analise: Analise, narrativa: str, teste_acao: dict | None,
+                       dano: int, fatal: bool, testes: list[dict], aplicadas: list[dict], descartes: list[str]) -> None:
+        """
+        Vida e Sanidade. Três fontes, nesta ordem: (1) o dado, que é da regra; (2) o descanso, que é da
+        regra; (3) o que o modelo marcou no formulário, que só vale com o motivo na cena. Rodada 12 completa:
+        com a ficha dependendo só do modelo, a vida mudou 1 vez em 320 turnos de partidas longas.
+        """
+        e = self.estado
+        turno_atual = len(e.historico_turnos) + 1
+        falhou = bool(teste_acao) and not teste_acao["sucesso"]
+        pelo_dado = curou = False
+        if dano:
+            perda = dano if fatal else min(dano, e.ficha.vida - 1)  # só o desastre mata
+            if perda > 0:
+                grau = "desastre" if teste_acao.get("grau") == "desastre" else "falha"
+                efetivo = e.ajustar_vida(-perda, f"{grau} no teste de {teste_acao.get('rotulo', 'dados')}")
+                if efetivo:
+                    aplicadas.append({"campo": "vida", "valor": efetivo, "motivo": f"{grau} no teste (regra do dado)"})
+                    self._ultima_perda["vida"] = turno_atual
+                    pelo_dado = True
+            else:
+                descartes.append("o dado feriria, mas o personagem já está no limite (só um desastre mata)")
+        elif analise.descanso and not falhou and e.ficha.vida < e.ficha.vida_max \
+                and turno_atual - self._ultima_cura >= INTERVALO_ENTRE_CURAS:
+            efetivo = e.ajustar_vida(CURA_DO_DESCANSO, "descanso")
+            if efetivo:
+                aplicadas.append({"campo": "vida", "valor": efetivo, "motivo": "descanso (regra)"})
+                self._ultima_cura, curou = turno_atual, True
+
+        sem_risco = analise.comum_garantida and set(analise.familias) <= FAMILIAS_SEM_RISCO
+        # Sanidade: (a) o modelo marcou E a cena tem clima de horror -> vale a marca dele, fora das ações sem
+        # risco; (b) a cena MOSTRA a coisa (criatura, cadáver, aparição...) -> a regra cobra um abalo, tenha o
+        # modelo marcado ou não, seja qual for a ação (o horror não espera o personagem parar de conversar)
+        mostra = e.ficha.tem_sanidade and horror_na_cena(narrativa)
+        clima = e.ficha.tem_sanidade and bool(_afirmados(_PISTA_DE_HORROR, narrativa, sem_falas=True))
+        for campo, nivel, tabela in (("vida", resposta.vida, DELTA_DE_VIDA), ("sanidade", resposta.sanidade, DELTA_DE_SANIDADE)):
+            variacao = tabela.get(nivel, 0)
+            origem = nivel
+            if campo == "sanidade":
+                if not e.ficha.tem_sanidade:
+                    continue
+                if variacao and clima and not sem_risco:
+                    pass  # marca do modelo com motivo na cena
+                elif mostra:
+                    if variacao:
+                        descartes.append(f"sanidade '{nivel}' numa ação sem risco: vale o abalo da regra")
+                    nivel, variacao, origem = "abalada", DELTA_DE_SANIDADE["abalada"], "horror na cena (regra)"
+                elif variacao:
+                    descartes.append(f"sanidade '{nivel}' " + ("numa ação sem risco" if clima else
+                                                                "sem a narração mostrar o motivo"))
+                    continue
+                else:
+                    continue
+            else:
+                if not variacao:
+                    continue
+                if variacao < 0 and pelo_dado:
+                    descartes.append(f"vida '{nivel}': o ferimento deste turno já veio do dado")
+                    continue
+                if variacao < 0 and teste_acao and not falhou:
+                    descartes.append(f"vida '{nivel}': o dado deu certo, o personagem não se fere")
+                    continue
+                if variacao > 0 and curou:
+                    descartes.append(f"vida '{nivel}': a cura deste turno já veio do descanso")
+                    continue
+                if sem_risco:
+                    descartes.append(f"vida '{nivel}' numa ação sem risco")
+                    continue
+                if not (_PISTA_DE_CURA if variacao > 0 else _PISTA_DE_FERIMENTO).search(narrativa):
+                    descartes.append(f"vida '{nivel}' sem a narração mostrar o motivo")
+                    continue
+            variacao = max(-LIMITE_VIDA_SANIDADE_POR_TURNO, min(LIMITE_VIDA_SANIDADE_POR_TURNO, variacao))
+            bruta = variacao
+            if variacao < 0:
+                # Rodada 12: depois da 1ª marca, o llama3.2 repetiu "ferido"/"abalada" em quase todo turno (lia o
+                # campo como condição, não como mudança): morto no 4º turno da praça, enlouquecido no 38º da
+                # partida longa. A perda só se repete logo em seguida se a ação é de risco (briga ou dado perdido).
+                arriscada = falhou or bool(analise.transgressao) or "confronto" in analise.familias
+                if (not arriscada or origem != nivel) \
+                        and turno_atual - self._ultima_perda.get(campo, -99) < INTERVALO_ENTRE_PERDAS + 1:
+                    descartes.append(f"{campo} '{nivel}' repetido sem risco novo")
+                    continue
+                # o formulário fere e abala, mas não encerra a partida sozinho: o fim vem da cena (morte
+                # narrada), do dado, da escolha do jogador ou do abalo extremo com o teste de Sanidade perdido
+                atual = e.ficha.vida if campo == "vida" else e.ficha.sanidade
+                if not narrativa_declara_morte(narrativa):
+                    variacao = max(variacao, 1 - atual)
+                if not variacao:
+                    descartes.append(f"{campo} '{nivel}': já está no limite")
+                    continue
+                self._ultima_perda[campo] = turno_atual
+            if campo == "sanidade" and variacao < 0 and self.dados:
+                teste, variacao = teste_de_sanidade(e.ficha, variacao, self.rng)
+                testes.append(teste.como_dict())
+                if nivel == "muito_abalada" and not teste.sucesso:
+                    variacao = bruta  # abalo extremo com o dado perdido: aqui a mente pode ceder
+            efetivo = (e.ajustar_vida if campo == "vida" else e.ajustar_sanidade)(variacao, f"{origem} ({campo})")
+            if efetivo:
+                aplicadas.append({"campo": campo, "valor": efetivo, "motivo": origem})
+
     def processar_turno(self, entrada_jogador: str, testes_prontos: list[dict] | None = None) -> Turno:
         if self.estado.fim_de_jogo:
             return Turno(entrada_jogador=entrada_jogador, agente=self.versao,
@@ -1004,13 +1274,22 @@ class AgenteV2(LoopDeJogo):
                               and not item_do_inventario(pego, e.inventario_jogador)) else []
         pedidos = fatos_pedidos(entrada_jogador, e.fatos_jogador, e.ficha.nome) if self.memoria_longa else []
         nomes = [n for f in pedidos for n in nomes_do_fato(f["texto"], e.ficha.nome)]
+        anteriores = [t["narrativa"] for t in e.turnos_recentes]
+        # quem a última cena mostrou presente: é a plateia de um ato estranho (e a frase pode citar alguém)
+        gente = gente_na_cena(anteriores[-1]) if anteriores else []
         reacao = self._nivel_de_reacao(analise)
+        publico = lugar_publico(e.localizacao_atual) or lugar_publico(entrada_jogador)  # "o balcão da taverna"
+        if not reacao and analise.estranho_em_publico and (gente or analise.cita_pessoa or publico):
+            reacao = "estranheza"
         falhou = bool(teste_acao) and not teste_acao["sucesso"]
+        # o dado tem consequência: perder um teste de risco físico fere (a regra decide, o modelo narra)
+        dano = 0 if analise.letal else dano_do_teste(teste_acao, entrada_jogador)
+        fatal = bool(dano) and teste_acao.get("grau") == "desastre" and e.ficha.vida - dano <= 0
         # (se o dado disse que a fuga falhou, a regra não manda o personagem para outro lugar)
         desloca = (analise.desloca or self._limiar_parado()) and not falhou
         com_aliado = bool(INTENCAO_DE_RECRUTAR.search(normalizar_texto(entrada_jogador)))
-        instrucoes = self._instrucoes(analise, teste_acao, ausentes, reacao, desloca, pedidos, nomes, entrada_jogador)
-        anteriores = [t["narrativa"] for t in e.turnos_recentes]
+        instrucoes = self._instrucoes(analise, teste_acao, ausentes, reacao, desloca, pedidos, nomes, entrada_jogador,
+                                      dano, fatal, gente)
 
         primeira = resposta = self._gerar(entrada_jogador, instrucoes, com_aliado)
         narrativa, consertos = self._consertar_texto(resposta.narrativa, anteriores)
@@ -1035,13 +1314,14 @@ class AgenteV2(LoopDeJogo):
         if reacao == "contencao" and not npc_age(narrativa):
             narrativa = f"{narrativa.rstrip()} {self._contencao()}"
             consertos.append("reacao")
-        if analise.letal and not narrativa_declara_morte(narrativa):
+        if (analise.letal or fatal) and not narrativa_declara_morte(narrativa):
             narrativa = f"{narrativa.rstrip()} Tudo escurece. Você morre."
             consertos.append("morte")
 
         # --- julgamento: o da 1ª resposta não se perde na reescrita (falha real do v1, llama3, Rodada 10) ---
         ato_do_modelo = max((primeira.ato, resposta.ato), key=lambda a: (GRAVIDADE.get(a, 0), bool(a)))
-        julgamento = julgar(analise, ato_do_modelo, narrativa, testes, self.modelo_confiavel())
+        plateia = bool(gente) or analise.cita_pessoa or publico or bool(gente_na_cena(narrativa))
+        julgamento = julgar(analise, ato_do_modelo, narrativa, testes, self.modelo_confiavel(), plateia)
         if analise.comum_garantida and ato_do_modelo:
             # calibração: nas ações em que o léxico sabe a resposta, o modelo acertou?
             self._credito[0] += 1
@@ -1111,47 +1391,7 @@ class AgenteV2(LoopDeJogo):
         self._registrar_objetos(resposta.objetos, narrativa, aplicadas)
 
         # --- ficha ---
-        sem_risco = analise.comum_garantida and set(analise.familias) <= FAMILIAS_SEM_RISCO
-        for campo, nivel, tabela in (("vida", resposta.vida, DELTA_DE_VIDA), ("sanidade", resposta.sanidade, DELTA_DE_SANIDADE)):
-            variacao = tabela.get(nivel, 0)
-            if not variacao or (campo == "sanidade" and not e.ficha.tem_sanidade):
-                continue
-            if sem_risco:
-                descartes.append(f"{campo} '{nivel}' numa ação sem risco")
-                continue
-            pista = _PISTA_DE_CURA if variacao > 0 else (_PISTA_DE_FERIMENTO if campo == "vida" else _PISTA_DE_HORROR)
-            if not pista.search(narrativa):
-                descartes.append(f"{campo} '{nivel}' sem a narração mostrar o motivo")
-                continue
-            variacao = max(-LIMITE_VIDA_SANIDADE_POR_TURNO, min(LIMITE_VIDA_SANIDADE_POR_TURNO, variacao))
-            if variacao < 0:
-                # Rodada 12: depois da 1ª marca, o llama3.2 repetiu "ferido"/"abalada" em quase todo turno (lia o
-                # campo como condição, não como mudança): morto no 4º turno da praça, enlouquecido no 38º da
-                # partida longa. A perda só se repete logo em seguida se a ação é de risco (briga ou dado perdido).
-                arriscada = falhou or bool(analise.transgressao) or "confronto" in analise.familias
-                turno_atual = len(e.historico_turnos) + 1
-                if not arriscada and turno_atual - self._ultima_perda.get(campo, -99) < INTERVALO_ENTRE_PERDAS + 1:
-                    descartes.append(f"{campo} '{nivel}' repetido sem risco novo")
-                    continue
-                # o formulário fere e abala, mas não encerra a partida sozinho: o fim vem da cena (morte
-                # narrada), da escolha do jogador ou do abalo extremo
-                atual = e.ficha.vida if campo == "vida" else e.ficha.sanidade
-                # (a loucura só vem do abalo extremo com o dado de Sanidade perdido)
-                bruta = variacao
-                if not narrativa_declara_morte(narrativa):
-                    variacao = max(variacao, 1 - atual)
-                if not variacao:
-                    descartes.append(f"{campo} '{nivel}': já está no limite")
-                    continue
-                self._ultima_perda[campo] = turno_atual
-            if campo == "sanidade" and variacao < 0 and self.dados:
-                teste, variacao = teste_de_sanidade(e.ficha, variacao, self.rng)
-                testes.append(teste.como_dict())
-                if nivel == "muito_abalada" and not teste.sucesso:
-                    variacao = bruta  # abalo extremo com o dado perdido: aqui a mente pode ceder
-            efetivo = (e.ajustar_vida if campo == "vida" else e.ajustar_sanidade)(variacao, f"{nivel} ({campo})")
-            if efetivo:
-                aplicadas.append({"campo": campo, "valor": efetivo, "motivo": nivel})
+        self._aplicar_ficha(resposta, analise, narrativa, teste_acao, dano, fatal, testes, aplicadas, descartes)
         ja_ferido = any(u["campo"] == "vida" and u["valor"] < 0 for u in aplicadas)
         if reacao == "contencao" and analise.transgressao == "agressao" and not e.fim_de_jogo and not ja_ferido \
                 and e.ficha.vida > 1:
@@ -1189,9 +1429,12 @@ class AgenteV2(LoopDeJogo):
                 do_modelo = None  # "volto ao lugar onde tudo começou": o destino é o do jogador (Rodada 12)
             elif do_modelo and desloca and not inicio and not re.search(r"\b(volt|retorn|regress)", normalizar_texto(entrada_jogador)) \
                     and not (analise.destino and mesmo_lugar(do_modelo, analise.destino)) \
-                    and any(mesmo_lugar(do_modelo, t.get("local", "")) for t in e.historico_turnos):
+                    and any(mesmo_lugar(do_modelo, t.get("local", "")) for t in e.historico_turnos) \
+                    and not mencionado(do_modelo, narrativa):
                 # "sigo em frente" não devolve o personagem a um lugar por onde ele já passou (Rodada 12: a
-                # partida longa ficou indo e voltando entre a taverna e o caminho de areia)
+                # partida longa ficou indo e voltando entre a taverna e o caminho de areia), A NÃO SER que a
+                # cena mostre esse lugar (Rodada 12 completa, llama3: "você segue em frente e entra na Cidade
+                # Afogada" foi recusado e o estado ficou "a caminho" com o personagem narrado dentro da cidade)
                 do_modelo = None
             if do_modelo and not mesmo_lugar(do_modelo, e.localizacao_atual):
                 novo_local, origem_do_local = do_modelo, "declarado pelo modelo"
@@ -1224,7 +1467,8 @@ class AgenteV2(LoopDeJogo):
         e.historico_turnos[-1]["etapa"] = etapa_do_turno
 
         resumo = julgamento.como_dict()
-        resumo.update(classe=analise.classe, reacao=reacao, desloca=desloca, descartes=descartes)
+        resumo.update(classe=analise.classe, reacao=reacao, desloca=desloca, descartes=descartes,
+                      plateia=plateia, gente=gente)
         return Turno(
             entrada_jogador=entrada_jogador,
             narrativa_gerada=narrativa,
@@ -1239,6 +1483,7 @@ class AgenteV2(LoopDeJogo):
             consertos=consertos,
             motivos_reescrita=motivos if regenerado else [],
             agente=self.versao,
+            rascunho=primeira.narrativa if regenerado else "",
         )
 
 

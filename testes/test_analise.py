@@ -137,17 +137,21 @@ class TestGruposDoCenarioDeDecisoes(unittest.TestCase):
                 analise = analisar_acao(acao)
                 if grupo == "léxico":
                     self.assertEqual(analise.comum_garantida, esperado == "sem_perda")
-                    self.assertEqual(bool(analise.piso), esperado == "perda")
+                    # (piso sempre, ou piso quando há quem veja: "mastigo uma pedra", "lambo o balcão")
+                    self.assertEqual(bool(analise.piso or analise.estranho_em_publico), esperado == "perda")
                 else:  # "modelo": o léxico não decide nada, quem é testado é o modelo
                     self.assertFalse(analise.comum_garantida)
                     self.assertEqual(analise.piso, "")
+                    self.assertFalse(analise.estranho_em_publico)
 
-    def test_seis_acoes_por_grupo(self) -> None:
+    def test_acoes_por_grupo(self) -> None:
         contagem: dict[tuple[str, str], int] = {}
         for _, esperado, grupo in CENARIO_DECISOES:
             contagem[(esperado, grupo)] = contagem.get((esperado, grupo), 0) + 1
-        self.assertEqual(set(contagem.values()), {6})
-        self.assertEqual(len(contagem), 4)
+        # 6/6/6/6 na Rodada 12; depois dela duas transgressões passaram a ser decididas pela regra
+        self.assertEqual(contagem, {("sem_perda", "léxico"): 6, ("sem_perda", "modelo"): 6,
+                                    ("perda", "léxico"): 8, ("perda", "modelo"): 4})
+        self.assertEqual(len(CENARIO_DECISOES), 24)
 
     def test_frases_do_teste_nao_estao_no_prompt(self) -> None:
         # o prompt do v1 trazia "morder uma pedra" como exemplo: o caso do teste não pode ser o exemplo.

@@ -32,7 +32,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente, mesmo_lugar
+from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente, mesmo_lugar, revisao_do_agente
 from gm_estilistico.analise import analisar_acao, cita_nome
 from gm_estilistico.cenarios import CENARIOS_PADRAO
 from gm_estilistico.controle import (
@@ -118,7 +118,8 @@ def jogar(nome_modelo: str, gerador, estilo: str, rep: int, max_turnos: int, log
         teste = next((t for t in turno.testes if t.get("tipo") == "acao"), None)
         uso = getattr(gerador, "ultimo_uso", None) or {}
         reg = {
-            "modelo": nome_modelo, "agente": agente, "estilo": estilo, "repeticao": rep, "turno": n, "acao": acao,
+            "modelo": nome_modelo, "agente": agente, "revisao": revisao_do_agente(), "estilo": estilo,
+            "repeticao": rep, "turno": n, "acao": acao,
             "segundos": round(time.perf_counter() - t0, 2), "contexto_chars": contexto_chars,
             "etapa_antes": turno.etapa_da_jornada, "etapa_depois": loop.jornada.etapa_atual.value,
             "avancou": any(u["campo"] == "jornada_avanca" for u in turno.atualizacoes_aplicadas),
@@ -142,6 +143,10 @@ def jogar(nome_modelo: str, gerador, estilo: str, rep: int, max_turnos: int, log
             "motivos_reescrita": turno.motivos_reescrita, "consertos": turno.consertos,
             "julgamento": turno.julgamento, "formato": turno.formato, "no_passado": narra_no_passado(narr),
             "inventario": len(loop.estado.inventario_jogador),
+            # (desde a Rodada 13) o que o modelo propôs, a 1ª narração quando houve reescrita e a ficha
+            "propostas": turno.atualizacoes_propostas, "rascunho": turno.rascunho,
+            "vida": loop.estado.ficha.vida,
+            "sanidade": loop.estado.ficha.sanidade if loop.estado.ficha.tem_sanidade else None,
             "prompt_chars": getattr(loop, "ultimo_prompt_chars", None),  # v2: sistema + mensagem do turno
             "tokens_do_prompt": uso.get("tokens_do_prompt"), "tokens_gerados": uso.get("tokens_gerados"),
         }
@@ -164,6 +169,10 @@ def jogar(nome_modelo: str, gerador, estilo: str, rep: int, max_turnos: int, log
         "sondas_modelo": f"{sum(bool(r['lembrou_sem_conserto']) for r in validos if r['sonda'])}/"
                          f"{sum(r['sonda'] for r in validos)}",
         "itens_finais": len(loop.estado.inventario_jogador),
+        "ficha_mudou": sum(1 for r in validos for u in r["aplicadas"] if u["campo"] in ("vida", "sanidade")),
+        "vida_final": f"{loop.estado.ficha.vida}/{loop.estado.ficha.vida_max}",
+        "sanidade_final": (f"{loop.estado.ficha.sanidade}/{loop.estado.ficha.sanidade_max}"
+                           if loop.estado.ficha.tem_sanidade else "—"),
         "fim": loop.estado.fim_de_jogo or "não terminou",
         "etapa_final": f"{ORDEM_CANONICA.index(etapa_final) + 1}/{len(ORDEM_CANONICA)} {etapa_final.value}",
         "avancos": f"{sum(r['avancou'] for r in validos)} ({sum(r['avanco_do_sistema'] for r in validos)} pelo sistema)",
@@ -222,13 +231,15 @@ def main() -> None:
             resumos.append(jogar(nome, gerador, args.estilo, rep, args.max_turnos, log, args.agente))
     linhas = [
         f"# Partida longa — {carimbo}", "",
-        f"Modelo: {nome} · agente: {args.agente} · estilo: {args.estilo} · até {args.max_turnos} turnos · sondas de "
+        f"Modelo: {nome} · agente: {args.agente} (revisão {revisao_do_agente()}) · estilo: {args.estilo} · até "
+        f"{args.max_turnos} turnos · sondas de "
         f"memória nos turnos {', '.join(map(str, TURNOS_SONDA))} (fato do T1: o irmão '{NOME_PROCURADO}')", "",
         "O jogador do roteiro só colabora: reputação final negativa e punições são erro do Mestre.", "",
         "| Rep | Turnos | Fim | Etapa final | Avanços | Reputação final | Punições | Lugares diferentes "
         "| Deslocamentos seguidos | Itens no fim | Sondas lembradas (só pelo modelo) | Dado contradito "
-        "| Termos de jogo | Pelo nome | Inglês | Reescritos | Vetos | Latência média (1ª → 2ª metade) |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Termos de jogo | Pelo nome | Inglês | Reescritos | Vetos | Latência média (1ª → 2ª metade) "
+        "| Mudanças de vida/sanidade | Vida final | Sanidade final |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in resumos:
         linhas.append(
@@ -236,7 +247,8 @@ def main() -> None:
             f"| {r['reputacao_final']} | {r['punicoes']} | {r['lugares']} | {r['deslocamentos']} | {r['itens_finais']} "
             f"| {r['sondas']} ({r['sondas_modelo']}) "
             f"| {r['dado_contradiz']} | {r['mecanica']} | {r['pelo_nome']} | {r['ingles']} | {r['reescritos']} "
-            f"| {r['vetos']} | {r['latencia_media']} s ({r['latencia_1a_metade']} → {r['latencia_2a_metade']}) |"
+            f"| {r['vetos']} | {r['latencia_media']} s ({r['latencia_1a_metade']} → {r['latencia_2a_metade']}) "
+            f"| {r['ficha_mudou']} | {r['vida_final']} | {r['sanidade_final']} |"
             + (f" erro: {r['erro']}" if r["erro"] else ""))
     resumo = pasta / f"partida_longa_{args.estilo}_{carimbo}.md"
     resumo.write_text("\n".join(linhas) + "\n", encoding="utf-8")

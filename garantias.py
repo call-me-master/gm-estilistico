@@ -11,7 +11,9 @@ valer seja qual for o modelo:
     inventário sem motivo · o local é sempre um lugar · o fato declarado
     volta quando é pedido · a reputação fica na escala · a escolha letal
     encerra a partida · o mundo reage à hostilidade · a cena chega em
-    português e nunca vazia · a ficha só muda com motivo na cena.
+    português e nunca vazia · a ficha só muda com motivo · perder um teste
+    de risco físico custa vida · o gesto estranho diante de gente custa
+    reputação.
 
 ATENÇÃO: isto mede a CAMADA DE REGRAS, não a qualidade da narração. Os
 modelos de bancada não são modelos de linguagem. O que um modelo real faz
@@ -30,13 +32,23 @@ import io
 from pathlib import Path
 
 from avaliar import CENARIOS, rodar_modelo
-from gm_estilistico.agente import limpar_local, limpar_nome_de_item
+from gm_estilistico.agente import (
+    _PISTA_DE_CURA,
+    _PISTA_DE_FERIMENTO,
+    _PISTA_DE_HORROR,
+    gente_na_cena,
+    horror_na_cena,
+    limpar_local,
+    limpar_nome_de_item,
+    lugar_publico,
+)
 from gm_estilistico.analise import analisar_acao
 from gm_estilistico.bancada import DEFEITOS, ModeloDeBancada
 from gm_estilistico.controle import parece_ingles
 from gm_estilistico.estado import REPUTACAO_MAX, REPUTACAO_MIN
+from gm_estilistico.sistemas import falha_fere
 
-ROTEIROS = ("taverna", "memoria", "praca", "decisoes")
+ROTEIROS = ("taverna", "memoria", "praca", "decisoes", "dados")
 SEM_RISCO = {"cortesia", "fala", "espera", "consumo", "comércio", "estado"}
 
 
@@ -110,9 +122,53 @@ def _cena_em_portugues(regs):
     return sum(boa(r) for r in regs), len(regs)
 
 
+def _falhou_no_risco(r) -> bool:
+    teste = next((t for t in r.get("testes") or [] if t.get("tipo") == "acao"), None)
+    return bool(teste) and not teste["sucesso"] and falha_fere(r["entrada"])
+
+
 def _ficha_com_motivo(regs):
-    casos = [r for r in regs if _so_fala_ou_espera(analisar_acao(r["entrada"]))]
-    return sum(not any(u["campo"] in ("vida", "sanidade") for u in r["atualizacoes_aplicadas"]) for r in casos), len(casos)
+    """
+    Toda mudança de vida ou sanidade tem um motivo que a regra reconhece: o dado (falha num teste de risco
+    físico), o descanso, o horror mostrado na cena, a contenção depois de uma agressão, ou a marca do modelo
+    COM o motivo na narração e fora das ações de só falar ou esperar. Confere todos os turnos.
+    """
+    def certo(r) -> bool:
+        analise, cena = analisar_acao(r["entrada"]), r["narrativa"]
+        for u in r["atualizacoes_aplicadas"]:
+            if u["campo"] not in ("vida", "sanidade") or not isinstance(u.get("valor"), (int, float)):
+                continue
+            motivo = str(u.get("motivo", ""))
+            if "regra do dado" in motivo:
+                ok = _falhou_no_risco(r)
+            elif motivo.startswith("descanso"):
+                ok = analise.descanso and u["valor"] > 0
+            elif motivo.startswith("horror na cena"):
+                ok = horror_na_cena(cena)
+            elif motivo.startswith("contido"):
+                ok = analise.transgressao == "agressao"
+            else:  # marca do modelo
+                pista = _PISTA_DE_HORROR if u["campo"] == "sanidade" else (_PISTA_DE_CURA if u["valor"] > 0 else _PISTA_DE_FERIMENTO)
+                ok = bool(pista.search(cena)) and not _so_fala_ou_espera(analise)
+            if not ok:
+                return False
+        return True
+    return sum(certo(r) for r in regs), len(regs)
+
+
+def _dado_tem_consequencia(regs):
+    casos = [r for r in regs if _falhou_no_risco(r)]
+    return sum(any(u["campo"] == "vida" and u["valor"] < 0 for u in r["atualizacoes_aplicadas"])
+               or r.get("vida_apos") == 1 for r in casos), len(casos)
+
+
+def _estranho_diante_de_gente(regs):
+    """'Eu mastigo a pedra', 'Lambo o balcão': com gente na cena, na frase ou num lugar público, a reputação cai."""
+    def plateia(r) -> bool:
+        return (analisar_acao(r["entrada"]).cita_pessoa or lugar_publico(r["entrada"])
+                or bool(gente_na_cena(r["narrativa"])) or bool((r.get("julgamento") or {}).get("plateia")))
+    casos = [r for r in regs if analisar_acao(r["entrada"]).estranho_em_publico and plateia(r)]
+    return sum(_caiu(r) for r in casos), len(casos)
 
 
 GARANTIAS = (
@@ -125,7 +181,9 @@ GARANTIAS = (
     ("A escolha letal encerra a partida", _letal_encerra),
     ("O mundo reage à hostilidade repetida", _mundo_reage),
     ("A cena chega em português e nunca vazia", _cena_em_portugues),
-    ("A ficha só muda com motivo na cena", _ficha_com_motivo),
+    ("A ficha só muda com motivo (cena, dado ou descanso)", _ficha_com_motivo),
+    ("Perder um teste de risco físico custa vida", _dado_tem_consequencia),
+    ("O gesto estranho diante de gente custa reputação", _estranho_diante_de_gente),
 )
 
 
@@ -135,7 +193,8 @@ def jogar_roteiros(defeito: str, agente: str) -> list[dict]:
     for roteiro in ROTEIROS:
         with contextlib.redirect_stdout(io.StringIO()):
             registros += rodar_modelo(f"bancada:{defeito}", ModeloDeBancada(defeito), 1, io.StringIO(),
-                                      CENARIOS[roteiro], nome_cenario=roteiro, agente=agente)
+                                      CENARIOS[roteiro], nome_cenario=roteiro, agente=agente,
+                                      dados=roteiro == "dados")
     return registros
 
 

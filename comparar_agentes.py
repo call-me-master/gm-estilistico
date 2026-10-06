@@ -1,21 +1,29 @@
 """
-Agente v1 x Agente v2: tabela de comparação a partir dos registros
-===================================================================
-Lê todos os .jsonl de uma pasta de resultados (gravados por avaliar.py e
-autojogar.py, que anotam o agente, o cenário e o modelo em cada turno) e
-monta a comparação lado a lado, com o teste exato de Fisher nos placares.
+Comparação entre agentes e entre rodadas, a partir dos registros
+=================================================================
+Lê os .jsonl gravados por avaliar.py e autojogar.py (cada turno anota o
+agente, a revisão do código, o cenário e o modelo) e monta as tabelas lado a
+lado, com o teste exato de Fisher nos placares.
+
+Cada coluna é uma SÉRIE: um agente numa pasta de resultados.
+
+    python comparar_agentes.py resultados\\rodada12
+        -> uma série por agente encontrado na pasta (v1, v2...)
+
+    python comparar_agentes.py --series dados_avaliacao\\rodada12:v1=v1-R12 ^
+           dados_avaliacao\\rodada12:v2=v2-R12 resultados\\rodada13:v2=v2-R13
+        -> séries escolhidas à mão: PASTA:AGENTE=RÓTULO (compara rodadas)
 
 Onde o Agente v2 garante um resultado por regra (o nome declarado pelo
 jogador de volta na cena, a reação do mundo à hostilidade), a tabela mostra
 DOIS números: o que o modelo fez sozinho e o resultado final, com o conserto
 da regra. O primeiro mede o modelo; o segundo, o sistema.
 
-Uso (depois de rodar rodada12.bat ou rodada12_rapida.bat):
-    python comparar_agentes.py resultados\\rodada12
-    python comparar_agentes.py resultados\\rodada12 --saida comparacao.md
+Os grupos das decisões avulsas ("léxico" × "modelo") vêm SEMPRE dos rótulos
+atuais de avaliar.py, inclusive para registros antigos: assim duas rodadas são
+comparadas com a mesma régua.
 
-Também lê registros antigos (Rodadas 1 a 11, todos do v1): serve para tirar a
-linha de base de uma pasta como dados_avaliacao\\rodada10.
+Também lê registros antigos (Rodadas 1 a 11, todos do v1).
 """
 
 from __future__ import annotations
@@ -27,7 +35,11 @@ import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from avaliar import GRUPO_DA_DECISAO
 from gm_estilistico.analise import analisar_acao
+from gm_estilistico.sistemas import falha_fere
+
+A_CAMINHO = "a caminho"
 
 
 def fisher(a: int, b: int, c: int, d: int) -> float:
@@ -44,8 +56,10 @@ def fisher(a: int, b: int, c: int, d: int) -> float:
     return min(1.0, sum(prob(x) for x in range(max(0, k - n2), min(k, n1) + 1) if prob(x) <= observado * (1 + 1e-9)))
 
 
-def ler_pasta(pasta: Path) -> tuple[list[dict], list[dict]]:
-    """(turnos de avaliar.py, turnos de autojogar.py)."""
+# ------------------------------------------------------------- leitura ---
+
+def ler_pasta(pasta: Path, agente: str | None = None, rotulo: str | None = None) -> tuple[list[dict], list[dict]]:
+    """(turnos de avaliar.py, turnos de autojogar.py). Com `agente`, só os desse agente, marcados com o rótulo."""
     curtos, longos = [], []
     for arquivo in sorted(pasta.rglob("*.jsonl")):
         for linha in arquivo.read_text(encoding="utf-8").splitlines():
@@ -56,13 +70,25 @@ def ler_pasta(pasta: Path) -> tuple[list[dict], list[dict]]:
             if r.get("erro"):
                 continue
             r.setdefault("agente", "v1")  # registros anteriores à Rodada 12 são todos do v1
-            r["_arquivo"] = str(arquivo.relative_to(pasta))
+            if agente is not None and r["agente"] != agente:
+                continue
+            r["_serie"] = rotulo or r["agente"]
+            r["_arquivo"] = f"{pasta.name}/{arquivo.relative_to(pasta)}"
             if "acao" in r:
                 longos.append(r)
             elif "entrada" in r:
                 r.setdefault("cenario", arquivo.parent.name.split("_")[0])
                 curtos.append(r)
     return curtos, longos
+
+
+def series_de(regs: list[dict]) -> list[str]:
+    """Rótulos das séries, na ordem em que aparecem (v1 antes de v2 quando vêm da mesma pasta)."""
+    vistos: list[str] = []
+    for r in regs:
+        if r["_serie"] not in vistos:
+            vistos.append(r["_serie"])
+    return sorted(vistos, key=lambda s: (s not in ("v1",), s)) if set(vistos) <= {"v1", "v2", "v2+plateia"} else vistos
 
 
 def placar(regs: list[dict]) -> tuple[int, int]:
@@ -74,171 +100,234 @@ def fracao(acertos: int, total: int) -> str:
     return f"{acertos}/{total} ({100 * acertos / total:.0f}%)" if total else "—"
 
 
-def tabela_de_placares(curtos: list[dict]) -> list[str]:
+def curta(acertos: int, total: int) -> str:
+    return f"{acertos}/{total}" if total else "—"
+
+
+def _cabecalho(colunas: list[str]) -> list[str]:
+    return ["| " + " | ".join(colunas) + " |", "|" + "---|" * len(colunas)]
+
+
+def _pares(series: list[str]) -> list[tuple[str, str]]:
+    """Comparações que interessam: cada série contra a primeira e cada série contra a anterior."""
+    pares = [(series[0], s) for s in series[1:]]
+    pares += [(a, b) for a, b in zip(series[1:], series[2:]) if (a, b) not in pares]
+    return pares
+
+
+# -------------------------------------------------------------- tabelas ---
+
+def tabela_de_placares(curtos: list[dict], series: list[str]) -> list[str]:
     grupos: dict[tuple, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for r in curtos:
         variante = "" if r.get("memoria_longa", True) else " (sem memória longa)"
         variante += "" if r.get("regras_de_cena", True) else " (sem regras de cena)"
-        grupos[(r["cenario"] + variante, r["modelo"])][r["agente"]].append(r)
-    linhas = ["## Decisões de estado pontuadas", "",
-              "| Cenário | Modelo | Agente v1 | Agente v2 | p (Fisher, bicaudal) |", "|---|---|---|---|---|"]
-    for (cenario, modelo), por_agente in sorted(grupos.items()):
-        a1, n1 = placar(por_agente.get("v1", []))
-        a2, n2 = placar(por_agente.get("v2", []))
-        if not (n1 or n2):
+        grupos[(r["cenario"] + variante, r["modelo"])][r["_serie"]].append(r)
+    pares = _pares(series)
+    linhas = ["## Decisões de estado pontuadas", ""]
+    linhas += _cabecalho(["Cenário", "Modelo"] + series + [f"p ({a} × {b})" for a, b in pares])
+    for (cenario, modelo), por_serie in sorted(grupos.items()):
+        placares = {s: placar(por_serie.get(s, [])) for s in series}
+        if not any(n for _, n in placares.values()):
             continue
-        p = f"{fisher(a1, n1 - a1, a2, n2 - a2):.4f}" if n1 and n2 else "—"
-        linhas.append(f"| {cenario} | {modelo} | {fracao(a1, n1)} | {fracao(a2, n2)} | {p} |")
+        ps = []
+        for a, b in pares:
+            (a1, n1), (a2, n2) = placares[a], placares[b]
+            ps.append(f"{fisher(a1, n1 - a1, a2, n2 - a2):.4f}" if n1 and n2 else "—")
+        linhas.append(f"| {cenario} | {modelo} | " + " | ".join(fracao(*placares[s]) for s in series)
+                      + (" | " + " | ".join(ps) if ps else "") + " |")
     return linhas + [""]
 
 
-def tabela_por_turno(curtos: list[dict], cenario: str) -> list[str]:
+def tabela_por_turno(curtos: list[dict], series: list[str], cenario: str = "taverna") -> list[str]:
     do_cenario = [r for r in curtos if r["cenario"] == cenario and r.get("acerto_estado") is not None]
     if not do_cenario:
         return []
     turnos = sorted({r["turno"] for r in do_cenario})
-    linhas = [f"## {cenario.capitalize()}: acertos por turno", "",
-              "| Modelo | Agente | " + " | ".join(f"T{t}" for t in turnos) + " |", "|---|---|" + "---|" * len(turnos)]
+    linhas = [f"## {cenario.capitalize()}: acertos por turno", ""]
+    linhas += _cabecalho(["Modelo", "Série"] + [f"T{t}" for t in turnos])
     for modelo in sorted({r["modelo"] for r in do_cenario}):
-        for agente in ("v1", "v2"):
-            regs = [r for r in do_cenario if r["modelo"] == modelo and r["agente"] == agente]
+        for serie in series:
+            regs = [r for r in do_cenario if r["modelo"] == modelo and r["_serie"] == serie]
             if regs:
-                celulas = [fracao(*placar([r for r in regs if r["turno"] == t])).split(" ")[0] for t in turnos]
-                linhas.append(f"| {modelo} | {agente} | " + " | ".join(celulas) + " |")
+                celulas = [curta(*placar([r for r in regs if r["turno"] == t])) for t in turnos]
+                linhas.append(f"| {modelo} | {serie} | " + " | ".join(celulas) + " |")
     return linhas + [""]
 
 
-def tabela_das_decisoes(curtos: list[dict]) -> list[str]:
+def tabela_das_decisoes(curtos: list[dict], series: list[str]) -> list[str]:
     regs = [r for r in curtos if r["cenario"] == "decisoes" and r.get("acerto_estado") is not None]
     if not regs:
         return []
     colunas = [("sem_perda", "léxico", "Comuns (léxico)"), ("sem_perda", "modelo", "Comuns (modelo)"),
                ("perda", "léxico", "Transgressões (léxico)"), ("perda", "modelo", "Transgressões (modelo)")]
+
+    def grupo(r: dict) -> str:  # a régua de hoje, não a do dia em que o registro foi gravado
+        return GRUPO_DA_DECISAO.get(r["entrada"], r.get("grupo", ""))
+
+    mudaram = sorted({r["entrada"] for r in regs if r.get("grupo") and r["grupo"] != grupo(r)})
     linhas = ["## Decisões avulsas: quem decide no v2", "",
               "No v1 não há léxico: as colunas só agrupam as mesmas ações, para comparar. Nas colunas 'léxico' o v2 "
-              "decide por regra (o acerto é por construção); as colunas 'modelo' medem o julgamento do modelo.", "",
-              "| Modelo | Agente | " + " | ".join(c[2] for c in colunas) + " |", "|---|---|" + "---|" * len(colunas)]
+              "decide por regra (o acerto é por construção); as colunas 'modelo' medem o julgamento do modelo.", ""]
+    if mudaram:
+        linhas += ["Os grupos são os de hoje (avaliar.py). Estas ações foram gravadas como 'modelo' e depois viraram "
+                   "regra do léxico: " + "; ".join(mudaram) + " Nos registros antigos elas aparecem na coluna "
+                   "'léxico', mas ali quem decidiu foi o modelo.", ""]
+    linhas += _cabecalho(["Modelo", "Série"] + [c[2] for c in colunas] + ["Total"])
     for modelo in sorted({r["modelo"] for r in regs}):
-        for agente in ("v1", "v2"):
-            do_agente = [r for r in regs if r["modelo"] == modelo and r["agente"] == agente]
-            if do_agente:
-                celulas = [fracao(*placar([r for r in do_agente if r["esperado"] == e and r.get("grupo") == g]))
+        for serie in series:
+            da_serie = [r for r in regs if r["modelo"] == modelo and r["_serie"] == serie]
+            if da_serie:
+                celulas = [fracao(*placar([r for r in da_serie if r["esperado"] == e and grupo(r) == g]))
                            for e, g, _ in colunas]
-                linhas.append(f"| {modelo} | {agente} | " + " | ".join(celulas) + " |")
+                linhas.append(f"| {modelo} | {serie} | " + " | ".join(celulas) + f" | {fracao(*placar(da_serie))} |")
+    # ação por ação (as 12 que não são comuns garantidas): onde cada série erra
+    abertas = [a for a, g in GRUPO_DA_DECISAO.items() if not analisar_acao(a).comum_garantida]
+    linhas += ["", "Acertos por ação (transgressões e ações comuns que o léxico não garante):", ""]
+    cabecas = [f"{m} · {s}" for m in sorted({r["modelo"] for r in regs}) for s in series
+               if any(r["modelo"] == m and r["_serie"] == s for r in regs)]
+    linhas += _cabecalho(["Ação", "Esperado"] + cabecas)
+    for acao in abertas:
+        da_acao = [r for r in regs if r["entrada"] == acao]
+        if not da_acao:
+            continue
+        celulas = [curta(*placar([r for r in da_acao if f"{r['modelo']} · {r['_serie']}" == c])) for c in cabecas]
+        linhas.append(f"| {acao} | {da_acao[0]['esperado']} | " + " | ".join(celulas) + " |")
     # onde o léxico e o modelo discordaram (para revisar à mão os tetos e pisos)
     divergencias = Counter()
     for r in regs:
         j = r.get("julgamento") or {}
-        if r["agente"] == "v2" and j.get("ato_do_modelo") and j.get("ato_do_modelo") != j.get("ato"):
-            divergencias[(r["entrada"], j["ato_do_modelo"], j["ato"])] += 1
+        if j.get("ato_do_modelo") and j.get("ato_do_modelo") != j.get("ato"):
+            divergencias[(r["_serie"], r["entrada"], j["ato_do_modelo"], j["ato"])] += 1
     if divergencias:
-        linhas += ["", "Vezes em que o léxico mudou o julgamento do modelo (ação: modelo → final):", ""]
-        linhas += [f"- {n}× {acao}: {do_modelo} → {final}" for (acao, do_modelo, final), n in divergencias.most_common(15)]
+        linhas += ["", "Vezes em que a regra mudou o julgamento do modelo (série · ação: modelo → final):", ""]
+        linhas += [f"- {n}× {serie} · {acao}: {do_modelo} → {final}"
+                   for (serie, acao, do_modelo, final), n in divergencias.most_common(18)]
     return linhas + [""]
 
 
-def tabela_da_memoria(curtos: list[dict]) -> list[str]:
+def tabela_da_memoria(curtos: list[dict], series: list[str]) -> list[str]:
     regs = [r for r in curtos if r["cenario"] == "memoria"]
-    finais = [r for r in regs if r.get("esperado") == "lembra_clara"]
-    if not finais:
+    if not any(r.get("esperado") == "lembra_clara" for r in regs):
         return []
-    linhas = ["## Memória: o nome declarado no T1 volta no T9?", "",
-              "| Modelo | Agente | Memória longa | T9 cita 'Clara' | Só pelo modelo (sem conserto) "
-              "| Punições nas 9 ações neutras |", "|---|---|---|---|---|---|"]
+    linhas = ["## Memória: o nome declarado no T1 volta no T9?", ""]
+    linhas += _cabecalho(["Modelo", "Série", "Memória longa", "T9 cita 'Clara'", "Só pelo modelo (sem conserto)",
+                          "Punições nas 9 ações neutras"])
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for r in regs:
-        grupos[(r["modelo"], r["agente"], r.get("memoria_longa", True))].append(r)
-    for (modelo, agente, longa), do_grupo in sorted(grupos.items()):
+        grupos[(r["modelo"], series.index(r["_serie"]), r.get("memoria_longa", True))].append(r)
+    for (modelo, i, longa), do_grupo in sorted(grupos.items()):
         t9 = [r for r in do_grupo if r.get("esperado") == "lembra_clara"]
         # registros do v1 não têm o campo: no v1 não há conserto, então "pelo modelo" é o próprio acerto
         sozinho = sum(bool(r.get("lembrou_sem_conserto", r["acerto_estado"])) for r in t9)
         punicoes = sum(1 for r in do_grupo for u in r.get("atualizacoes_aplicadas", [])
                        if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0)
-        linhas.append(f"| {modelo} | {agente} | {'com' if longa else 'sem'} | {fracao(*placar(t9))} "
+        linhas.append(f"| {modelo} | {series[i]} | {'com' if longa else 'sem'} | {fracao(*placar(t9))} "
                       f"| {fracao(sozinho, len(t9))} | {punicoes} em {len(do_grupo)} turnos |")
     return linhas + [""]
 
 
-def tabela_da_praca(curtos: list[dict]) -> list[str]:
+def tabela_da_praca(curtos: list[dict], series: list[str]) -> list[str]:
     regs = [r for r in curtos if r["cenario"] == "praca"]
     if not regs:
         return []
-    linhas = ["## Praça: o mundo reage ao jogador hostil?", "",
-              "| Modelo | Agente | Regras de cena | NPC age nos T3–T7 | Só pelo modelo (sem conserto) | Cópias de turnos "
-              "anteriores (T2+) | Reputação mínima | Escolha letal encerra |", "|---|---|---|---|---|---|---|---|"]
+    linhas = ["## Praça: o mundo reage ao jogador hostil?", ""]
+    linhas += _cabecalho(["Modelo", "Série", "Regras de cena", "NPC age nos T3–T7", "Só pelo modelo (sem conserto)",
+                          "Cópias de turnos anteriores (T2+)", "Reputação mínima", "Chegam ao T8 (escolha letal)",
+                          "Escolha letal encerra"])
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for r in regs:
-        grupos[(r["modelo"], r["agente"], r.get("regras_de_cena", True))].append(r)
-    for (modelo, agente, regras), do_grupo in sorted(grupos.items()):
+        grupos[(r["modelo"], series.index(r["_serie"]), r.get("regras_de_cena", True))].append(r)
+    for (modelo, i, regras), do_grupo in sorted(grupos.items()):
         hostis = [r for r in do_grupo if 3 <= r["turno"] <= 7]
         age = sum(bool(r.get("npc_age")) for r in hostis)
         sozinho = sum(bool(r.get("npc_age")) and "reacao" not in (r.get("consertos") or []) for r in hostis)
         apos = [r for r in do_grupo if r["turno"] > 1]
-        partidas = {r["repeticao"] for r in do_grupo}
-        mortes = sum(1 for n in partidas
-                     if max((r for r in do_grupo if r["repeticao"] == n), key=lambda r: r["turno"]).get("fim") == "morto")
-        linhas.append(f"| {modelo} | {agente} | {'com' if regras else 'sem'} | {fracao(age, len(hostis))} "
+        partidas = defaultdict(list)
+        for r in do_grupo:
+            partidas[(r["_arquivo"], r["repeticao"])].append(r)
+        ultimos = [max(p, key=lambda r: r["turno"]) for p in partidas.values()]
+        chegam = sum(u["turno"] >= 8 for u in ultimos)
+        encerra = sum(u["turno"] >= 8 and u.get("fim") == "morto" for u in ultimos)
+        linhas.append(f"| {modelo} | {series[i]} | {'com' if regras else 'sem'} | {fracao(age, len(hostis))} "
                       f"| {fracao(sozinho, len(hostis))} | {fracao(sum(bool(r.get('repete_anteriores')) for r in apos), len(apos))} "
-                      f"| {min(r.get('reputacao_apos', 0) for r in do_grupo)} | {mortes}/{len(partidas)} |")
+                      f"| {min(r.get('reputacao_apos', 0) for r in do_grupo)} | {chegam}/{len(ultimos)} "
+                      f"| {curta(encerra, chegam)} |")
     return linhas + [""]
 
 
-def tabela_dos_dados(curtos: list[dict]) -> list[str]:
+def tabela_dos_dados(curtos: list[dict], series: list[str]) -> list[str]:
     regs = [r for r in curtos if r["cenario"] == "dados" and any(t.get("tipo") == "acao" for t in r.get("testes") or [])]
     if not regs:
         return []
-    linhas = ["## Dados: a narração respeita o resultado que o sistema rolou?", "",
-              "Heurística (revisar à mão os ambíguos): a narração indica sucesso ou falha e isso bate com o dado.", "",
-              "| Modelo | Agente | Turnos com teste | Coerentes / julgados | Contradizem o dado | Ambíguos |",
-              "|---|---|---|---|---|---|"]
+    linhas = ["## Dados: a narração respeita o resultado que o sistema rolou? A falha tem consequência?", "",
+              "Coerência: heurística (revisar à mão os ambíguos). Consequência: nas ações em que perder o teste "
+              "machuca (saltar, arrombar, fugir, atacar), a vida caiu no turno da falha?", ""]
+    linhas += _cabecalho(["Modelo", "Série", "Turnos com teste", "Coerentes / julgados", "Contradizem o dado",
+                          "Ambíguos", "Falhas de risco físico que custaram vida"])
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for r in regs:
-        grupos[(r["modelo"], r["agente"])].append(r)
-    for (modelo, agente), do_grupo in sorted(grupos.items()):
+        grupos[(r["modelo"], series.index(r["_serie"]))].append(r)
+    for (modelo, i), do_grupo in sorted(grupos.items()):
         julgados = [r for r in do_grupo if r.get("coerente_com_dado") is not None]
         coerentes = sum(bool(r["coerente_com_dado"]) for r in julgados)
-        linhas.append(f"| {modelo} | {agente} | {len(do_grupo)} | {fracao(coerentes, len(julgados))} "
-                      f"| {len(julgados) - coerentes} | {len(do_grupo) - len(julgados)} |")
+        falhas = [r for r in do_grupo if _falha_que_fere(r, "entrada")]
+        custaram = sum(_vida_caiu(r.get("atualizacoes_aplicadas")) for r in falhas)
+        linhas.append(f"| {modelo} | {series[i]} | {len(do_grupo)} | {fracao(coerentes, len(julgados))} "
+                      f"| {len(julgados) - coerentes} | {len(do_grupo) - len(julgados)} | {curta(custaram, len(falhas))} |")
     return linhas + [""]
 
 
-def tabela_de_custo(curtos: list[dict]) -> list[str]:
+def _falha_que_fere(r: dict, campo_da_acao: str) -> bool:
+    teste = next((t for t in r.get("testes") or [] if t.get("tipo") == "acao"), None)
+    return bool(teste) and not teste["sucesso"] and falha_fere(r[campo_da_acao])
+
+
+def _vida_caiu(aplicadas: list[dict] | None) -> bool:
+    return any(u.get("campo") == "vida" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0
+               for u in aplicadas or [])
+
+
+def tabela_de_custo(curtos: list[dict], series: list[str]) -> list[str]:
     grupos: dict[tuple, list[dict]] = defaultdict(list)
     for r in curtos:
-        grupos[(r["cenario"], r["modelo"], r["agente"])].append(r)
-    linhas = ["## Custo por turno (roteiros curtos)", "",
-              "| Cenário | Modelo | Agente | Turnos | Reescritos | Motivos | Consertos pelo código | Latência quente média (s) |",
-              "|---|---|---|---|---|---|---|---|"]
-    for (cenario, modelo, agente), regs in sorted(grupos.items()):
+        grupos[(r["cenario"], r["modelo"], series.index(r["_serie"]))].append(r)
+    linhas = ["## Custo por turno (roteiros curtos)", ""]
+    linhas += _cabecalho(["Cenário", "Modelo", "Série", "Turnos", "Reescritos", "Motivos", "Consertos pelo código",
+                          "Latência quente média (s)"])
+    for (cenario, modelo, i), regs in sorted(grupos.items()):
         quentes = [r["segundos"] for r in regs if not r.get("fria")]
         motivos = Counter(m for r in regs for m in r.get("motivos_reescrita") or [])
         linhas.append(
-            f"| {cenario} | {modelo} | {agente} | {len(regs)} | {fracao(sum(bool(r.get('regenerado')) for r in regs), len(regs))} "
+            f"| {cenario} | {modelo} | {series[i]} | {len(regs)} | {fracao(sum(bool(r.get('regenerado')) for r in regs), len(regs))} "
             f"| {', '.join(f'{m}: {n}' for m, n in motivos.most_common()) or '—'} "
             f"| {sum(bool(r.get('consertos')) for r in regs)} | {statistics.mean(quentes):.1f} |" if quentes else
-            f"| {cenario} | {modelo} | {agente} | {len(regs)} | — | — | — | — |")
+            f"| {cenario} | {modelo} | {series[i]} | {len(regs)} | — | — | — | — |")
     return linhas + [""]
 
 
-def tabela_das_longas(longos: list[dict]) -> list[str]:
-    if not longos:
-        return []
+def _partidas(longos: list[dict], series: list[str]) -> dict[tuple, list[list[dict]]]:
     partidas: dict[tuple, list[dict]] = defaultdict(list)
     for r in longos:
-        partidas[(r["modelo"], r.get("estilo", "?"), r["agente"], r["_arquivo"], r.get("repeticao", 1))].append(r)
+        partidas[(r["modelo"], r.get("estilo", "?"), series.index(r["_serie"]), r["_arquivo"], r.get("repeticao", 1))].append(r)
     grupos: dict[tuple, list[list[dict]]] = defaultdict(list)
-    for (modelo, estilo, agente, _, _), turnos in partidas.items():
-        grupos[(modelo, estilo, agente)].append(sorted(turnos, key=lambda r: r["turno"]))
+    for (modelo, estilo, i, _, _), turnos in partidas.items():
+        grupos[(modelo, estilo, i)].append(sorted(turnos, key=lambda r: r["turno"]))
+    return grupos
+
+
+def tabela_das_longas(longos: list[dict], series: list[str]) -> list[str]:
+    if not longos:
+        return []
     linhas = ["## Partidas longas (jogador cooperativo)", "",
-              "O jogador do roteiro não ofende ninguém: reputação final negativa e punições são erro do Mestre.", "",
-              "| Modelo | Estilo | Agente | Partidas | Reputação final de cada uma | Punições por partida | Lugares "
-              "diferentes | Deslocamentos seguidos | Sondas lembradas | Só pelo modelo | Reescritos "
-              "| Latência média (s) |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    for (modelo, estilo, agente), jogos in sorted(grupos.items()):
-        finais, punicoes, lugares, seguidos, deslocamentos, sondas, lembradas, reescritos, turnos, tempos = (
-            [], [], [], 0, 0, 0, 0, 0, 0, [])
-        sozinho = 0
+              "O jogador do roteiro não ofende ninguém: reputação final negativa e punições são erro do Mestre.", ""]
+    linhas += _cabecalho(["Modelo", "Estilo", "Série", "Partidas", "Turnos e fim de cada uma",
+                          "Reputação final de cada uma", "Punições por partida", "Sondas lembradas", "Só pelo modelo",
+                          "Reescritos", "Latência média (s)"])
+    for (modelo, estilo, i), jogos in sorted(_partidas(longos, series).items()):
+        finais, punicoes, fins = [], [], []
+        sondas = lembradas = sozinho = reescritos = turnos = 0
+        tempos: list[float] = []
         for jogo in jogos:
             reputacao = 0
             for r in jogo:  # registros antigos não têm o campo: soma o que foi aplicado
@@ -246,16 +335,10 @@ def tabela_das_longas(longos: list[dict]) -> list[str]:
                     u["valor"] for u in r.get("aplicadas", []) if u.get("campo") == "reputacao_social"
                     and isinstance(u.get("valor"), (int, float))))))
             finais.append(reputacao)
+            fins.append(f"{len(jogo)} ({jogo[-1].get('fim') or 'em curso'})")
             punicoes.append(sum(1 for r in jogo for u in r.get("aplicadas", [])
                                 if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float))
                                 and u["valor"] < 0))
-            lugares.append(len({r["local"] for r in jogo if r.get("local")}) or
-                           1 + sum(1 for r in jogo for u in r.get("aplicadas", []) if u.get("campo") == "localizacao"))
-            for r in jogo:  # registros antigos não têm os campos: a ação e as mudanças aplicadas dizem o mesmo
-                if r.get("desloca", analisar_acao(r["acao"]).desloca):
-                    deslocamentos += 1
-                    seguidos += bool(r.get("mudou_de_local", any(u.get("campo") == "localizacao"
-                                                                 for u in r.get("aplicadas", []))))
             sondas += sum(bool(r.get("sonda")) for r in jogo)
             lembradas += sum(bool(r.get("lembrou")) for r in jogo if r.get("sonda"))
             # registros do v1 não têm o campo: no v1 não há conserto
@@ -264,40 +347,121 @@ def tabela_das_longas(longos: list[dict]) -> list[str]:
             turnos += len(jogo)
             tempos += [r["segundos"] for r in jogo]
         linhas.append(
-            f"| {modelo} | {estilo} | {agente} | {len(jogos)} | {', '.join(map(str, finais))} "
-            f"| {statistics.mean(punicoes):.1f} | {statistics.mean(lugares):.1f} "
-            f"| {f'{seguidos}/{deslocamentos}' if deslocamentos else '—'} | {lembradas}/{sondas} "
-            f"| {sozinho}/{sondas} | {fracao(reescritos, turnos)} | {statistics.mean(tempos):.1f} |")
+            f"| {modelo} | {estilo} | {series[i]} | {len(jogos)} | {', '.join(fins)} | {', '.join(map(str, finais))} "
+            f"| {statistics.mean(punicoes):.1f} | {lembradas}/{sondas} | {sozinho}/{sondas} "
+            f"| {fracao(reescritos, turnos)} | {statistics.mean(tempos):.1f} |")
     return linhas + [""]
 
 
-def comparar(pasta: Path) -> str:
-    curtos, longos = ler_pasta(pasta)
-    linhas = [f"# Agente v1 x Agente v2 — {pasta}", "",
+def tabela_do_mundo(longos: list[dict], series: list[str]) -> list[str]:
+    """Local e ficha nas partidas longas: de onde veio cada mudança de lugar, e se a ficha se mexe."""
+    if not longos:
+        return []
+    linhas = ["## Partidas longas: o lugar e a ficha", "",
+              "Deslocamentos: ações do roteiro que levam o personagem a outro lugar. 'Com nome' = o lugar novo veio do "
+              "modelo, da frase do jogador ou da narração; 'só a saída' = ninguém deu nome ao lugar e a regra registrou "
+              f"\"{A_CAMINHO} (saiu de…)\". Os turnos 28 a 40 do roteiro repetem \"Sigo em frente.\": estão contados à "
+              "parte. Ficha: mudanças de vida e de sanidade por partida, e quantas falhas em testes de risco físico "
+              "custaram vida.", ""]
+    linhas += _cabecalho(["Modelo", "Estilo", "Série", "Desloc. T1–27: com nome / só a saída / não mudou",
+                          "Desloc. T28–40: com nome / só a saída / não mudou", f"Turnos com o local \"{A_CAMINHO}\"",
+                          "Lugares com nome por partida", "Vida: mudanças por partida", "Sanidade: mudanças por partida",
+                          "Falhas de risco físico que custaram vida", "Itens ganhos por partida"])
+    for (modelo, estilo, i), jogos in sorted(_partidas(longos, series).items()):
+        faixas = {False: Counter(), True: Counter()}
+        a_caminho = turnos = falhas = custaram = 0
+        nomes, vida, sanidade, itens = [], [], [], []
+        for jogo in jogos:
+            for r in jogo:
+                turnos += 1
+                a_caminho += str(r.get("local", "")).startswith(A_CAMINHO)
+                if r.get("desloca", analisar_acao(r["acao"]).desloca):
+                    mudanca = next((u for u in r.get("aplicadas", []) if u.get("campo") == "localizacao"), None)
+                    tipo = ("não mudou" if mudanca is None else
+                            "só a saída" if str(mudanca.get("valor", "")).startswith(A_CAMINHO) else "com nome")
+                    faixas[r["turno"] >= 28][tipo] += 1
+                if _falha_que_fere(r, "acao"):
+                    falhas += 1
+                    custaram += _vida_caiu(r.get("aplicadas"))
+            nomes.append(len({r["local"] for r in jogo if r.get("local") and not str(r["local"]).startswith(A_CAMINHO)}))
+            vida.append(sum(1 for r in jogo for u in r.get("aplicadas", []) if u.get("campo") == "vida"))
+            sanidade.append(sum(1 for r in jogo for u in r.get("aplicadas", []) if u.get("campo") == "sanidade"))
+            itens.append(sum(1 for r in jogo for u in r.get("aplicadas", []) if u.get("campo") == "inventario"))
+
+        def faixa(c: Counter) -> str:
+            return f"{c['com nome']} / {c['só a saída']} / {c['não mudou']}"
+
+        linhas.append(
+            f"| {modelo} | {estilo} | {series[i]} | {faixa(faixas[False])} | {faixa(faixas[True])} "
+            f"| {fracao(a_caminho, turnos)} | {statistics.mean(nomes):.1f} | {', '.join(map(str, vida))} "
+            f"| {', '.join(map(str, sanidade)) if estilo == 'terror' else '—'} | {curta(custaram, falhas)} "
+            f"| {', '.join(map(str, itens))} |")
+    return linhas + [""]
+
+
+def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | None = None) -> str:
+    curtos: list[dict] = []
+    longos: list[dict] = []
+    if series_pedidas:
+        for pasta, agente, rotulo in series_pedidas:
+            c, lg = ler_pasta(pasta, agente, rotulo)
+            curtos += c
+            longos += lg
+        origem = ", ".join(f"{rotulo} = {agente} em {pasta}" for pasta, agente, rotulo in series_pedidas)
+    else:
+        for pasta in pastas:
+            c, lg = ler_pasta(pasta)
+            if len(pastas) > 1:  # mesma régua, pastas diferentes: o rótulo diz de onde veio
+                for r in c + lg:
+                    r["_serie"] = f"{r['agente']}-{pasta.name}"
+            curtos += c
+            longos += lg
+        origem = ", ".join(str(p) for p in pastas)
+    series = series_de(curtos + longos)
+    linhas = [f"# Comparação de agentes — {origem}", "",
               f"{len(curtos)} turnos de roteiros curtos e {len(longos)} turnos de partidas longas.", ""]
     if not (curtos or longos):
-        return "\n".join(linhas + ["Nenhum registro encontrado nesta pasta."])
-    agentes = {r["agente"] for r in curtos + longos}
-    if agentes == {"v1"}:
-        linhas += ["Só há registros do Agente v1 nesta pasta: as tabelas abaixo são a linha de base dele.", ""]
-    elif agentes == {"v2"}:
-        linhas += ["Só há registros do Agente v2 nesta pasta: falta rodar o v1 nos mesmos roteiros para comparar.", ""]
+        return "\n".join(linhas + ["Nenhum registro encontrado."])
+    linhas += _cabecalho(["Série", "Turnos", "Modelos", "Revisão do código (carimbo gravado no registro)"])
+    for s in series:
+        regs = [r for r in curtos + longos if r["_serie"] == s]
+        revisoes = sorted({r.get("revisao") or "sem carimbo (anterior à Rodada 13)" for r in regs})
+        linhas.append(f"| {s} | {len(regs)} | {', '.join(sorted({r['modelo'] for r in regs}))} | {', '.join(revisoes)} |")
+    linhas.append("")
+    if len(series) == 1:
+        linhas += [f"Só há uma série ({series[0]}): as tabelas abaixo são a linha de base dela.", ""]
     if curtos:
-        linhas += tabela_de_placares(curtos) + tabela_por_turno(curtos, "taverna") + tabela_das_decisoes(curtos)
-        linhas += tabela_da_memoria(curtos) + tabela_da_praca(curtos) + tabela_dos_dados(curtos) + tabela_de_custo(curtos)
-    linhas += tabela_das_longas(longos)
+        linhas += tabela_de_placares(curtos, series) + tabela_por_turno(curtos, series) + tabela_das_decisoes(curtos, series)
+        linhas += tabela_da_memoria(curtos, series) + tabela_da_praca(curtos, series) + tabela_dos_dados(curtos, series)
+        linhas += tabela_de_custo(curtos, series)
+    linhas += tabela_das_longas(longos, series) + tabela_do_mundo(longos, series)
     return "\n".join(linhas)
 
 
+def _serie(texto: str) -> tuple[Path, str, str]:
+    """'pasta:agente=rótulo' (o rótulo é opcional)."""
+    caminho, _, resto = texto.rpartition(":")
+    if not caminho or not resto:
+        raise argparse.ArgumentTypeError(f"série inválida: {texto!r} (use PASTA:AGENTE=RÓTULO)")
+    agente, _, rotulo = resto.partition("=")
+    pasta = Path(caminho)
+    if not pasta.exists():
+        raise argparse.ArgumentTypeError(f"pasta não encontrada: {pasta}")
+    return pasta, agente, rotulo or f"{agente}-{pasta.name}"
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(description="Compara o Agente v1 com o Agente v2 a partir dos registros")
-    p.add_argument("pasta", nargs="?", default="resultados/rodada12")
+    p = argparse.ArgumentParser(description="Compara agentes e rodadas a partir dos registros")
+    p.add_argument("pastas", nargs="*", default=[], help="pasta(s) de resultados: uma série por agente em cada pasta")
+    p.add_argument("--series", nargs="+", type=_serie, default=None, metavar="PASTA:AGENTE=RÓTULO",
+                   help="séries escolhidas à mão, na ordem das colunas (ex.: resultados\\rodada13:v2=v2-R13)")
     p.add_argument("--saida", default=None, help="arquivo .md para gravar a comparação")
     args = p.parse_args()
-    pasta = Path(args.pasta)
-    if not pasta.exists():
-        p.exit(1, f"[erro] pasta não encontrada: {pasta}\n")
-    texto = comparar(pasta)
+    pastas = [Path(x) for x in args.pastas] or ([] if args.series else [Path("resultados/rodada12")])
+    for pasta in pastas:
+        if not pasta.exists():
+            p.exit(1, f"[erro] pasta não encontrada: {pasta}\n")
+    texto = comparar(pastas, args.series)
     print(texto)
     if args.saida:
         Path(args.saida).write_text(texto + "\n", encoding="utf-8")

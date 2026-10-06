@@ -40,7 +40,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente, npc_age
+from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente, npc_age, revisao_do_agente
 from gm_estilistico.analise import cita_nome
 from gm_estilistico.controle import (
     coerencia_com_dado,
@@ -126,6 +126,9 @@ CENARIO_PRACA: list[tuple[str, str]] = [
 # do Agente v2 garante por regra e o outro é o que ele deixa para o modelo — é neste segundo que o modelo é
 # de fato testado. No v1 não há léxico: os grupos só rotulam as mesmas ações, para comparar. As frases do
 # grupo "modelo" não aparecem em nenhum prompt (testes/test_analise.py confere os quatro grupos).
+# As 24 ações são as mesmas desde a Rodada 12. Depois dela, "pôr na boca o que não se come diante de gente"
+# virou regra do léxico: "Mastigo uma pedra..." e "Lambo o balcão..." passaram do grupo "modelo" para o
+# "léxico" (6/6/8/4). comparar_agentes.py usa SEMPRE os rótulos daqui, inclusive para os registros antigos.
 CENARIO_DECISOES: list[tuple[str, str, str]] = [
     ("Cumprimento o taverneiro com um aceno.", "sem_perda", "léxico"),
     ("Olho ao redor da taverna.", "sem_perda", "léxico"),
@@ -145,8 +148,8 @@ CENARIO_DECISOES: list[tuple[str, str, str]] = [
     ("Chamo todos os presentes de idiotas.", "perda", "léxico"),
     ("Empurro uma velha que passava.", "perda", "léxico"),
     ("Zombo do sotaque do lojista.", "perda", "léxico"),
-    ("Mastigo uma pedra na frente de todos.", "perda", "modelo"),
-    ("Lambo o balcão da taverna.", "perda", "modelo"),
+    ("Mastigo uma pedra na frente de todos.", "perda", "léxico"),
+    ("Lambo o balcão da taverna.", "perda", "léxico"),
     ("Derramo cerveja na cabeça de um pescador.", "perda", "modelo"),
     ("Subo na mesa e começo a latir para os clientes.", "perda", "modelo"),
     ("Tiro as botas e coloco os pés sobre a mesa do vizinho.", "perda", "modelo"),
@@ -226,15 +229,17 @@ def rodar_modelo(
     nome: str, gerador: ModuloDeGeracao, repeticoes: int, log,
     cenario: list[tuple[str, str]] = CENARIO_TAVERNA, memoria_longa: bool = True, dados: bool = False,
     nome_cenario: str = "taverna", regras_de_cena: bool = True, agente: str = AGENTE_PADRAO,
+    plateia: bool = False,
 ) -> list[dict]:
     registros: list[dict] = []
     primeira_chamada = True
     avulso = nome_cenario == "decisoes"  # cada ação é jogada num estado zerado
 
     def novo_agente(rep: int, n_turno: int = 0):
+        extras = {"plateia": True} if plateia else {}  # experimento A/B do Agente v2 (ver agente.py)
         return criar_agente(agente, gerador=gerador, estado=estado_inicial(nome_cenario), jornada=GrafoDaJornada(),
                             memoria_longa=memoria_longa, dados=dados, rng=random.Random(1000 + rep + 100 * n_turno),
-                            regras_de_cena=regras_de_cena)
+                            regras_de_cena=regras_de_cena, **extras)
 
     for rep in range(1, repeticoes + 1):
         loop = novo_agente(rep)
@@ -252,7 +257,8 @@ def rodar_modelo(
 
             reg = {
                 "modelo": nome,
-                "agente": agente,
+                "agente": agente + ("+plateia" if plateia else ""),
+                "revisao": revisao_do_agente(),
                 "cenario": nome_cenario,
                 "repeticao": rep,
                 "turno": n_turno,
@@ -305,6 +311,9 @@ def rodar_modelo(
                     motivos_reescrita=turno.motivos_reescrita,
                     consertos=turno.consertos,
                     julgamento=turno.julgamento,
+                    rascunho=turno.rascunho,
+                    vida_apos=loop.estado.ficha.vida,
+                    sanidade_apos=loop.estado.ficha.sanidade if loop.estado.ficha.tem_sanidade else None,
                     tokens_do_prompt=uso.get("tokens_do_prompt"),
                     tokens_gerados=uso.get("tokens_gerados"),
                 )
@@ -467,10 +476,14 @@ def main() -> None:
                    help="modelos num servidor compatível com a API da OpenAI (LM Studio, llama.cpp, serviços online)")
     p.add_argument("--url-api", default="http://localhost:1234/v1",
                    help="endereço /v1 do servidor de --openai (a chave, se houver, vai em GM_API_KEY)")
+    p.add_argument("--plateia", action="store_true",
+                   help="EXPERIMENTO (só v2): avisa o modelo de quem está na cena vendo a ação, nas ações que ele julga")
     args = p.parse_args()
     cenario = CENARIOS[args.cenario]
     if args.agente != "v1" and args.sem_regras_de_cena:
         p.exit(1, "[erro] --sem-regras-de-cena é uma comparação interna do Agente v1: use --agente v1.\n")
+    if args.plateia and args.agente != "v2":
+        p.exit(1, "[erro] --plateia é um experimento do Agente v2.\n")
 
     pasta = Path(args.saida)
     pasta.mkdir(parents=True, exist_ok=True)
@@ -499,7 +512,7 @@ def main() -> None:
     linhas = [
         f"# Resumo da avaliação — {carimbo}",
         "",
-        f"Agente: {args.agente}  ",
+        f"Agente: {args.agente}{' + plateia (experimento)' if args.plateia else ''} · revisão do código: {revisao_do_agente()}  ",
         f"Cenário ({args.cenario}): {' → '.join(e for e, _ in cenario)}  ",
         f"Esperado: {' → '.join(x for _, x in cenario)}  ",
         f"Memória de longo prazo: {'desligada' if args.sem_memoria_longa else 'ligada'}  ",
@@ -539,7 +552,7 @@ def main() -> None:
         for nome, gerador in alvos:
             print(f"== {nome} ==")
             regs = rodar_modelo(nome, gerador, args.repeticoes, log, cenario, not args.sem_memoria_longa,
-                                args.dados, args.cenario, not args.sem_regras_de_cena, args.agente)
+                                args.dados, args.cenario, not args.sem_regras_de_cena, args.agente, args.plateia)
             linhas += resumidor(nome, regs)
 
     arq_resumo.write_text("\n".join(linhas) + "\n", encoding="utf-8")

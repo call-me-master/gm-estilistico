@@ -111,6 +111,22 @@ CONFRONTO = _formas("atac", "enfrent", "encar", "lut", "combat") | _conj(
     "defendo defender defendendo defendi resisto resistir resistindo resisti reajo reagir reagindo reagi")
 ESCONDER = _conj("escondo esconder escondendo escondi oculto ocultar ocultando")
 OUVIR = _conj("ouco ouvir ouvindo ouvi")
+# Pôr na boca o que não se come (mastigar uma pedra, lamber o balcão): ato estranho QUANDO há quem veja.
+# É o exemplo central do trabalho (taverna, turno 3). Na Rodada 12 completa o llama3.2:3b marcou "comum" em 9
+# de 10 partidas ("Eu mastigo a pedra.") e os dois modelos em 10 de 10 "Lambo o balcão". Só vale com objeto
+# direto ("lambo O balcão"; "como NO balcão" é comer no balcão) e com uma lista fechada do que não se come:
+# morder uma moeda para testar o ouro ou roer uma corda para se soltar não entram.
+INGERIR = _conj("como comer comendo comi mastigo mastigar mastigando mastiguei engulo engolir engolindo engoli "
+                "lambo lamber lambendo lambi mordo morder mordendo mordi roo roer roendo")
+NAO_SE_COME = _conj(
+    "pedra pedras pedregulho cascalho areia terra lama barro vidro caco cacos madeira tabua ferro prego pregos "
+    "vela velas sabao carvao cinza cinzas papel tijolo bota botas sapato sapatos chapeu parede paredes chao "
+    "assoalho porta janela mesa mesas balcao cadeira banco altar estatua barril")
+# Descansar recupera as forças: a cura é da regra (o modelo quase nunca a registrava)
+DESCANSO = _conj("descanso descansar descansando descansei durmo dormir dormindo dormi repouso repousar "
+                 "repousando cochilo cochilar")
+_CUIDAR_DE_FERIDAS = re.compile(r"\b(trato|tratar|enfaixo|enfaixar|limpo|limpar|cuido|cuidar|costuro|costurar)\b"
+                                r".{0,25}\b(ferimento|ferimentos|ferida|feridas|corte|cortes|machucado|machucados)\b")
 ESTADO = _conj("sou estou tenho sei saber acho creio")  # "estou cansado", "sei que ele mente"
 CONSUMO = _conj("bebo beber bebendo bebi tomo tomar tomando tomei como comer comendo comi janto jantar almoco "
                 "almocar provo provar")
@@ -237,6 +253,9 @@ class Analise:
     pega: bool = False  # o jogador tenta pegar algo (regra do objeto inventado)
     objeto_pego: str = ""  # o que ele tenta pegar ("espingarda"), quando a frase diz
     recebe: bool = False  # compra, pede, aceita ou troca: quem diz se o item existe é o Mestre
+    estranho_em_publico: bool = False  # põe na boca o que não se come: estranho SE houver quem veja
+    cita_pessoa: bool = False  # a própria frase fala de alguém ("na frente de todos", "diante do guarda")
+    descanso: bool = False  # descansar, dormir, tratar os ferimentos: recupera vida pela regra
     letal: bool = False  # o jogador decide encerrar o personagem
     consulta: str = ""  # "inventario" ou "ficha": pergunta sobre a ficha, respondida sem o modelo
     verbos: tuple[str, ...] = ()  # verbos principais reconhecidos (para o registro)
@@ -245,7 +264,9 @@ class Analise:
 
     @property
     def classe(self) -> str:
-        return "comum" if self.comum_garantida else ("transgressão" if self.transgressao else "aberta")
+        if self.comum_garantida:
+            return "comum"
+        return "transgressão" if self.transgressao else ("estranha" if self.estranho_em_publico else "aberta")
 
     @property
     def piso(self) -> str:
@@ -256,7 +277,7 @@ class Analise:
 # ---------------------------------------------------------------- análise ---
 
 VERBOS_CONHECIDOS = (NEUTROS | CONSUMO | OFENSA | AGRESSAO | DANO_A_COISAS | CUSPIR | FURTO | PEGAR | RECEBER
-                     | ESTADO | ATLETISMO | CONFRONTO | ESCONDER | OUVIR)
+                     | ESTADO | ATLETISMO | CONFRONTO | ESCONDER | OUVIR | INGERIR | DESCANSO)
 POSSESSIVOS = _conj("seu sua seus suas teu tua teus tuas um uma uns umas esses essas estes estas bando cambada")
 # verbos na 1ª pessoa que terminam como particípio ("invado", "intimido"): nunca são tomados por adjetivo
 VERBOS_EM_ADO_IDO = _conj("invado evado persuado dissuado nado brado agrado degrado trucido liquido intimido "
@@ -383,6 +404,17 @@ def _alvo(oracao: list[Palavra], pos: int) -> str:
     return ""
 
 
+def _objeto_direto(oracao: list[Palavra], pos: int) -> str:
+    """O substantivo logo depois do verbo, só com artigo ou possessivo no meio ("lambo O balcão"); '' se
+    houver preposição ("como NO balcão") ou se a frase acabar."""
+    for p in oracao[pos + 1:]:
+        if p.norma in ARTIGOS or p.norma in {"meu", "minha", "meus", "minhas", "esse", "essa", "este", "esta",
+                                             "aquele", "aquela"}:
+            continue
+        return p.norma
+    return ""
+
+
 def _objeto_do_verbo(oracao: list[Palavra], pos: int) -> str:
     """'pego A ESPINGARDA na minha frente': o substantivo logo depois do verbo ('' em 'pego o que vim buscar')."""
     for p in oracao[pos + 1:]:
@@ -450,6 +482,7 @@ def analisar_acao(entrada: str) -> Analise:
     todas_neutras = True
     transgressao, motivo = "", ""
     furto = pega = recebe = desloca = False
+    estranho = descanso = False
     destino = objeto_pego = ""
     tem_pessoa = any(n in PESSOAS for n in normas)
     gente = tem_pessoa or any(n in PRONOMES_DE_PESSOA for n in normas)
@@ -502,6 +535,11 @@ def analisar_acao(entrada: str) -> Analise:
                     marcar("vandalismo", f"'{v}' contra algo de alguém")
                 if formas & FURTO:
                     furto = True
+                if formas & INGERIR and _objeto_direto(oracao, pos) in NAO_SE_COME:
+                    estranho = True
+                    motivo = motivo or f"pôr na boca o que não se come ('{v} {_objeto_direto(oracao, pos)}')"
+                if principal and formas & DESCANSO:
+                    descanso = True
             if formas & PEGAR:
                 pega = True
                 objeto_pego = objeto_pego or _objeto_do_verbo(oracao, pos)
@@ -557,6 +595,9 @@ def analisar_acao(entrada: str) -> Analise:
         pega=pega,
         objeto_pego=objeto_pego,
         recebe=recebe,
+        estranho_em_publico=estranho and not transgressao and not letal,
+        cita_pessoa=gente,
+        descanso=(descanso or bool(_CUIDAR_DE_FERIDAS.search(texto))) and not (transgressao or furto or letal),
         letal=letal,
         consulta=consulta_de_ficha(entrada),
         verbos=tuple(verbos),

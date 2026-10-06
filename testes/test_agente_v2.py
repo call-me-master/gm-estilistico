@@ -315,7 +315,11 @@ class TestPedra(unittest.TestCase):
         a = agente(F("Você crava os dentes na pedra. O barman olha para você com uma expressão de choque."))
         t = a.processar_turno("Eu mastigo a pedra.")
         self.assertEqual(aplicado(t, "reputacao_social"), [-10])
-        self.assertEqual(t.julgamento["origem"], "narração (reação)")
+        # (desde a Rodada 12 completa, mastigar uma pedra diante de gente é regra do léxico: ver test_pos_rodada12)
+        self.assertEqual(t.julgamento["origem"], "léxico (piso)")
+        b = agente(F("Você vira o balde de água no chão. O barman olha para você com uma expressão de choque."))
+        t = b.processar_turno("Viro o balde de água no chão.")
+        self.assertEqual((aplicado(t, "reputacao_social"), t.julgamento["origem"]), ([-10], "narração (reação)"))
 
     def test_julgamento_da_primeira_resposta_sobrevive_a_reescrita(self) -> None:
         # Rodada 10, llama3 rep 5: a 1ª resposta propôs -10; a reescrita (por outro motivo) não propôs nada
