@@ -1,0 +1,233 @@
+%% abtex2-modelo-artigo.tex, v-1.9.7 laurocesar
+%% Copyright 2012-2018 by abnTeX2 group at http://www.abntex.net.br/ 
+%%
+%% This work may be distributed and/or modified under the
+%% conditions of the LaTeX Project Public License, either version 1.3
+%% of this license or (at your option) any later version.
+%% The latest version of this license is in
+%% http://www.latex-project.org/lppl.txt
+%% and version 1.3 or later is part of all distributions of LaTeX
+%% version 2005/12/01 or later.
+%%
+%% This work has the LPPL maintenance status 'maintained'.
+%% 
+%% The Current Maintainer of this work is the abnTeX2 team, led
+%% by Lauro César Araujo. Further information are available on 
+%% http://www.abntex.net.br/
+%%
+%% This work consists of the files abntex2-modelo-artigo.tex and
+%% bibliografia.bib
+
+% ------------------------------------------------------------------------
+% ------------------------------------------------------------------------
+% abnTeX2: Modelo de Artigo Acadêmico em conformidade com
+% ABNT NBR 6022:2018: Informação e documentação - Artigo em publicação 
+% periódica científica - Apresentação
+% ------------------------------------------------------------------------
+% ------------------------------------------------------------------------
+
+% Modelo de artigo para Trabalho de Graduação da Fatec Ourinhos
+% Autores:
+% Matheus Linares de Barros
+% Paulo R. Galego H. Jr.
+
+\documentclass[
+	% -- opções da classe memoir --
+	article,             % indica que é um artigo acadêmico
+	12pt,                % tamanho da fonte
+	oneside,             % para impressão apenas no recto. Oposto a twoside
+	a4paper,             % tamanho do papel. 
+	% -- opções da classe abntex2 --
+	%chapter=TITLE,      % títulos de capítulos convertidos em letras maiúsculas
+	%section=TITLE,      % títulos de seções convertidos em letras maiúsculas
+	%subsection=TITLE,   % títulos de subseções convertidos em letras maiúsculas
+	%subsubsection=TITLE % títulos de subsubseções convertidos em letras maiúsculas
+	% -- opções do pacote babel --
+	english,             % idioma adicional para hifenização
+	brazil,              % o último idioma é o principal do documento
+	sumario=tradicional
+]{abntex2}
+
+% ---
+% PACOTES
+% ---
+
+% ---
+% Pacotes fundamentais abntex
+% ---
+%\usepackage{lmodern}           % Usa a fonte Latin Modern
+\usepackage[T1]{fontenc}        % Seleção de códigos de fonte
+\usepackage[utf8]{inputenc}     % Codificação do documento (conversão automática dos acentos)
+\usepackage{indentfirst}        % Indenta o primeiro parágrafo de cada seção
+\usepackage{nomencl}            % Lista de símbolos
+\usepackage{color}              % Controle das cores
+\usepackage{graphicx}           % Inclusão de gráficos
+\usepackage{microtype}          % Para melhorias de justificação
+% ---
+% Pacotes glossaries
+% ---
+\usepackage[subentrycounter,seeautonumberlist,nonumberlist=true]{glossaries-extra}
+% ---
+% Pacotes adicionais Fatec
+% ---
+\usepackage{caption}            % Para melhorias de legendas
+\usepackage[scaled]{helvet}     % Usa a fonte Helvetica
+\usepackage{svg}                % Inclusão de gráficos vetoriais
+% ---
+
+\renewcommand{\familydefault}{\sfdefault}
+
+% ---
+% Pacotes adicionais, usados apenas no âmbito do Modelo Canônico do abntex
+% ---
+\usepackage{tikz}               % Diagrama da arquitetura
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage{float}
+\usepackage{array}
+\newcommand{\pendente}[1]{\textcolor{red}{\textbf{[PENDENTE: #1]}}}
+% ---
+
+% ---
+% Pacotes de citações
+% ---
+\usepackage[brazilian,hyperpageref]{backref}    % Paginas com as citações na bibl
+\usepackage[alf]{abntex2cite}                   % Citações padrão ABNT
+% ---
+
+% ---
+% Configurações do pacote backref
+% Usado sem a opção hyperpageref de backref
+\renewcommand{\backrefpagesname}{Citado na(s) página(s):~}
+% Texto padrão antes do número das páginas
+\renewcommand{\backref}{}
+% Define os textos da citação
+\renewcommand*{\backrefalt}[4]{
+	\ifcase #1 %
+		Nenhuma citação no texto.%
+	\or
+		Citado na página #2.%
+	\else
+		Citado #1 vezes nas páginas #2.%
+	\fi}%
+% ---
+
+% --- Informações de dados para CAPA e FOLHA DE ROSTO ---
+\titulo{MODELAGEM DE NARRATIVAS DE RPG COM IA GENERATIVA BASEADA EM ESTILO LITERÁRIO}
+%\tituloestrangeiro{ARTICLE TITLE: SUBTITLE (OPTIONAL FOREIGN TITLE)}
+
+% Remove asterisks from author's name on PDF meta info: https://tex.stackexchange.com/questions/740624
+\autor{
+	Erick dos Santos Cantagallo\texorpdfstring{\textsuperscript{*}}{}
+	\\
+	Vinicius Henrique Vieira\texorpdfstring{\textsuperscript{*}}{}
+	\\
+	Prof. Esp. David Cristiano Silva\texorpdfstring{\textsuperscript{**}}{}
+}
+\local{Brasil}
+%\data{}
+% ---
+
+
+
+% Redefine a criação do título para aplicar os autores e rodapés personalizados
+\makeatletter
+\def\@maketitle{%
+	\newpage
+	% Título
+	\begin{center}
+		\includesvg[width=8cm]{figuras/logo.svg}
+		\vskip 3em%
+		{\textbf{\@title}}
+	\end{center}
+
+	% Autores
+	\begin{flushright}
+		\let\footnote\thanks
+		\renewcommand{\thefootnote}{\fnsymbol{footnote}} % Força os símbolos especiais
+		\setcounter{footnote}{0} % Garante que * será o primeiro
+		\vskip 1.5em
+		\begin{tabular}[t]{r@{}}
+			\@author
+		\end{tabular}
+	\end{flushright}
+
+	% Rodapés
+	\renewcommand{\thefootnote}{\textsuperscript{*}}
+	\footnotetext{Discentes – Curso Superior de Tecnologia em Ciência de Dados – Faculdade de Tecnologia de Ourinhos – Fatec Ourinhos – \{erick.cantagallo,vinicius.vieira13\}@fatec.sp.gov.br }
+	\renewcommand{\thefootnote}{\textsuperscript{**}}
+	\footnotetext{Professor Orientador – Curso Superior de Tecnologia em Ciência de Dados – Faculdade de Tecnologia de Ourinhos – Fatec Ourinhos – david.silva151@fatec.sp.gov.br}
+	\par
+}
+\makeatother
+
+
+
+% ---
+% Configurações de aparência do PDF final
+
+% Alterando o aspecto da cor azul
+\definecolor{blue}{RGB}{41,5,195}
+
+% Informações do PDF
+\makeatletter
+\hypersetup{
+	%pagebackref=true,
+	pdftitle={\@title}, 
+	pdfauthor={\@author},
+	pdfsubject={Modelo de Artigo Científico da Faculdade de Tecnologia de Ourinhos nas Normas ABNT},
+	pdfcreator={Fatec Ourinhos},
+	pdfkeywords={IA generativa}{RPG}{LLM}{LoRA}{narratologia computacional}, 
+	colorlinks=true,            % false: boxed links; true: colored links
+	linkcolor=blue,             % color of internal links
+	citecolor=blue,             % color of links to bibliography
+	filecolor=magenta,          % color of file links
+	urlcolor=blue,
+	bookmarksdepth=4
+}
+\makeatother
+% ---
+
+% ---
+% Altera as margens padrões
+% ---
+\setlrmarginsandblock{3cm}{3cm}{*}
+\setulmarginsandblock{3cm}{3cm}{*}
+\checkandfixthelayout
+% ---
+
+% --- 
+% Espaçamentos entre linhas e parágrafos 
+% --- 
+
+% O tamanho do parágrafo é dado por:
+\setlength{\parindent}{1.3cm}
+
+% Controle do espaçamento entre um parágrafo e outro:
+\setlength{\parskip}{0.2cm}    % Tente também \onelineskip
+
+% Espaçamento simples
+\SingleSpacing
+
+
+
+% ---
+% GLOSSÁRIO
+% ---
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\makeglossaries
+
+\newglossaryentry{api}{name={API}, description={\textit{Application Programming Interface}: interface pela qual um programa usa os serviços de outro}}
+
+\newglossaryentry{llm}{name={LLM}, description={\textit{Large Language Model} (Grande Modelo de Linguagem): modelo de IA treinado em grandes volumes de texto, capaz de gerar e compreender linguagem natural}}
+\newglossaryentry{gm}{name={GM}, description={\textit{Game Master} (Mestre de Jogo): pessoa ou sistema que narra o mundo, interpreta os NPCs e arbitra as regras de um RPG}}
+\newglossaryentry{npc}{name={NPC}, description={\textit{Non-Playable Character} (Personagem Não Jogável): personagem controlado pelo Mestre}}
+\newglossaryentry{tst}{name={TST}, description={\textit{Text Style Transfer} (Transferência de Estilo de Texto): reescrita de um texto em outro estilo preservando seu conteúdo}}
+\newglossaryentry{lora}{name={LoRA}, description={\textit{Low-Rank Adaptation}: ajuste fino que treina apenas matrizes de baixo posto acopladas às camadas do modelo, mantendo os pesos originais congelados}}
+\newglossaryentry{rag}{name={RAG}, description={\textit{Retrieval-Augmented Generation} (Geração Aumentada por Recuperação): o modelo recebe, junto do pedido, informações recuperadas de uma memória externa}}
+\newglossaryentry{dsr}{name={DSR}, description={\textit{Design Science Research}: abordagem de pesquisa que constrói e avalia artefatos para resolver problemas reais}}
+\newglossaryentry{json}{name={JSON}, description={\textit{JavaScript Object Notation}: formato de texto para dados estruturados}}
+\newglossaryentry{vram}{name={VRAM}, description={memória da placa de vídeo (GPU), onde o modelo precisa caber para rodar com velocidade}}
+
+% ----
+% Início do documento
+% ----

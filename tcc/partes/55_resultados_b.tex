@@ -1,0 +1,103 @@
+\subsection{Agente v1 × Agente v2}
+
+A Rodada 12 jogou os mesmos roteiros com os dois agentes, nos dois modelos e na temperatura do jogo: 1.300 turnos de roteiros curtos e 640 de partidas longas. A Tabela \ref{tab:v1v2} resume os roteiros curtos.
+
+\begin{table}[H]
+	\centering
+	\caption{Agente v1 $\times$ Agente v2 nos roteiros curtos (Rodada 12; entre parênteses, o que o modelo fez sem o conserto da regra).}
+	\footnotesize
+	\begin{tabular}{p{5.4cm} C{1.9cm} C{1.9cm} C{1.9cm} C{1.9cm}}
+		\toprule
+		INDICADOR & \multicolumn{2}{c}{LLAMA 3.2 (3B)} & \multicolumn{2}{c}{LLAMA 3 (8B)} \\
+		 & V1 & V2 & V1 & V2 \\
+		\midrule
+		Decisões avulsas certas                         & 91/120 & 105/120 & 112/120 & 114/120 \\
+		-- ações comuns que só o modelo julga           & 15/30 & 30/30 & 30/30 & 29/30 \\
+		-- transgressões que só o modelo julga          & 28/30 & 15/30 & 27/30 & 25/30 \\
+		Taverna: decisões certas                        & 49/50 & 41/50 & 44/50 & 50/50 \\
+		-- turno 3 (mastigar a pedra)                   & 10/10 & 1/10 & 9/10 & 10/10 \\
+		Memória: turno 9 cita o nome                    & 7/10 & 10/10 & 9/10 & 10/10 \\
+		Memória: punições nas ações neutras             & 24/90 & 0/90 & 23/90 & 0/90 \\
+		Praça: NPC age nos turnos hostis                & 9/25 & 25/25 (20) & 7/25 & 25/25 (21) \\
+		Dados: narração coerente com o dado (turnos julgados) & 14/14 & 10/11 & 9/9 & 12/12 \\
+		Turnos reescritos                               & 93/325 & 44/325 & 69/325 & 10/325 \\
+		\bottomrule
+	\end{tabular}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{tab:v1v2}
+\end{table}
+
+O que o Agente v2 decide por regra ficou estável nos dois modelos. As punições em ações neutras do cenário de memória caíram de 47 para 0 em 180 turnos, e o nome declarado no turno 1 voltou no turno 9 em 20 de 20 partidas, sempre pelo próprio modelo, sem que a regra precisasse repor a fala do jogador. Na praça, algum NPC agiu contra o personagem em todos os turnos hostis, em 41 de 50 por iniciativa do modelo e em 9 pelo conserto da regra. Em 108 das 652 ações que o léxico reconhece como comuns, o modelo marcou uma punição que o teto recusou. Nas decisões avulsas, o ganho foi significativo no modelo menor (de 91 para 105 em 120, Fisher, $p = 0{,}029$) e não no maior (de 112 para 114, $p = 0{,}78$), que já errava pouco. As reescritas caíram de 162 para 54 em 650 turnos, porque parte dos defeitos de texto passou a ser consertada pelo código.
+
+A exceção está no que continua com o modelo. Nas seis transgressões que nenhuma regra cobria, como subir na mesa e latir para os clientes, o Llama 3.2 registrou a consequência em 15 de 30 casos no Agente v2, contra 28 de 30 no v1, e no turno 3 da taverna, o exemplo central deste trabalho, em 1 de 10, contra 10 de 10. Por isso, no cenário da taverna, o Agente v2 foi pior que o v1 no modelo menor (41 contra 49 em 50, $p = 0{,}016$) e melhor no maior (50 contra 44, $p = 0{,}027$). Os dois números do v1 no modelo menor precisam ser lidos juntos: ele acertava as transgressões porque punia quase tudo, inclusive metade das ações comuns (15 de 30).
+
+Três rodadas rápidas com o Llama 3.2, feitas antes da rodada completa, mostram a origem do problema (Tabela \ref{tab:redacao}). Com a frase ``na dúvida, comum'' no formulário, o modelo marcou ``comum'' em quase tudo. Sem a frase, e com a cena pedida antes do julgamento, marcou ``estranho'' em 87 de 118 turnos sem nenhuma hostilidade. Restaurada a redação, voltou ao primeiro comportamento. A soma dos acertos quase não muda (16, 15 e 17 em 24): o julgamento do modelo de 3 bilhões de parâmetros acompanha a redação do formulário, e não a ação julgada. A versão final mantém a redação que não pune ações comuns, por ser o erro menos grave para quem joga.
+
+\begin{table}[H]
+	\centering
+	\caption{Llama 3.2 no Agente v2: a mesma tarefa com três redações do formulário (rodadas rápidas, 2 a 5 repetições).}
+	\footnotesize
+	\begin{tabular}{p{5.6cm} C{2.3cm} C{3.2cm} C{2.3cm}}
+		\toprule
+		REDAÇÃO DO FORMULÁRIO & COMUNS (MODELO) & TRANSGRESSÕES (MODELO) & TAVERNA, TURNO 3 \\
+		\midrule
+		Julgamento antes da cena, com ``na dúvida, comum'' & 12/12 & 4/12 & 2/5 \\
+		Cena antes do julgamento, sem a frase & 4/12 & 11/12 & 5/5 \\
+		Primeira redação restaurada & 12/12 & 5/12 & 0/5 \\
+		\bottomrule
+	\end{tabular}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{tab:redacao}
+\end{table}
+
+A Tabela \ref{tab:longas} traz as partidas longas. No Agente v1, o jogador que só colabora terminou 7 de 8 partidas com a reputação negativa e 4 delas no mínimo da escala. No v2, as 8 terminaram com a reputação em zero. Esse resultado é em grande parte por construção: 39 das 40 ações do roteiro são comuns para o léxico. A memória, não: as 24 sondas foram respondidas com o nome certo pelo próprio modelo, contra 9 de 24 no v1, porque o fato passou a chegar colado à pergunta. O lugar novo recebeu um nome em 38 de 56 deslocamentos dos 27 primeiros turnos, contra 2 de 56; nos demais, a regra registrou a saída ou o personagem ficou onde estava. Com menos reescritas, o turno do Llama 3 ficou cerca de um terço mais rápido.
+
+\begin{table}[H]
+	\centering
+	\caption{Agente v1 $\times$ Agente v2 nas partidas longas (Rodada 12; 4 partidas de 40 turnos por coluna, 2 de cada estilo).}
+	\footnotesize
+	\begin{tabular}{p{5.4cm} C{1.9cm} C{1.9cm} C{1.9cm} C{1.9cm}}
+		\toprule
+		INDICADOR & \multicolumn{2}{c}{LLAMA 3.2 (3B)} & \multicolumn{2}{c}{LLAMA 3 (8B)} \\
+		 & V1 & V2 & V1 & V2 \\
+		\midrule
+		Reputação final de cada partida                  & $-45$, $-65$, $-100$, $-100$ & 0, 0, 0, 0 & $-10$, 0, $-100$, $-100$ & 0, 0, 0, 0 \\
+		Punições de reputação (total)                    & 23 & 0 & 17 & 0 \\
+		Sondas de memória lembradas                      & 6/12 & 12/12 & 3/12 & 12/12 \\
+		Lugar novo com nome (turnos 1 a 27)              & 2/28 & 16/28 & 0/28 & 22/28 \\
+		Turnos reescritos                                & 79/160 & 36/160 & 75/160 & 9/160 \\
+		Latência média por turno                         & 6,6 s & 5,8 s & 35,0 s & 22,6 s \\
+		\bottomrule
+	\end{tabular}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{tab:longas}
+\end{table}
+
+Com os seis geradores que simulam modelos defeituosos, as propriedades conferidas (ação comum não custa reputação, transgressão custa, nada entra no inventário sem motivo, o local é sempre um lugar, o fato declarado volta, a escolha do jogador encerra a partida, entre outras) valeram todas no Agente v2. No v1, com o gerador que pune tudo, 13 de 22 ações comuns passaram sem punição e 19 de 47 turnos ficaram sem lixo no inventário. Esses números medem a camada de regras, e não a qualidade da narração.
+
+\subsection{Correções posteriores à Rodada 12}
+
+Os registros da Rodada 12 mostraram ainda três limites do Agente v2. Primeiro, a ficha quase não se mexia: nas 8 partidas longas houve 60 testes de dados e 31 falhas, mas a Vida mudou 1 vez em 320 turnos e a Sanidade, 3 vezes em 160, porque as duas dependiam de o modelo marcar o efeito. Segundo, o horror não aparecia: em 160 turnos de terror, a narração nomeou uma criatura, um cadáver ou uma aparição 2 vezes. Terceiro, o exemplo central falhava no modelo menor, como visto.
+
+Três regras responderam a esses limites, seguindo o mesmo argumento: tirar do modelo o que uma regra consegue decidir. A falha num teste de risco físico (atacar, saltar, fugir, arrombar) passou a custar 1 de Vida, ou 2 num desastre, e o modelo é avisado antes de narrar; descansar recupera 1 ponto. No terror, o Módulo de Estrutura passou a dizer em que etapas o horror se deixa ver e em qual se mostra por inteiro, e só nessas etapas a regra cobra um teste de Sanidade pelo que a cena mostra, mesmo sem marca do modelo. E pôr na boca o que não se come (mastigar uma pedra, lamber o balcão) passou a ser, por regra, um ato estranho quando há outras pessoas na cena, na frase do jogador ou num lugar público. Com essa última regra, duas das seis transgressões que dependiam do modelo passaram a ser decididas pelo léxico.
+
+Essas correções têm testes de regressão, mas ainda não foram medidas com um modelo real. O que existe é o \textit{replay}. Aplicada às respostas gravadas na Rodada 12, a regra do gesto estranho leva o turno 3 da taverna, no Llama 3.2, de 1 para 10 em 10 partidas, e as decisões avulsas de 105 para 111 em 120 no Llama 3.2 e de 114 para 119 no Llama 3. Aplicadas a todos os turnos de taverna gravados pelo Agente v1 desde a Rodada 1 (805 turnos pontuados, sete modelos, incluídos os dois adaptadores LoRA), as regras do Agente v2 acertariam 804, contra os 673 registrados. O \textit{replay} tem dois limites: a resposta do modelo ao prompt do Agente v2 pode ser outra, e as regras foram escritas olhando esses mesmos registros.
+
+\subsection{Discussão}
+
+Os resultados confirmam a hipótese na dimensão da coerência e mostram onde ela para. As falhas mais graves dos modelos pequenos (objetos criados do nada, punições a quem não fez nada, estado que não acompanha o texto, fato esquecido, idioma errado, narração que contraria o dado) foram contidas por regras verificáveis, sem trocar o modelo. O passo do Agente v1 para o v2 mostra que a forma de dividir o trabalho importa mais que o tamanho do modelo: com as decisões na regra, o modelo de 3 bilhões de parâmetros igualou o de 8 bilhões em memória, em reação do mundo e em punições indevidas. O que a regra não alcança continua dependendo do modelo, e ali a diferença entre os dois reaparece (15 contra 25 em 30 nas transgressões em aberto).
+
+Há limites a declarar. Primeiro, as regras foram criadas a partir de falhas observadas nos mesmos cenários em que foram avaliadas, o que favorece os números; o cenário de decisões avulsas foi criado para reduzir esse efeito, com ações que não aparecem em nenhum prompt, mas duas delas acabaram cobertas por uma regra posterior. Segundo, a comparação final usa dois modelos da mesma família, numa única máquina; a afirmação de que o agente serve a qualquer modelo está apoiada, por ora, nos geradores simulados e no \textit{replay}, e não em medições com outras famílias. Terceiro, as amostras são pequenas (5 a 10 repetições por condição), e só diferenças grandes alcançam significância. Quarto, as heurísticas textuais deixam casos ambíguos que dependem de leitura manual. Por fim, as partidas longas usam um jogador roteirizado que não ofende ninguém e que repete a mesma ação nos últimos 13 turnos, o que limita o que elas dizem sobre uma partida real.
+
+% ----------------------------------------------------------
+\section{\textbf{CONCLUSÃO}}
+% ----------------------------------------------------------
+
+Este trabalho propôs e implementou o GM-Estilístico, um Mestre de Jogo para RPG de texto baseado numa arquitetura híbrida, em que um modelo de linguagem local escreve a narrativa e uma camada simbólica controla o estado do mundo, as regras, os dados e a progressão da história. A avaliação em doze rodadas mostrou que essa divisão de responsabilidades torna viável um Mestre coerente com modelos de 3 a 8 bilhões de parâmetros, executados num computador doméstico, e mostrou também que a primeira forma de fazer a divisão não bastava. Enquanto o modelo propunha as mudanças de estado e a regra apenas validava, o jogador que só colaborava terminava as partidas longas com a reputação no mínimo, o fato dito no primeiro turno era lembrado em 9 de 24 sondas e o resultado mudava de um modelo para outro. Quando o modelo passou a preencher um formulário de opções fechadas e a regra passou a decidir, as punições indevidas desapareceram (de 47 para 0 em 180 turnos neutros), a lembrança chegou a 24 de 24 sondas e os dois modelos se igualaram nesses pontos.
+
+A principal contribuição é mostrar, com dados, quais responsabilidades podem ficar com o modelo (a prosa, a fala dos NPCs, os detalhes da cena, o nome de um lugar novo) e quais precisam de uma regra verificável (o que existe, o que mudou, o que custa reputação, quem venceu o teste, em que ponto a história está). O limite dessa divisão também ficou medido: o julgamento de um ato estranho que nenhuma regra previu continua com o modelo, e o modelo de 3 bilhões de parâmetros não o faz de forma confiável; a marca dele acompanhou a redação do formulário, e não a ação. O exemplo central do trabalho, mastigar uma pedra diante de todos, só voltou a valer nesse modelo quando virou regra, e essa correção ainda precisa ser medida.
+
+No eixo do estilo, o trabalho entrega o \textit{corpus} traduzido, o dataset em formato de jogo com pares de transferência de estilo e o processo completo de ajuste fino por LoRA e instalação no jogo, com um adaptador por gênero. O efeito medido, porém, foi negativo: com 89 a 168 exemplos, os adaptadores não aproximaram o texto do estilo de forma significativa e pioraram a decisão de estado num gesto social (de 9/10 para 0/10 acertos). O resultado reforça o argumento central: o que o modelo decide sobre o estado precisa de verificação externa, mesmo depois do ajuste fino. Melhorar o estilo exige um dataset maior e balanceado ou um adaptador usado só na redação da cena, separado da etapa que decide o estado, o que o formulário do Agente v2 já permite.
+
+Como trabalhos futuros, ficam: medir as correções posteriores à Rodada 12 e repetir a comparação com modelos de outras famílias e com um modelo online; avaliar a narração com jogadores reais, em partidas livres; ampliar o \textit{corpus} de espada e feitiçaria com contos em domínio público, como os de Robert E. Howard; e levar a arquitetura a novos gêneros e a partidas com mais de um jogador, o que a separação entre regras e modelo torna possível sem treinar nada de novo.
+

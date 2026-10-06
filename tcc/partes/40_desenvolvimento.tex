@@ -1,0 +1,102 @@
+\section{\textbf{DESENVOLVIMENTO DO PROTÓTIPO}}
+% ----------------------------------------------------------
+
+O GM-Estilístico, apresentado ao jogador com o nome \textit{Call Me Master}, é uma aplicação de mesa em Python, com interface Tkinter e empacotamento em executável, que conversa com um modelo servido localmente pelo Ollama. A Figura \ref{fig.arquitetura} mostra o ciclo de um turno na versão final. A ação do jogador é lida primeiro por regras, sem chamar o modelo. O Módulo de Controle consulta a Memória e a Estrutura, rola os dados quando preciso, monta o contexto e chama o Módulo de Geração. A resposta do modelo passa de novo pelas regras, e só o que elas aprovam altera o estado do mundo.
+
+\begin{figure}[H]
+	\centering
+	\caption{Ciclo de um turno no GM-Estilístico (Agente v2).}
+	\includegraphics[width=\textwidth]{figuras/arquitetura.png}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{fig.arquitetura}
+\end{figure}
+
+\subsection{Módulo de Memória}
+
+O estado do mundo inclui a ficha do personagem, a reputação social, o status dos NPCs, o inventário, os objetos visíveis em cada local, o local atual, os companheiros recrutados, a etapa da jornada e o registro de eventos. Ele é serializado em JSON, o que permite salvar e continuar uma partida. Há dois níveis de memória. A \textbf{memória curta} leva ao prompt os três últimos turnos. A \textbf{memória longa} guarda todos os turnos e, a cada ação, recupera os dois turnos antigos mais relacionados a ela por palavras-chave em comum, com peso dobrado para o que o próprio jogador disse. A recuperação é determinística e explicável e não exige um segundo modelo de \textit{embeddings}, o que importa num computador doméstico. É uma forma simples de RAG \cite{lewis2020}. Os fatos que o jogador declara, identificados por um nome próprio ou por expressões como ``me chamo'' e ``minha missão'', ficam fixos no contexto. Quando o estado não cabe na janela de contexto do modelo, ele é encurtado em passos: primeiro a história do personagem e o texto dos turnos anteriores, depois as lembranças antigas; o local, o inventário e os fatos declarados ficam sempre.
+
+\subsection{Módulo de Geração}
+
+O modelo responde num formato estruturado, que a gramática de saída do Ollama obriga por meio de um \textit{JSON Schema}. A leitura da resposta é tolerante: aceita raciocínio antes do JSON, cercas de código, JSON cortado pelo limite de \textit{tokens} e até prosa pura. Quanto menos o modelo entrega, mais as regras decidem, e o jogo continua. Além do Ollama, o protótipo fala com a API da Anthropic e com servidores compatíveis com a API da OpenAI. O segundo caminho foi verificado com um servidor de teste, e nenhum dos dois entrou nas rodadas de avaliação. A interface detecta a GPU e a memória livre, estima quanto de cada modelo cabe na \gls{vram} e recomenda o modelo pelo desempenho medido nas rodadas. Ela também instala o Ollama e baixa o modelo com barra de progresso. Para computadores sem GPU, há um modo online com cota estimada de \textit{tokens} por sessão. Quando a cota acaba, o jogo encerra a sessão com a mensagem ``O Mestre está cansado e precisa dormir'', coerente com a ideia de sessões de RPG. Os adaptadores LoRA são opcionais: o jogo não troca para eles por conta própria, porque na avaliação acertaram menos decisões de estado que o modelo base (Seção 5.4).
+
+\subsection{Módulo de Controle: o Agente v1}
+
+Na primeira versão do Módulo de Controle, o modelo devolve o local atual, uma lista livre de atualizações de estado (campo, valor e motivo) e a narrativa, e o controle trata essa resposta como uma proposta. As regras da Tabela \ref{tab:regras} decidem o que é aplicado. Quando uma regra é violada, o modelo recebe um aviso com o motivo e reescreve o turno uma vez. Se a falha persistir, a proposta é vetada. Cada regra nasceu de uma falha observada nos dados brutos das rodadas de avaliação ou numa partida livre.
+
+\begin{table}[H]
+	\centering
+	\caption{Principais regras do Agente v1 e a falha real que as originou.}
+	\footnotesize
+	\begin{tabular}{p{6.2cm} p{7.2cm}}
+		\toprule
+		REGRA & FALHA OBSERVADA \\
+		\midrule
+		O jogador não cria objetos: só pega o que foi mostrado no local (aviso antes de gerar, veto e reescrita) & ``Pego a espingarda na minha frente'' gerou um item inexistente (teste com jogador) \\
+		A mesma consequência não vale duas vezes, nem por um lugar onde o personagem já não está & Reputação punida de novo ao entrar na loja (Rodadas 2 a 6) \\
+		Local atual obrigatório no JSON & Mudança de local registrada em 0 de 15 turnos (Rodada 2) \\
+		Idioma: reescrita se a resposta vier em inglês & 20 de 45 turnos em inglês (Rodada 4) \\
+		Narração não contradiz o dado; narra em 2ª pessoa e sem citar termos de jogo & Falha narrada como sucesso; ``Kael tentou...''; ``sua reputação social cai'' (Rodadas 6 e 7) \\
+		Morte proposta só vale se a narração a descrever; fala, hipótese e sentido figurado não contam & Morte aplicada ao mastigar uma pedra (Rodada 9, LoRA); ``eu pensei que você estava morto'', dito por um NPC, encerrou uma partida (Rodada 11) \\
+		Reputação muda no máximo 20 por turno, numa escala de $-100$ a 100 & Punição dobrada a cada turno, até $-1285$ (partida livre) \\
+		Narração que copia frases dos turnos anteriores é reescrita; se insistir, as frases copiadas são retiradas & O mesmo parágrafo do guarda repetido em 9 turnos seguidos (partida livre) \\
+		Depois de dois turnos de hostilidade, os NPCs precisam agir (prender, expulsar, atacar) & Guardas ``impassíveis'' diante de provocações por 9 turnos (partida livre) \\
+		O jogador pode decidir a morte do próprio personagem, narrada de forma sóbria & O pedido do jogador foi ignorado por cinco turnos (partida livre) \\
+		Cada etapa da jornada dura no máximo quatro turnos; depois disso, o controle a conclui & Um avanço de etapa em 32 turnos (partida longa) \\
+		Fatos declarados pelo jogador ficam fixos no contexto & O turno com o nome do irmão não foi recuperado em 0 de 6 sondas (partida longa) \\
+		\bottomrule
+	\end{tabular}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{tab:regras}
+\end{table}
+
+As ações arriscadas são resolvidas pelo sistema, e não pelo modelo, nas duas versões. O controle identifica o atributo exigido pelo verbo da ação (``ataco'', ``me escondo'', ``convenço''), rola o dado, informa o resultado ao modelo, que apenas o narra, e confere se a narração o respeitou. Ações sem risco, como olhar, conversar ou pegar, não exigem rolagem. Cada estilo tem o seu sistema de regras. No \textbf{terror cósmico}, a ficha tem Vida, Sanidade, Força, Agilidade e Intelecto; os testes são de d100 contra o atributo multiplicado por 15, e os encontros com o sobrenatural provocam um teste de Sanidade, cujo sucesso reduz a perda à metade. Em \textbf{espada e feitiçaria}, a ficha tem classe, Pontos de Vida e os seis atributos do d20, de 8 a 15, com compra por pontos; os testes somam o modificador e a proficiência da classe a um d20 e comparam o total com a dificuldade 12 \cite{srd2023}. NPCs recrutados para o grupo recebem uma ficha gerada pelo sistema a partir do seu papel na história.
+
+\subsection{Módulo de Controle: o Agente v2}
+
+As Rodadas 1 a 11 mostraram onde validar propostas não basta. Nos 2.094 turnos registrados até então, 310 das 547 punições de reputação aplicadas pelo Agente v1 caíram sobre ações comuns, como cumprimentar, olhar ou perguntar. O jogador roteirizado, que só colabora, terminou 9 de 11 partidas longas com a reputação no mínimo. Dos 92 itens que entraram no inventário, 78 não entrariam pelas regras do Agente v2: não eram itens (``não há mudança''), eram repetições ou vieram de ações que não rendem item, como um cumprimento. O local mudou em 10 de 153 ações de deslocamento das partidas longas da Rodada 10. Em todos esses casos quem decidia era o modelo, e por isso o resultado mudava de um modelo para outro. No Agente v2 a decisão muda de lugar (Tabela \ref{tab:agentes}).
+
+\begin{table}[H]
+	\centering
+	\caption{Quem decide cada mudança de estado nas duas versões do Módulo de Controle.}
+	\footnotesize
+	\begin{tabular}{p{2.6cm} p{4.6cm} p{6.2cm}}
+		\toprule
+		DECISÃO & AGENTE V1 & AGENTE V2 \\
+		\midrule
+		Consequência social da ação & O modelo escreve o valor e o motivo; a regra limita e veta repetições & O modelo marca uma de cinco opções (comum, estranho, ofensivo, agressão, admirável) e o valor vem da regra; um léxico impõe teto às ações comuns e piso às transgressões \\
+		Itens & O modelo propõe; a regra veta o que não foi mostrado no local & Só em ação que rende item, com nome válido e citado na cena; o que existe na cena e foi pego entra mesmo se o modelo esquecer \\
+		Local & Campo obrigatório, preenchido pelo modelo & A ação de ir muda o local (com o nome dado pelo modelo, pela frase do jogador ou pela narração); a ação parada não muda \\
+		Fato declarado pelo jogador & Fixo no contexto & Colado à ação, com o nome a citar; se a cena o omitir, uma reescrita e, por fim, a regra repõe a fala do jogador \\
+		Reação à hostilidade & Pedido ao modelo depois de dois turnos & Escada decidida pela regra (advertência, intervenção, contenção); se a cena não mostrar a contenção, a regra a completa \\
+		Vida e Sanidade & O modelo propõe valores & O modelo marca um nível, que só vale com o motivo na cena \\
+		Defeitos do texto & Reescrita (outra chamada ao modelo) & Conserto pelo código quando possível; reescrita só para o que o código não resolve \\
+		Ritmo da história & O modelo propõe o avanço; o controle conclui no quarto turno & Só a regra avança as etapas \\
+		\bottomrule
+	\end{tabular}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{tab:agentes}
+\end{table}
+
+O modelo deixa de escrever deltas e motivos livres e passa a preencher um formulário de opções fechadas, com a narrativa por último. Antes de qualquer chamada ao modelo, um léxico lê a frase do jogador. Ele reconhece verbos de famílias neutras (cortesia, percepção, fala, espera, movimento, comércio e consumo) e garante que essas ações não custam reputação, seja qual for a marca do modelo: é o teto. Reconhece também a ofensa, a agressão a um morador e o dano ao que é dos outros, que custam reputação mesmo sem marca: é o piso. E diz se a ação leva o personagem a outro lugar e se pode render um item. O léxico é estreito de propósito: o que ele não reconhece fica em aberto e continua sendo julgado pelo modelo.
+
+Duas salvaguardas tratam do que fica em aberto. A primeira lê a cena: se o modelo marca ``comum'' mas narra as pessoas chocadas, enojadas ou irritadas com o ato, vale o ato estranho. A segunda mede o próprio modelo onde há gabarito: se ele marca punição em metade ou mais das ações que o léxico sabe que são comuns, a marca dele nas ações em aberto só passa a valer quando a cena mostra a reação. Os defeitos de texto que o código consegue arrumar, como frases com termos de jogo ou copiadas de turnos anteriores, são retirados sem nova chamada ao modelo; a reescrita fica para o que só o modelo resolve, como uma resposta em inglês ou uma narração que contradiz o dado.
+
+Depois da comparação da Seção 5.6, três regras foram acrescentadas ao Agente v2 e são tratadas na Seção 5.7: a falha num teste de risco físico custa Vida por regra, e o descanso a recupera; no terror, a Estrutura indica em que etapas o horror se mostra, e só nelas a regra cobra Sanidade pelo que a cena mostra; e pôr na boca o que não se come, diante de outras pessoas, é um ato estranho, marque o modelo o que marcar.
+
+\subsection{Módulo de Estrutura}
+
+O Módulo de Estrutura implementa a Jornada do Herói em dez etapas \cite{campbell1949,vogler2007}. Cada etapa tem um objetivo narrativo; por exemplo, no ``Encontro com o Mentor'', alguém ou algo dá conselho, ajuda ou um item importante. A etapa atual e o seu objetivo entram no prompt de todos os turnos. No Agente v1, o modelo propunha o avanço e o controle o validava; como a história não andava (Seção 5.5), cada etapa ganhou um orçamento de quatro turnos, ao fim do qual o controle a conclui. No Agente v2 o ritmo é só da regra: no último turno do orçamento, o Mestre é instruído a fazer o objetivo acontecer naquela narração, e a etapa avança. A conclusão da décima etapa encerra a partida como história concluída, que pode ser exportada como um livro em PDF com um capítulo por etapa. Com isso, o início, o meio e o fim deixam de depender do modelo, como recomendam \citeonline{kabashkin2025}.
+
+\subsection{Interface}
+
+A interface tem tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação e voz sintetizada, salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. A Figura \ref{fig.jogo} mostra uma partida no estilo espada e feitiçaria.
+
+\begin{figure}[H]
+	\centering
+	\caption{Tela de jogo: narração, atualizações de estado aprovadas e ficha do personagem.}
+	\includegraphics[width=\textwidth]{figuras/tela_jogo.png}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{fig.jogo}
+\end{figure}
+
+% ----------------------------------------------------------

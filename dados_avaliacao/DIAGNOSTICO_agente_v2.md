@@ -346,7 +346,7 @@ inclusive para os registros antigos, e avisa.
   modelo): taverna T3 do llama3.2:3b **1/10 → 10/10** (havia plateia nas 10 cenas); decisões avulsas
   llama3.2:3b 105 → 111 em 120 e llama3 114 → 119 em 120.
 - **Replay de laço** sobre todos os turnos de taverna do v1 gravados nas Rodadas 1 a 12 (805 turnos
-  pontuados, 9 modelos, de gemma3:1b aos LoRAs): 673 → **804** decisões certas. É replay: a resposta
+  pontuados, 7 modelos: cinco de base, de gemma3:1b a llama3, e os dois LoRAs): 673 → **804** decisões certas. É replay: a resposta
   do modelo ao prompt do v2 pode ser outra, e as regras foram escritas olhando estes registros.
 - **Garantias**: as 12 propriedades (10 antigas e 2 novas: "perder um teste de risco físico custa
   vida" e "o gesto estranho diante de gente custa reputação") valem com os 6 modelos de bancada.

@@ -1,0 +1,45 @@
+% ----------------------------------------------------------
+\section{\textbf{INTRODUÇÃO}}
+% ----------------------------------------------------------
+
+As narrativas em jogos de RPG constituem o principal elemento de imersão, oferecendo ao jogador o contexto para a tomada de decisões e para a construção de experiências interativas significativas \cite{gallotta2024}. Tradicionalmente, esses enredos são criados manualmente, o que exige tempo e recursos e limita a rejogabilidade. O avanço da Inteligência Artificial Generativa, impulsionada pelos Grandes Modelos de Linguagem (\gls{llm}), abre a possibilidade de histórias dinâmicas geradas em tempo real \cite{maleki2024}. Esses modelos podem atuar como Mestres de Jogo (\gls{gm}) ou como Personagens Não Jogáveis (\gls{npc}), gerando diálogos, missões e reações adaptadas às escolhas do jogador \cite{chen2025}.
+
+A aplicação direta de LLMs como Mestres de Jogo, entretanto, apresenta dois problemas centrais. O primeiro é a coerência: modelos genéricos esquecem fatos estabelecidos, contradizem eventos anteriores e aceitam que o jogador crie objetos apenas por mencioná-los \cite{gallotta2024,novikova2025}. O segundo é o estilo: o texto produzido tende a um registro neutro, o que compromete gêneros que dependem de uma voz literária bem definida, como o terror cósmico ou a fantasia de espada e feitiçaria \cite{jin2022}. Há ainda uma restrição prática: os modelos mais capazes exigem servidores caros, enquanto um jogo precisa rodar em computadores domésticos, com modelos pequenos e menos confiáveis.
+
+Diante disso, este trabalho tem como objetivo geral propor, implementar e avaliar uma arquitetura híbrida para um Mestre de Jogo automatizado, que una um modelo de linguagem executado localmente, uma camada simbólica de controle do estado e da trama e um ajuste fino de estilo literário. São objetivos específicos: (a) investigar as limitações dos LLMs na geração de narrativas interativas; (b) projetar um modelo híbrido que integre gerenciamento de estado, memória de curto e de longo prazo, validação de regras e estrutura narrativa; (c) desenvolver o protótipo funcional GM-Estilístico; (d) aplicar a Transferência de Estilo de Texto (\gls{tst}) por ajuste fino com \gls{lora} em mais de um gênero de RPG; e (e) avaliar objetivamente a coerência, a memória e o estilo do protótipo. A hipótese que orienta a pesquisa é que a integração entre controle estrutural explícito e emulação de estilo literário produz narrativas de RPG mais coerentes e expressivas do que as geradas por um modelo estatístico sozinho, inclusive com modelos de 3 a 8 bilhões de parâmetros. A relevância do tema está no papel crescente da IA Generativa na indústria criativa e na contribuição do estudo à Narratologia Computacional, ao mostrar quais responsabilidades podem ser delegadas ao modelo e quais precisam permanecer com regras verificáveis.
+
+% ----------------------------------------------------------
+\section{\textbf{REFERENCIAL TEÓRICO}}
+% ----------------------------------------------------------
+
+Esta seção apresenta a fundamentação teórica do projeto: os elementos do RPG e o papel do Mestre de Jogo, o problema da coerência em LLMs e as soluções baseadas em estado externo, a modelagem de estilo literário e o ajuste fino eficiente, e as estruturas narrativas formais.
+
+\subsection{Elementos fundamentais do RPG}
+
+Um RPG é um sistema narrativo interativo apoiado em três pilares: o jogador, o Mestre de Jogo e o sistema de regras. O jogador assume um personagem e tem agência para tomar decisões que afetam o mundo. O Mestre descreve o mundo, interpreta os NPCs e apresenta os desafios da trama \cite{chen2025}. O sistema de regras fornece a mecânica que decide o sucesso ou a falha das ações, em geral com a rolagem de dados comparada aos atributos do personagem. Exemplos são o d20 somado a um modificador contra uma dificuldade, popularizado pelo \textit{System Reference Document} \cite{srd2023}, e o d100 contra uma perícia, comum em jogos de horror investigativo. \citeonline{gallotta2024} mostram que os LLMs podem assumir as funções de Mestre, de NPC ou de assistente de design. Este trabalho investiga a arquitetura necessária para que um LLM atue como Mestre sem abandonar os elementos mecânicos que definem a experiência do RPG.
+
+\subsection{O problema da coerência de longo prazo em LLMs}
+
+A principal limitação dos LLMs em narrativas extensas é manter a coerência, isto é, evitar contradições e preservar a consistência lógica, factual e de personalidade ao longo de uma interação prolongada \cite{novikova2025}. Um modelo atuando como Mestre pode esquecer que um personagem morreu ou que o jogador já possui um item, e essas falhas quebram a imersão. \citeonline{novikova2025} descrevem o fenômeno como inconsistência comportamental. \citeonline{gallotta2024} apontam a continuidade como uma das principais limitações dos LLMs em jogos, já que a janela de contexto do modelo é finita e os eventos antigos acabam saindo dela.
+
+Para um Mestre de Jogo, a coerência não é apenas lembrar o que foi dito. Se o jogador mastiga uma pedra diante de todos, o sistema precisa registrar a ação e também o seu impacto social (os NPCs passam a julgá-lo) e manter esse estado nas interações seguintes. A literatura indica que um LLM sozinho não faz isso de forma confiável sem uma arquitetura externa.
+
+\subsection{Gerenciamento de estado e memória}
+
+A solução proposta na literatura é desacoplar a memória da geração de texto: em vez de confiar na janela de contexto, o sistema mantém um estado do mundo externo e o consulta antes de cada geração \cite{gallotta2024}. O \textit{benchmark} RPGBench formaliza essa ideia: para funcionar como motor de jogo, o LLM deve atualizar explicitamente variáveis de estado (por exemplo, \texttt{confianca\_do\_rei = 50}) e respeitar condições de evento (\texttt{SE confianca\_do\_rei < 30, ENTÃO prisão}) \cite{yu2025}. A memória de longo prazo pode ser implementada como um registro de eventos consultado sob demanda, o que corresponde à Geração Aumentada por Recuperação (\gls{rag}). Nela, o modelo recebe, junto do pedido, as informações recuperadas de uma memória externa que são relevantes para a resposta \cite{lewis2020}.
+
+\subsection{Estilo literário, transferência de estilo e ajuste fino eficiente}
+
+Mesmo com o estado sob controle, um LLM genérico produz uma prosa funcional e estilisticamente neutra. O campo que trata desse problema é a Transferência de Estilo de Texto, definida como a tarefa de controlar atributos do texto (formalidade, emoção ou o estilo de um autor) preservando seu conteúdo \cite{jin2022}. Entre as abordagens possíveis, o ajuste fino do modelo em um \textit{corpus} do estilo desejado é a mais direta para LLMs \cite{jin2022,maleki2024}. Pares formados por um texto neutro e sua versão estilizada, com o mesmo conteúdo, são o dado de treino clássico da TST, porque isolam o que é estilo do que é conteúdo.
+
+O ajuste fino completo de um modelo de bilhões de parâmetros é inviável sem infraestrutura dedicada. O LoRA congela os pesos originais e treina apenas matrizes de baixo posto acopladas às camadas de atenção e projeção, o que reduz em ordens de grandeza o número de parâmetros treináveis sem perda relevante de qualidade \cite{hu2022}. O QLoRA combina essa técnica com a quantização do modelo base em 4 bits, permitindo ajustar modelos de 7 a 8 bilhões de parâmetros numa única GPU de consumo \cite{dettmers2023}. Como o adaptador resultante é pequeno e separável do modelo base, é possível manter um adaptador por estilo sobre o mesmo modelo.
+
+\subsection{Narratologia computacional e estruturas formais}
+
+Um LLM não compreende uma história como um humano: ele prevê o próximo \textit{token}. Para que a narrativa tenha início, meio e fim, ela precisa ser guiada por uma estrutura externa. A Jornada do Herói descrita por \citeonline{campbell1949}, na forma em doze etapas sistematizada por \citeonline{vogler2007}, é o modelo mais difundido. \citeonline{kabashkin2025} mostram que LLMs reproduzem bem arquétipos estruturados e orientados a objetivos (o Herói, o Sábio Ancião), mas falham em narrativas ambíguas. A literatura sugere, portanto, que a progressão da trama seja controlada por uma estrutura narrativa formal, e não deixada a cargo do modelo.
+
+\subsection{Síntese: a proposta híbrida}
+
+O estado da arte aponta para arquiteturas híbridas \cite{gallotta2024,yu2025}. Este trabalho se posiciona nessa interseção e combina quatro componentes: (1) um LLM como gerador do texto \cite{chen2025}; (2) um gerenciador de estado externo com memória de longo prazo \cite{yu2025,lewis2020}; (3) um ajuste fino de estilo por LoRA \cite{jin2022,hu2022}; e (4) uma estrutura narratológica formal \cite{kabashkin2025}. A lacuna abordada é a integração desses componentes num único Mestre de Jogo executável em computadores domésticos, com uma avaliação que mede cada um deles separadamente.
+
+% ----------------------------------------------------------
