@@ -18,10 +18,10 @@ gm_estilistico/
 └── bancada.py        # modelos adversos SIMULADOS, para conferir as garantias sem GPU
 main.py               # CLI para jogar/testar manualmente
 avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2)
-comparar_agentes.py             # tabela v1 x v2 a partir de uma pasta de resultados
+comparar_agentes.py             # tabelas por série (agente × rodada) a partir das pastas de resultados
 analisar_registros.py           # replay das regras do v2 sobre registros já gravados
-garantias.py                    # as dez garantias com os modelos de bancada
-rodada12.bat, rodada12_rapida.bat
+garantias.py                    # as doze garantias com os modelos de bancada
+rodada13.bat / rodada13.py      # mede o agente atual e compara com a Rodada 12 (rodada12.bat: como ela foi medida)
 testes/                # Avaliação objetiva (Fase 4)
 finetuning/
 └── treinar_estilo.py  # Script de fine-tuning LoRA (Fase 2 — rodar fora deste ambiente)
@@ -71,25 +71,47 @@ controle valida. No v2:
   quanto menos o modelo entrega, mais a regra decide. Por isso serve a qualquer modelo.
 
 O porquê de cada regra, com os números dos registros reais, está em
-`dados_avaliacao/DIAGNOSTICO_agente_v2.md`. **O v2 ainda não foi medido com um modelo de verdade:** isso é a
-Rodada 12.
+`dados_avaliacao/DIAGNOSTICO_agente_v2.md`.
+
+**O que já foi medido (Rodada 12 completa, 05–06/10/2026, llama3.2:3b e llama3:latest, 1.940 turnos;
+registros em `dados_avaliacao/rodada12/`):**
+
+| Medida | llama3.2:3b v1 → v2 | llama3 v1 → v2 |
+|---|---|---|
+| Decisões avulsas certas | 91/120 → 105/120 (p = 0,029) | 112/120 → 114/120 |
+| Punições em ações neutras (memória) | 24 → 0 em 90 turnos | 23 → 0 em 90 turnos |
+| Nome declarado de volta no T9, só pelo modelo | 7/10 → 10/10 | 9/10 → 10/10 |
+| Praça: NPC age nos turnos hostis | 9/25 → 25/25 | 7/25 → 25/25 |
+| Partidas longas: reputação final | −45 a −100 → 0 nas 4 | −10 a −100 → 0 nas 4 |
+| Partidas longas: sondas de memória | 6/12 → 12/12 | 3/12 → 12/12 |
+| Taverna, T3 (mastigar a pedra) | 10/10 → **1/10** | 9/10 → 10/10 |
+
+**Corrigido depois dessa rodada (com testes; ainda NÃO medido com modelo — é a Rodada 13):**
+
+- o exemplo central: pôr na boca o que não se come **diante de gente** é ato estranho por regra do léxico
+  (replay sobre as respostas gravadas: T3 do llama3.2:3b de 1/10 para 10/10);
+- **o dado tem consequência**: perder um teste de risco físico (saltar, fugir, atacar, arrombar) custa vida
+  pela regra; descansar recupera 1 ponto; no terror, a Estrutura diz em que etapas o horror se mostra e a
+  regra cobra Sanidade quando a cena o mostra (em 320 turnos de partidas longas a vida tinha mudado 1 vez);
+- um lugar já visitado volta a valer quando a cena o mostra; frases copiadas saem sem cortar falas ao meio;
+- cada registro leva o **carimbo da revisão do código** (`revisao`), a 1ª narração quando houve reescrita e o
+  que o modelo propôs.
 
 ```bash
-# 1. Sem GPU, em segundos: as garantias da camada de regras com seis modelos adversos simulados
+# 1. Sem GPU, em segundos: as doze garantias da camada de regras com seis modelos adversos simulados
 python garantias.py
 
-# 2. Primeira leitura v1 x v2 com um modelo (30 a 40 min no llama3.2:3b); a tabela sai no fim
-rodada12_rapida.bat
-rodada12_rapida.bat qwen2.5:7b          # ou outro modelo já baixado no Ollama
+# 2. Rodada 13: mede o v2 de agora e compara com a Rodada 12 (pasta nova a cada execução)
+rodada13.bat                                  # llama3.2:3b e llama3:latest, cerca de 4 h 30
+rodada13.bat --modelos llama3.2:3b            # um modelo, cerca de 45 min
+rodada13.bat --rapida --modelos llama3.2:3b   # menos repetições, cerca de 20 min
+rodada13.bat --modelos gemma3:4b --com-v1     # modelo novo: roda também o Agente v1 nele
 
-# 3. Rodada completa (llama3.2:3b e llama3:latest, ou os modelos que você passar)
-rodada12.bat
-rodada12.bat gemma3:4b llama3.1:8b
+# 3. A tabela pode ser refeita a qualquer momento (uma série por agente; ou séries escolhidas à mão)
+python comparar_agentes.py dados_avaliacao\rodada12
+python comparar_agentes.py --series dados_avaliacao\rodada12:v2=v2-R12 resultados\rodada13_...:v2=v2-R13
 
-# 4. A tabela pode ser refeita a qualquer momento
-python comparar_agentes.py resultados\rodada12 --saida resultados\rodada12\comparacao.md
-
-# Sem rodar modelo: o que as regras do v2 fariam com as respostas já gravadas nas Rodadas 1 a 11
+# Sem rodar modelo: o que as regras do v2 fariam com as respostas já gravadas nas Rodadas 1 a 12
 python analisar_registros.py dados_avaliacao
 ```
 
@@ -118,7 +140,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 64 testes automatizados (`testes/`), todos passando —
+cobertos por 329 testes automatizados (`testes/`), todos passando —
 incluindo uma reprodução de ponta a ponta do exemplo central do
 referencial teórico ("mastigar a pedra"): a reputação cai, a flag
 `julgado` é ativada, e a reação do lojista na interação seguinte reflete

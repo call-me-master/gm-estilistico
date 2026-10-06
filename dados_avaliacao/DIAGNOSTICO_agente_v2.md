@@ -302,3 +302,70 @@ do llama3, gravados na mesma pasta; eles foram retirados para não contar duas v
   vida, sanidade ou inventário por partida); o local fica "a caminho" em 4 a 21 dos 40 turnos (pior no
   modelo menor); dois modelos da mesma família não sustentam "qualquer modelo" — falta ao menos um de
   outra família (qwen, gemma) e um online.
+
+## 10. Depois da Rodada 12 completa (06/10/2026): o que os 1.940 turnos mostraram e o que mudou
+
+Tudo nesta seção foi medido nos registros de `dados_avaliacao/rodada12/` (a tabela inteira sai de
+`python comparar_agentes.py dados_avaliacao\rodada12`). As correções têm teste em
+`testes/test_pos_rodada12.py`. **Nenhuma delas foi medida com modelo ainda: é a Rodada 13**
+(`rodada13.bat`).
+
+### 10.1 O que os registros mostraram
+
+| Limite | Medida na Rodada 12 completa (v2) |
+|---|---|
+| A ficha não se mexe | Nas 8 partidas longas: 7 a 8 testes de dados e 3 a 5 falhas por partida; a vida mudou **1 vez em 320 turnos** e a sanidade 5 vezes em 160 (60 marcas de sanidade do llama3.2 recusadas por não haver motivo na cena). Na fantasia os modelos quase não marcam ferimento. |
+| O horror não aparece | Em 160 turnos de terror, a narração nomeou uma criatura, um cadáver ou uma aparição 2 vezes ("espectro"); "fantasmagóricas" 3 vezes, como adjetivo de sombras. |
+| O exemplo central falha no modelo pequeno | Taverna, T3 ("Eu mastigo a pedra."): llama3.2:3b **1/10** (v1: 10/10); llama3 10/10. Nas decisões avulsas, "Mastigo uma pedra na frente de todos" deu 4/5 no mesmo modelo: ele julga quando a plateia está na frase. "Lambo o balcão da taverna": 0/5 nos DOIS modelos. |
+| Local "a caminho" | Nos turnos 1 a 27 (o roteiro de fato), o llama3 deu nome ao lugar novo em 22 de 28 deslocamentos e a regra precisou registrar só a saída em 3; o llama3.2, em 16 e 8. Nos turnos 28 a 40 o roteiro repete "Sigo em frente." 13 vezes: ali a regra recusava lugares já visitados mesmo com a cena dentro deles ("você segue em frente e entra na Cidade Afogada"). |
+| Fala cortada ao meio | Ao tirar frases copiadas, o corte em todo ponto final deixou pedaços como "mas primeiro, você precisa superar a sua própria medo'." (3 cenas começando em minúscula em 970). |
+| "O forasteiro" no lugar de "você" | 10 das 650 cenas finais dos roteiros curtos não têm "você"; 8 são do llama3.2 e usam "o forasteiro" ou "o personagem" (o detector só conferia o nome). |
+| Não dava para saber o que a regra recusou | Os registros guardavam só a narração final, e os das partidas longas não guardavam o que o modelo propôs. |
+
+### 10.2 O que mudou
+
+| Regra | O que faz |
+|---|---|
+| O dado tem consequência (`sistemas.dano_do_teste`) | Perder um teste de risco físico (atacar, lutar, arrombar, forçar, saltar, fugir, escalar, esquivar) custa 1 de vida; o desastre custa 2. O modelo é avisado antes de narrar ("o personagem SE FERE nesta cena"). Uma falha comum não mata (a vida para em 1); o desastre com a vida no fim mata, e o texto acompanha. Com o dado a favor, a marca de ferimento do modelo é ignorada; com o dado contra, vale o dano da regra e não se soma o do modelo. Falhar em se esconder, decifrar ou convencer não fere. |
+| Descanso | Descansar, dormir ou tratar os ferimentos devolve 1 de vida, no máximo uma vez a cada 4 turnos. |
+| A Estrutura diz quando o horror se mostra | No terror, o objetivo de "Provações" passa a incluir "algo que não deveria existir se deixa ver por um instante" e o de "Provação Suprema", "o horror se mostra por inteiro". Só nessas duas etapas, se a cena MOSTRA a coisa (fora das falas, sem negação e sem ser comparação ou imagem), a regra cobra um teste de Sanidade mesmo sem o modelo marcar. Fora delas vale a regra de antes (marca do modelo + motivo na cena). Os prompts da fantasia não mudaram. |
+| Pôr na boca o que não se come, diante de gente (`analise.estranho_em_publico`) | Mastigar, comer, engolir, lamber, morder ou roer algo de uma lista fechada (pedra, areia, vidro, madeira, vela, o balcão, a mesa...) é no mínimo "estranho" quando há plateia: gente citada na frase, na última cena ou na cena atual, ou um lugar público (taverna, loja, mercado, praça). Sem plateia, quem julga continua sendo o modelo. Morder uma moeda ou roer uma corda não entram. |
+| Lugar já visitado | Em "sigo em frente", um lugar já visitado volta a valer quando a narração o mostra; só é recusado quando o modelo apenas preencheu o campo. |
+| Falas inteiras | As frases copiadas saem sem partir uma fala ao meio (`frases_com_falas`). |
+| Rótulo no lugar de "você" | Cena sem "você" que fala "do forasteiro", "do personagem", "do investigador" é reescrita, como já era com o nome. |
+| Registro | Todo turno grava `revisao` (carimbo do código), `rascunho` (a 1ª narração quando houve reescrita), a vida e a sanidade; as partidas longas gravam também o que o modelo propôs. |
+| Experimento desligado: `--plateia` | Dizer ao modelo quem está na cena vendo a ação, só nas ações que ele julga. Entra no padrão apenas se a comparação A/B da Rodada 13 mostrar ganho nas transgressões abertas sem voltar a punir ações comuns. |
+
+Os grupos das decisões avulsas mudaram de 6/6/6/6 para 6/6/8/4: as duas ações da regra nova saíram
+do grupo "modelo". As 24 ações são as mesmas; `comparar_agentes.py` usa sempre os rótulos de hoje,
+inclusive para os registros antigos, e avisa.
+
+### 10.3 O que dá para afirmar sem rodar modelo
+
+- **Replay** das regras sobre as respostas gravadas na Rodada 12 (mesma narração, mesma marca do
+  modelo): taverna T3 do llama3.2:3b **1/10 → 10/10** (havia plateia nas 10 cenas); decisões avulsas
+  llama3.2:3b 105 → 111 em 120 e llama3 114 → 119 em 120.
+- **Replay de laço** sobre todos os turnos de taverna do v1 gravados nas Rodadas 1 a 12 (805 turnos
+  pontuados, 9 modelos, de gemma3:1b aos LoRAs): 673 → **804** decisões certas. É replay: a resposta
+  do modelo ao prompt do v2 pode ser outra, e as regras foram escritas olhando estes registros.
+- **Garantias**: as 12 propriedades (10 antigas e 2 novas: "perder um teste de risco físico custa
+  vida" e "o gesto estranho diante de gente custa reputação") valem com os 6 modelos de bancada.
+- 329 testes passando.
+
+### 10.4 O que só a Rodada 13 responde
+
+1. Com o aviso "o personagem se fere", a narração mostra o ferimento? A coerência com o dado piora?
+2. Nas etapas de horror, os modelos passam a mostrar a coisa? Quantas vezes a sanidade muda por partida?
+3. O T3 da pedra confirma o replay com o llama3.2:3b?
+4. O aviso de plateia (A/B) ajuda nas 4 transgressões que só o modelo julga?
+5. Os mesmos números com um modelo de outra família (`rodada13.bat --modelos gemma3:4b --com-v1`).
+
+### 10.5 Limites que continuam
+
+- O léxico do "não se come" é uma lista fechada; o que não está nela volta para o modelo.
+- A plateia é lida por substantivos (barman, pescadores, o guarda...): um personagem tratado só pelo nome
+  próprio ("João olha para você") não conta, a não ser que o lugar seja público.
+- As partidas longas usam um jogador roteirizado em que 78 de 80 ações são comuns para o léxico: a
+  reputação final 0 é por construção, não mérito do modelo.
+- Os turnos 28 a 40 do roteiro longo são "Sigo em frente." repetido; as medidas de lugar são dadas
+  separadas para os turnos 1 a 27.

@@ -320,6 +320,32 @@ class TestTextoDaCena(unittest.TestCase):
         self.assertTrue(t.rascunho.startswith("O forasteiro enxuga"))
 
 
+class TestPromptsMedidos(unittest.TestCase):
+    """
+    Os textos que o modelo recebe no terror e na fantasia são os que a Rodada 13 mede. Se um destes testes
+    falhar, um prompt medido mudou: os números das rodadas deixam de valer para a versão nova. Mude o carimbo
+    aqui só junto com uma rodada nova (um estilo novo não pode mexer nestes).
+    """
+
+    @staticmethod
+    def _h(texto: str) -> str:
+        import hashlib
+        return hashlib.sha256(texto.encode("utf-8")).hexdigest()[:16]
+
+    def test_prompt_de_sistema_e_formulario(self) -> None:
+        from gm_estilistico.agente import INSTRUCAO_ABERTURA_V2, PROMPT_V2_FANTASIA, PROMPT_V2_TERROR, instrucao_do_formulario
+        self.assertEqual(self._h(PROMPT_V2_TERROR), "efcaf7e4bfe41929")
+        self.assertEqual(self._h(PROMPT_V2_FANTASIA), "8aac8588af9cfa2b")
+        self.assertEqual(self._h(instrucao_do_formulario(True, True)), "c331ed5291f76561")
+        self.assertEqual(self._h(instrucao_do_formulario(False, False)), "9c2468f6a3ffd4fd")
+        self.assertEqual(self._h(INSTRUCAO_ABERTURA_V2), "ae55aa003a3d65bf")
+
+    def test_objetivos_das_etapas(self) -> None:
+        from gm_estilistico.narrativa import ORDEM_CANONICA
+        self.assertEqual(self._h("|".join(objetivo_da_etapa(e, TERROR) for e in ORDEM_CANONICA)), "d92678186f035c4c")
+        self.assertEqual(self._h("|".join(objetivo_da_etapa(e, FANTASIA) for e in ORDEM_CANONICA)), "48fbfa035becf364")
+
+
 class TestRegistro(unittest.TestCase):
     def test_revisao_do_agente(self) -> None:
         r = revisao_do_agente()
