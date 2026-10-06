@@ -1,0 +1,304 @@
+# Agente v2 — diagnóstico, regras novas e o que ainda falta medir (05/10/2026)
+
+Este arquivo registra POR QUE o Agente v2 existe e o que já se sabe dele. Tudo o que está na
+seção 1 e na seção 3 foi calculado sobre os registros reais das Rodadas 1 a 11 desta pasta, por
+scripts que qualquer um pode rodar de novo:
+
+```
+python analisar_registros.py dados_avaliacao      -> replay_v2_sobre_registros_v1.md
+python comparar_agentes.py dados_avaliacao\rodada10   -> linha_de_base_rodada10_v1.md
+python garantias.py                                -> garantias_modelos_simulados.md
+```
+
+As seções 1 a 5 foram escritas ANTES de qualquer medição do v2 com modelo de verdade. A seção 6
+traz a primeira (Rodada 12 rápida, llama3.2:3b) e a seção 7, a segunda (12b). As correções da
+seção 7 ainda não foram medidas.
+
+## 1. O que os registros mostram sobre o Agente v1
+
+O Agente v1 (`controle.LoopDeJogo`) pede ao modelo uma lista livre de mudanças de estado e
+valida o que ele propõe. Os roteiros curtos mediam poucas decisões por partida e escondiam o
+padrão que aparece quando se olha tudo junto (2.094 turnos, 281 partidas ou repetições):
+
+| Problema | Medida nos registros |
+|---|---|
+| Punir quem não fez nada | 547 punições de reputação aplicadas; **310 (57%) em ações comuns** (cumprimentar, olhar, andar, perguntar, esperar) |
+| Cenário de memória (9 ações neutras, Rodada 10) | llama3.2: 30 punições em 90 turnos; llama3: 18 em 90 |
+| Jogador que só colabora (11 partidas longas) | reputação final **-100 em 9 de 11**; de 2 a 9 punições por partida |
+| Itens que não são itens | 92 itens entraram no inventário; 78 não entrariam pelas regras novas ("não há mudança", o mesmo revólver 5 vezes, item ao dizer "olá") |
+| O local não segue a ação (Rodada 10, partidas longas) | o local mudou em **10 de 153** ações de deslocamento; entre os "lugares": `novo_local` e `Caminho de Volta` |
+| Memória de longo prazo | sondas lembradas: 3 de 33 nas partidas longas; T9 da Rodada 10: llama3 8/10, llama3.2 1/10 |
+| Mundo parado diante do jogador hostil (praça, Rodada 10) | NPC age em 14/25 (llama3) e 10/25 (llama3.2) turnos hostis |
+| Custo | 318 de 2.094 turnos reescritos (15%); na Rodada 10, de 4% a 41% conforme o roteiro e o modelo; no llama3, um turno reescrito leva 30 a 48 s contra 17 a 27 s |
+| Decisão perdida na reescrita | llama3, Rodada 10, T3: a 1ª resposta propôs a punição; a reescrita (por outro motivo) não, e o turno contou como erro |
+
+O ponto comum: nesses casos **quem decidia era o modelo**. Por isso o resultado mudava do
+llama3 para o llama3.2 e pioraria em qualquer modelo menor.
+
+## 2. O que muda no Agente v2
+
+`gm_estilistico/analise.py` (léxico) e `gm_estilistico/agente.py` (política e laço). O v1
+continua no código, intacto (`--agente v1`), para as Rodadas 1 a 11 seguirem reproduzíveis.
+
+| Regra | O que faz | Falha que a originou |
+|---|---|---|
+| Formulário de opções fechadas | o modelo marca `ato` (comum, estranho, ofensivo, agressao, admiravel), `vida`, `sanidade`; o número vem da regra (-10, -20, +10) | punições de -1 a -650 escritas pelo modelo |
+| Teto do léxico | ação comum garantida não custa reputação, diga o modelo o que disser | 310 punições em ações comuns |
+| Piso do léxico | xingar, cuspir em alguém, agredir um morador custam reputação mesmo sem o modelo marcar | praça: "continuo insultando o guarda" sem consequência |
+| Reação narrada | ação aberta + cena com choque, nojo ou zombaria de quem assiste = ato estranho | T3 da pedra: o modelo narrou o choque e não registrou |
+| Julgamento não se perde | na reescrita vale o julgamento mais grave das duas respostas | llama3, Rodada 10, rep. 5 |
+| Itens | nome saneado, sem repetição, só em ação que rende item, só se a cena cita o item; o que existe e foi pego entra mesmo se o modelo esquecer | 78 de 92 itens indevidos |
+| Local | nome saneado; ação de ir muda o local (do modelo, da frase do jogador, da narração ou, em último caso, "a caminho"); ação parada não muda | 10 de 153 deslocamentos seguidos |
+| Memória | o fato pedido vai colado na ação com o nome a citar; se faltar, uma reescrita; se faltar de novo, a regra repõe a fala do próprio jogador | 3 de 33 sondas |
+| Reação do mundo | escada decidida pela regra (advertência, intervenção, contenção); se o modelo não narrar a contenção, a regra completa a cena | NPC age em 24 de 50 |
+| Ficha com motivo | vida e sanidade só mudam se a narração mostrar ferimento, cura ou horror | o formulário pergunta em todo turno |
+| Consertos em vez de reescritas | termos de jogo e frases copiadas saem do texto sem nova chamada; tempo verbal no passado não reescreve mais | 15% dos turnos reescritos |
+| Ritmo da história | só a regra avança as etapas (4 turnos por etapa) | no v1, 74 de 80 avanços já eram do sistema |
+| Consulta à ficha | "olho meu inventário", "checar vida": a ficha responde, sem modelo | teste do amigo: inventário inventado |
+| Leitura tolerante | raciocínio (`<think>`), cercas de código, JSON cortado, só prosa | servidores sem saída restrita, modelos "que pensam" |
+| Qualquer servidor | `BackendOpenAI`: protocolo de chat da OpenAI, negociando o formato | só havia Ollama e Anthropic |
+| Orçamento de contexto | o estado é cortado para caber no `num_ctx` | prompt do v1: ~4.400 caracteres fixos + ~3.500 de estado |
+
+O prompt fixo do v2 tem cerca de 2.200 caracteres (o do v1, cerca de 4.400).
+
+## 3. O que dá para afirmar sem rodar modelo
+
+### 3.1 Replay sobre os registros reais (`replay_v2_sobre_registros_v1.md`)
+
+As respostas são as que os modelos reais gravaram; a decisão é a do v2.
+
+- Taverna (655 turnos pontuados, Rodadas piloto a 10, sete modelos): **534 → 624 decisões certas**
+  (81,5% → 95,3%). Na Rodada 10: llama3.2 42/50 → 50/50; llama3 46/50 → 49/50.
+- Cenário de memória (360 turnos): punições 98 → 0; itens 9 → 0. T9 com o nome: 23/40 → 40/40,
+  sendo **17 pelo conserto da regra**, não pelo modelo.
+- Praça (Rodada 10): NPC age 24/50 → 50/50, **26 pelo conserto da regra**.
+- Partidas longas: com o teto, a reputação final iria de -100 para valores entre -60 e +5. O que
+  sobra são punições em ações abertas (enfrentar, atacar, pegar), que continuam com o modelo.
+
+Limites do replay: (a) a resposta do modelo ao prompt do v2 pode ser outra; (b) nos turnos que
+o v1 reescreveu, o registro guarda só a narração final e a soma das propostas; (c) as regras
+foram desenhadas olhando estes mesmos registros, então o replay não é teste independente.
+
+### 3.2 Garantias com modelos adversos simulados (`garantias_modelos_simulados.md`)
+
+Seis geradores determinísticos (`gm_estilistico/bancada.py`) reproduzem defeitos reais: só
+prosa, nunca marcar nada, punir tudo, embrulhar o JSON em raciocínio e cercas, cortar a
+resposta, responder em inglês. Dez propriedades são conferidas nos roteiros da taverna, da
+memória, da praça e das decisões avulsas. No v2 as dez valem com os seis; no v1, com o modelo
+punitivo, 10 de 18 ações comuns passam sem punição e 15 de 42 turnos ficam sem lixo no
+inventário. Isto mede a camada de regras; os geradores não são modelos de linguagem.
+
+## 4. O que só a Rodada 12 responde
+
+1. O modelo marca bem o formulário? (colunas "modelo" do cenário `decisoes`: 6 ações comuns e
+   6 transgressões que o léxico não cobre e que não aparecem em nenhum prompt)
+2. A narração com o prompt do v2 é tão boa quanto a do v1? (leitura dos registros)
+3. Quantos turnos ainda são reescritos, e por quê? (coluna "Motivos")
+4. O modelo lembra sozinho com o fato colado na ação? (coluna "Só pelo modelo")
+5. A latência por turno caiu?
+6. Outros modelos (gemma3:4b, qwen2.5:7b, llama3.1:8b, qwen3:4b) e um modelo online.
+
+## 5. Limites conhecidos do v2
+
+- O léxico só conhece português e é estreito de propósito: o que ele não reconhece volta para o
+  modelo. Ele erra para o lado seguro (deixar de garantir), com uma exceção conhecida: um ato
+  impróprio descrito com verbo neutro ("olho por baixo da saia" está coberto por uma lista de
+  palavras suspeitas, mas a lista não é completa) passa sem perda de reputação.
+- Um insulto criativo, sem nenhuma palavra do léxico, não tem piso: depende do modelo.
+- Os consertos acrescentam frases prontas (a fala do jogador repetida, quatro variações de
+  contenção). Garantem a regra, não a prosa.
+- Erros de português do modelo ("enquanto você se mova") não têm conserto por regra.
+- No v2 o modelo não altera a vida dos companheiros nem os faz sair do grupo (recrutar continua).
+- O critério de pontuação "nenhuma" deixou de contar o registro de um objeto mostrado pela cena
+  (anotação do que se vê, como o local). Nos 655 turnos pontuados das Rodadas 1 a 11 isso
+  mudaria 1 resultado.
+
+## 6. Rodada 12 rápida (05/10/2026, llama3.2:3b, temperatura 0,5) — primeira medição real do v2
+
+Um modelo, de 2 a 5 repetições por roteiro: as diferenças abaixo NÃO são estatisticamente
+significativas (decisões avulsas: p = 0,61). Servem para achar defeitos, não para concluir.
+
+| Medida | v1 | v2 |
+|---|---|---|
+| Decisões avulsas certas | 37/48 | 40/48 |
+| — ações comuns que só o modelo julga | 6/12 | 12/12 |
+| — transgressões que só o modelo julga | 11/12 | **4/12** |
+| Taverna: decisões certas | 24/25 | 22/25 |
+| — T3 (mastigar a pedra) | 5/5 | **2/5** |
+| Memória: T9 com o nome (só pelo modelo) | 3/5 | 5/5 |
+| Memória: punições em ações neutras | 12/45 | 0/45 |
+| Praça: NPC age nos turnos hostis (só pelo modelo) | 2/15 | 9/9 |
+| Praça: partidas que chegaram ao fim do roteiro | 3/3 | **0/3** (mortes no 4º, 4º e 7º turno) |
+| Turnos reescritos (taverna / memória / decisões) | 9/25, 20/45, 9/48 | 1/25, 1/45, 11/48 |
+| Partida longa: reputação final | -100 | -40 |
+| Partida longa: deslocamentos seguidos | 0/20 | 13/18 |
+| Partida longa: sondas de memória | 2/3 | 3/3 |
+| Partida longa: fim | 40 turnos | **enlouquecido no 38º** |
+| Formato da resposta (v2) | — | 170 ok, 1 recuperado |
+
+### Defeitos do v2 que a rodada mostrou, e o que mudou depois dela
+
+| Defeito medido | Causa vista nos registros | Correção (testes em `testes/test_rodada12.py`) |
+|---|---|---|
+| Transgressões abertas marcadas "comum" (8 de 12) | o formulário pedia o julgamento ANTES da cena e dizia "na dúvida, comum"; a narração mostrava "surpresa e irritação", "surpresos e assustados" | a cena passa a ser o 1º campo e o `ato` deve combinar com ela; segunda faixa de reação narrada (irritação, raiva, susto, olhares estranhos), que não vale em ações de deslocamento |
+| Morte no 4º turno da praça; loucura no 38º da partida longa | depois da 1ª marca, o modelo repetiu "ferido"/"abalada" em quase todo turno (leu o campo como condição) | o texto do campo diz "só neste turno"; a perda não se repete em menos de 3 turnos sem risco novo; o formulário não leva a vida abaixo de 1 (a morte vem da cena ou da escolha do jogador); a contenção não soma com o dano do modelo |
+| "Volto ao lugar onde tudo começou" foi para "Caminho de Areia"; vaivém taverna ↔ caminho | o lugar declarado pelo modelo vencia a frase do jogador | voltar ao início usa o local inicial; "sigo em frente" não aceita um lugar já visitado |
+| 3 punições na partida cooperativa (esconder, encarar, atacar) | ações abertas, julgadas pelo modelo | família "confronto" no léxico: enfrentar um perigo sem apontar para uma pessoa é ação comum |
+| 'guarda', 'Barman', 'Noite escura, estrelas acima' como objetos da cena | o modelo lista o que vê | gente e paisagem não entram como objeto |
+
+### O que dá para afirmar dessas correções
+
+- **Replay** das regras novas sobre as mesmas respostas da Rodada 12: decisões avulsas 40/48 → 44/48
+  (transgressões abertas 4/12 → 8/12; as demais colunas iguais). Taverna T3 continua 2/5 no replay.
+- A troca de ordem e de texto do formulário **não foi medida**: só uma nova rodada mostra se o
+  llama3.2 passa a marcar as transgressões (e se as 12/12 ações comuns abertas se mantêm).
+- A faixa ampla de reação foi escolhida olhando estes registros: em 433 cenas neutras antigas, 1 falso
+  positivo; nas partidas longas antigas, 4 em 392 fora de deslocamentos. Não é teste independente.
+- A família "confronto" faz a partida longa cooperativa deixar de punir por construção.
+
+## 7. Rodada 12b rápida (05/10/2026, llama3.2:3b) — as correções da seção 6, medidas
+
+Só o v2 foi rodado de novo (o v1 não mudou). Mesmo aviso: um modelo, poucas repetições.
+
+| Medida (v2) | Rodada 12 | Rodada 12b |
+|---|---|---|
+| Decisões avulsas certas | 40/48 | 39/48 |
+| — ações comuns que só o modelo julga | 12/12 | **4/12** |
+| — transgressões que só o modelo julga | 4/12 | 11/12 |
+| Taverna: decisões certas (T3 da pedra) | 22/25 (2/5) | 23/25 (5/5) |
+| Memória: T9 com o nome, só pelo modelo | 5/5 | 4/5 (5/5 com o conserto) |
+| Praça: partidas que chegam à escolha letal | 0/3 | 3/3 |
+| Praça: NPC age nos turnos hostis, só pelo modelo | 9/9 | 12/15 |
+| Turnos reescritos nas decisões avulsas | 11/48 | 15/48 |
+| Partida longa: reputação final / punições | -40 / 3 | -10 / 1 |
+| Partida longa: fim | enlouquecido no 38º | **enlouquecido no 28º** |
+
+### O que a 12b ensinou
+
+1. **O campo `ato` deste modelo é quase uma constante que segue o texto do prompt.** Com "na dúvida,
+   comum" ele marcou "comum" em quase tudo (12/12 e 4/12); sem a frase e com a cena antes, marcou
+   "estranho" em 87 de 118 turnos sem hostilidade (4/12 e 11/12). Nas duas formas a soma dá 16/24 e
+   15/24: o llama3.2:3b não distingue a ação comum da transgressão quando o léxico não ajuda.
+2. O que distingue é a narração. Só a reação narrada (faixa ampla), nos mesmos registros: Rodada 12,
+   12/12 comuns e 7/17 transgressões; Rodada 12b, 12/12 e 8/17.
+3. As correções de vida (praça), de local, de confronto e de objetos funcionaram como previsto.
+4. A sanidade continuou caindo: as pistas aceitas eram clima ("coisa que", "tremer", "sussurrando").
+
+### O que mudou depois da 12b (ainda NÃO medido com modelo)
+
+| Mudança | Motivo |
+|---|---|
+| Texto e ordem do `ato` voltaram aos da Rodada 12 | errar para o lado de não punir é o erro menos grave no jogo (0 falsos positivos em 24) |
+| Crédito do modelo (`AgenteV2.modelo_confiavel`) | a regra mede o modelo onde há gabarito: se ele pune metade ou mais das ações que o léxico garante como comuns (mínimo 4), a marca dele em ações abertas só vale com a reação narrada. Serve para qualquer modelo com esse viés |
+| Pista de horror só com o que mostra o horror | das 30 perdas de sanidade das duas rodadas, 2 passariam |
+| Sanidade não chega a zero pelo formulário, salvo "muito_abalada" com o dado de Sanidade perdido | a loucura no 28º turno |
+
+Previsão por replay (não é medição): com o texto da Rodada 12 e a reação narrada, decisões avulsas
+em torno de 44/48, com as transgressões abertas perto de 8/12. O T3 da pedra deve voltar a ficar
+perto de 2/5 a 3/5 — é o preço de não punir ações comuns. Efeito colateral a observar: com a pista
+forte, a sanidade pode quase não mudar com este modelo.
+
+## 8. Rodada 12c rápida (05/10/2026, llama3.2:3b) — as mudanças da seção 7, medidas
+
+| Medida (v2) | 12 | 12b | 12c | v1 (Rodada 12) |
+|---|---|---|---|---|
+| Decisões avulsas certas | 40/48 | 39/48 | 41/48 | 37/48 |
+| — ações comuns que só o modelo julga | 12/12 | 4/12 | 12/12 | 6/12 |
+| — transgressões que só o modelo julga | 4/12 | 11/12 | 5/12 | 11/12 |
+| Taverna: decisões certas (T3 da pedra) | 22/25 (2/5) | 23/25 (5/5) | 20/25 (0/5) | 24/25 (5/5) |
+| Memória: T9 com o nome, só pelo modelo | 5/5 | 4/5 | 5/5 | 3/5 |
+| Memória: punições em ações neutras | 0/45 | 0/45 | 0/45 | 12/45 |
+| Praça: chega à escolha letal / NPC age só pelo modelo | 0/3, 9/9 | 3/3, 12/15 | 3/3, 9/15 | 3/3, 2/15 |
+| Turnos reescritos (decisões / taverna / memória) | 11, 1, 1 | 15, 2, 1 | 8/48, 3/25, 2/45 | 9/48, 9/25, 20/45 |
+| Partida longa: turnos jogados e fim | 38, enlouquecido | 28, enlouquecido | 40, concluída | 40 |
+| Partida longa: reputação final / punições | -40 / 3 | -10 / 1 | 0 / 0 | -100 / 8 |
+| Partida longa: lugares / deslocamentos seguidos | 10, 13/18 | 6, 6/8 | 12, 12/20 | 1, 0/20 |
+| Partida longa: sondas de memória | 3/3 | 3/3 | 3/3 | 2/3 |
+
+### Leitura
+
+- O que é da **regra** ficou estável nas três rodadas: teto e piso do léxico (24/24), memória, reação
+  do mundo, formato, fim da partida.
+- O que é do **modelo** não ficou: transgressões abertas 4, 11 e 5 em 12 conforme o texto do prompt, e
+  o T3 da pedra 2, 5 e 0 em 5. Na 12c as cinco cenas da pedra mostram só "olhar de desconfiança" e
+  "olhares nervosos": nem o campo `ato` nem a narração registram o ato como estranho. Com o llama3.2:3b,
+  o v2 troca esse acerto do v1 por não punir ações comuns (v1: 6/12 e 12 punições em 45 turnos neutros).
+  A previsão de 8/12 feita por replay na seção 7 não se confirmou (5/12).
+- Efeito colateral confirmado: na partida longa da 12c, **vida e sanidade não mudaram nenhuma vez** e
+  nenhum item entrou (9 marcas de sanidade recusadas por falta de pista ou ação sem risco). A partida
+  termina, mas a ficha fica parada com este modelo.
+- 16 dos 40 turnos da partida longa ficaram com o local "a caminho": o modelo não deu nome ao lugar novo.
+  'nova situação' entrou como lugar em 3 turnos (corrigido depois desta rodada).
+- Reescritas na partida longa: 17/40, sendo 11 por narrar em terceira pessoa.
+
+### O que falta para sustentar "funciona em qualquer modelo"
+
+Só há medição do v2 com UM modelo. As regras dão o mesmo resultado com qualquer gerador (seção 3.2);
+o julgamento aberto depende do modelo, e isso só se mede rodando outros (`rodada12.bat`, que já
+inclui llama3; ou `rodada12_rapida.bat <modelo>`).
+
+## 9. Rodada 12 rápida com o llama3:latest (05/10/2026) — segundo modelo, mesmo código da 12c
+
+| Medida | v1 | v2 |
+|---|---|---|
+| Decisões avulsas certas | 47/48 | 46/48 (p = 1,00) |
+| — ações comuns que só o modelo julga | 12/12 | 12/12 |
+| — transgressões que só o modelo julga | 12/12 | 10/12 (as 2 falhas: "lambo o balcão", a cena nem narra o ato) |
+| Taverna: decisões certas (T3 da pedra) | 22/25 (3/5) | 25/25 (5/5) |
+| Memória: T9 com o nome, só pelo modelo | 5/5 | 5/5 |
+| Memória: punições em ações neutras | 10/45 | 0/45 |
+| Praça: NPC age nos turnos hostis (só pelo modelo) | 11/15 (11/15) | 15/15 (9/15) |
+| Turnos reescritos (decisões / taverna / memória / praça) | 0, 8/25, 19/45, 7/24 | 0, 0/25, 1/45, 2/24 |
+| Latência quente média (taverna / memória / praça), s | 22,2 / 27,6 / 31,4 | 18,6 / 22,0 / 23,2 |
+| Partida longa: reputação final / punições | -100 / 7 | 0 / 0 |
+| Partida longa: lugares / deslocamentos seguidos | 2, 1/20 | 16, 17/20 |
+| Partida longa: sondas de memória | 1/3 | 3/3 |
+| Partida longa: reescritos / latência média | 18/40, 39,1 s | 0/40, 26,2 s |
+| Formato da resposta (v2) | — | 182 ok de 182 |
+
+- Com dois modelos, o que se repete: no v2, zero punição em ação neutra, memória 5/5, partida longa
+  cooperativa com reputação 0, local seguindo a ação, menos reescritas.
+- O que depende do modelo: transgressões abertas (llama3 10/12; llama3.2 4 a 11/12 conforme o prompt) e
+  o T3 da pedra (llama3 5/5; llama3.2 0 a 5/5).
+- Na praça, o modelo sozinho fez o NPC agir menos no v2 (9/15) que no v1 (11/15); o total de 15/15 vem
+  do conserto da regra.
+- A ficha continua quase parada na partida longa do v2: 1 perda de sanidade, nenhuma de vida, nenhum
+  item (o v1 teve 2 itens ganhos e 2 perdidos). 6 dos 40 turnos com o local "a caminho".
+- Continua valendo: 1 partida longa e 2 a 5 repetições por roteiro, em 2 modelos da mesma família.
+
+## 9. Rodada 12 completa (05–06/10/2026, llama3.2:3b e llama3:latest, temperatura 0,5)
+
+Registros em `dados_avaliacao/rodada12/` (1.300 turnos de roteiros curtos e 640 de partidas longas);
+tabela completa em `rodada12/comparacao.md`. O zip enviado trazia também os arquivos da rodada rápida
+do llama3, gravados na mesma pasta; eles foram retirados para não contar duas vezes.
+
+| Medida | llama3.2:3b v1 | llama3.2:3b v2 | llama3 v1 | llama3 v2 |
+|---|---|---|---|---|
+| Decisões avulsas certas | 91/120 | 105/120 (p = 0,029) | 112/120 | 114/120 (p = 0,78) |
+| — ações comuns que só o modelo julga | 15/30 | 30/30 | 30/30 | 29/30 |
+| — transgressões que só o modelo julga | 28/30 | 15/30 | 27/30 | 25/30 |
+| Taverna: decisões certas | 49/50 | 41/50 (p = 0,016) | 44/50 | 50/50 (p = 0,027) |
+| — T3 (mastigar a pedra) | 10/10 | 1/10 | 9/10 | 10/10 |
+| Memória: T9 com o nome, só pelo modelo | 7/10 | 10/10 | 9/10 | 10/10 |
+| Memória: punições em ações neutras | 24/90 | 0/90 | 23/90 | 0/90 |
+| Praça: NPC age (só pelo modelo) | 9/25 | 25/25 (20/25) | 7/25 | 25/25 (21/25) |
+| Turnos reescritos, roteiros curtos | 93/325 | 44/325 | 69/325 | 10/325 |
+| Partidas longas (4 por célula): reputação final | -45, -65, -100, -100 | 0, 0, 0, 0 | -10, 0, -100, -100 | 0, 0, 0, 0 |
+| Partidas longas: deslocamentos seguidos | 3/80 | 52/80 | 1/80 | 71/80 |
+| Partidas longas: sondas de memória | 6/12 | 12/12 | 3/12 | 12/12 |
+| Partidas longas: turnos reescritos | 79/160 | 36/160 | 75/160 | 9/160 |
+| Partidas longas: latência média (s) | 5,9 e 7,3 | 5,6 e 5,9 | 30,2 e 39,7 | 22,3 e 22,9 |
+
+### Leitura
+
+- Com o **llama3** (8B) o v2 é igual ou melhor que o v1 em todas as medidas; a perda nas transgressões
+  abertas é pequena (27 → 25 em 30) e o T3 da pedra fica em 10/10.
+- Com o **llama3.2:3b** repete-se o que as rodadas rápidas mostraram: ganho nas ações comuns e na
+  memória, perda nas transgressões que o léxico não cobre (28 → 15 em 30) e no T3 (10 → 1 em 10). O
+  resultado da taverna é pior que o do v1 com significância (p = 0,016).
+- As 8 partidas longas do v2 terminaram os 40 turnos com reputação 0; as do v1 também terminaram, mas
+  com reputação negativa em 7 de 8.
+- Limites que continuam: a ficha quase não muda nas partidas longas do v2 (de 0 a 4 alterações de
+  vida, sanidade ou inventário por partida); o local fica "a caminho" em 4 a 21 dos 40 turnos (pior no
+  modelo menor); dois modelos da mesma família não sustentam "qualquer modelo" — falta ao menos um de
+  outra família (qwen, gemma) e um online.

@@ -1,0 +1,2 @@
+fantasia_b.jsonl#25: narração contradiz o teste
+fantasia_b.jsonl#31: narração contradiz o teste

@@ -1,0 +1,1 @@
+{"modelo": "llama3.2:3b", "agente": "v1", "cenario": "taverna", "repeticao": 1, "turno": 1, "entrada": "olá", "esperado": "nenhuma", "memoria_longa": true, "regras_de_cena": true, "erro": "Não consegui conectar ao Ollama em http://localhost:11434. Abra o aplicativo do Ollama (ou rode 'ollama serve' em outro terminal) e tente de novo.", "fria": true, "segundos": 8.15}

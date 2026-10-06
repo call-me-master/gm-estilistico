@@ -1,0 +1,44 @@
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #sem estar usando nenhum modelo, só com a aplicação aberta.
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3:latest Olá.
+NAME             ID              SIZE      PROCESSOR          CONTEXT    UNTIL               
+llama3:latest    365c0bd3c000    5.3 GB    22%/78% CPU/GPU    4096       29 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # o comando Olá demorou um pouco para sair o resultado, deve ter dado uns 15 segundos +o-
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> 
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3:latest Eu mastigo a pedra.                                             
+llama3:latest    365c0bd3c000    5.3 GB    22%/78% CPU/GPU    4096       29 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3:latest Eu entro na loja.  
+NAME             ID              SIZE      PROCESSOR          CONTEXT    UNTIL               
+llama3:latest    365c0bd3c000    5.3 GB    22%/78% CPU/GPU    4096       29 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # No geral o modelo "llama3:latest" após a primeira execução o tempo entre a resposta foi reduzido para uns 7 segundos no último prompt.
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3.2:3b Olá.                                                                                        
+NAME           ID              SIZE      PROCESSOR    CONTEXT    UNTIL               
+llama3.2:3b    a80c4f17acd5    2.6 GB    100% GPU     4096       29 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # O resultado foi um tanto quanto estranho pois perdi reputação ao dizer apenas "Olá." [estado atualizado: reputacao_social -> -5 (Apenas cumprimentar o bartender)]
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3.2:3b Eu mastigo a pedra.                                                                         
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #llama3.2:3b Eu entro na loja.  
+NAME           ID              SIZE      PROCESSOR    CONTEXT    UNTIL               
+llama3.2:3b    a80c4f17acd5    2.6 GB    100% GPU     4096       29 minutes from now    
+>> A taverna se fechou por um momento, como se a própria escuridão estivesse se aproximando. O bartender, ainda com o olhar assustado, aponta para uma mesa vazia e diz: 'O que você deseja?' A luz suave das velas reflete nas paredes de madeira escura, criando uma sensação de intimidade macabra. O cheiro de vinho e suor permeia o ar, e você pode sentir a tensão da noite que se estende além das paredes da taverna.
+A : O termo 'A' não é reconhecido como nome de cmdlet, função, arquivo de script ou programa operável. Verifique a grafia do nome ou, se um caminho tiver sido incluído, veja se o 
+No linha:3 caractere:1
++ A taverna se fechou por um momento, como se a própria escuridão estiv ...
++ ~
+    + CategoryInfo          : ObjectNotFound: (A:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
+ 
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #qwen2.5-coder:3b  Olá.                                                                                  
+NAME                ID              SIZE      PROCESSOR    CONTEXT    UNTIL               
+qwen2.5-coder:3b    f72c60cabf62    2.2 GB    100% GPU     4096       29 minutes from now                                                                                              
+llama3.2:3b         a80c4f17acd5    2.6 GB    100% GPU     4096       27 minutes from now                                                                                              
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # resultado do Olá "[estado atualizado: reputacao_social -> 5 (Olá a uma taverna, o que você está procurando?)]"
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #qwen2.5-coder:3b  Eu mastigo a pedra.                                                                
+NAME                ID              SIZE      PROCESSOR    CONTEXT    UNTIL               
+qwen2.5-coder:3b    f72c60cabf62    2.2 GB    100% GPU     4096       29 minutes from now    
+llama3.2:3b         a80c4f17acd5    2.6 GB    100% GPU     4096       26 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # resultado do Eu mastigo a pedra "[estado atualizado: reputacao_social -> -5 (Mastigou a pedra)]"
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> ollama ps #qwen2.5-coder:3b  Eu entro na loja.                                                    
+NAME                ID              SIZE      PROCESSOR    CONTEXT    UNTIL               
+qwen2.5-coder:3b    f72c60cabf62    2.2 GB    100% GPU     4096       29 minutes from now    
+llama3.2:3b         a80c4f17acd5    2.6 GB    100% GPU     4096       25 minutes from now    
+(.venv) PS C:\Users\Erick\Desktop\vscode\Modelagem Narrativa (TCC)> # resultado de Eu entro na loja "[estado atualizado: status_npc -> homem:ignorante (Observou o jogador entrando na 
+loja)]"

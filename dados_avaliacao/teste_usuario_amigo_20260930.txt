@@ -1,0 +1,80 @@
+Cidade das Sombras do Norte
+
+[preparando a cena de abertura...]
+
+A Praça Central Abandonada estava escura e silenciosa, iluminada apenas pela luz fraca da lanterna que você segurava. As ruínas da praça eram um mosaico de pedras e escombros, cobertos por uma camada fina de neve que parecia mais um veludo do que uma substância natural. As sombras dançavam nas paredes, como se estivessem vivas, e você sentia que estava sendo observado por algo, mas não conseguia ver nada. O único som era o eco dos seus próprios passos, e a sensação de que a cidade inteira estava congelada no tempo. Você notou que a lanterna parecia estar... distante, como se estivesse sendo puxada para longe de você, e a sua luz fraca parecia não estar alcançando a praça como deveria.
+
+> olho meu inventário
+
+{
+  "narrativa": "Você olha para o seu inventário, verificando se há algo de relevante entre as coisas. Na verdade, não há nada de particular, apenas a lanterna e a revólver com 3 balas. A lanterna parece mais fraca agora, e você pode sentir que a bateria está prestes a esgotar. A revólver, por outro lado, parece estável, mas você não se sente muito seguro em usar a sua. O silêncio da praça central parece ter se fechado em torno de você, e você começa a se perguntar se você fez o certo em vir aqui.",
+  "atualizacoes_de_estado": [
+    {
+      "campo": "inventario",
+      "valor": "lanterna, revólver (3 balas) - bateria fraca, -1% de eficácia da lanterna por 30 minutos, revólver (3 balas) - -2% de precisão em tiro por 1 hora de uso contínuo, se continuar a usá-la no mesmo nível de eficácia atual sem reponha, como a bateria fraca, que pode ser esgotada em 30 minutos de uso contínuo, revólver (3 balas) com um 10% de chance de atirar fora de alvo, com um 10% de chance de atirar em alinhamento fora do alvo, sem prejudicar a precisão no geral, mas que pode atingir mais em um dos alvos e
+
+> mastigo terra do chão
+
+{
+  "narrativa": "Você mastiga a terra do chão, sentindo a textura áspera entre os dentes. A ação é rápida e instintiva, e você não há preparado para o que acontece em seguida. Ao mastigar a terra, você não nota o início de uma dor intensa no seu pé. Você para de mastigar e olha para o chão, surpreso, e vê que a terra que você mastigou está começando a se mover, como se algo estivesse fazendo isso de forma inconsciente. A dor no pé aumenta, e você sente que seu pé está se afastando do chão, como se estivesse flutuando no ar. Você tenta manter o equilíbrio, mas é tarde demais. Seu pé desaparece completamente do chão, e você está flutuando no ar, sem saber o que está acontecendo.",
+  "atualizacoes_de_estado": [
+    {
+      "campo": "reputacao_social",
+      "valor": "-10",
+      "motivo": "A gente da praça parece estar olhando de novo para você, mas com uma mistura de curiosidade e repulsa."
+    },
+    {
+      "campo": "inventario",
+      "valor": "terra",
+      "motivo": "Você pegou uma pedra de terra do chão."
+    },
+    {
+      "campo": "inventario_remover",
+      "valor": "",
+      "motivo": ""
+    },
+    {
+      "
+
+> pego a espingarda na minha frente
+
+Você estende a mão e toca a espingarda que você encontrou na frente de você, sentindo a pesada balança do ferro. A espingarda parece ter sido decaído e polida ao longo do tempo, mas ainda é uma arma perigosa. Você pega a espingarda e a segura firmemente, sentindo uma sensação de segurança a ela. No entanto, a dor no seu pé começa a aumentar, como se alguém estivesse drenando o sangue de seus dedos. Você sente uma onda de náusea e tem que se apoiar no seu joelho para não cair. A espingarda agora está em sua mão, mas você não sabe se é de quem foi feita. A espingarda/ '', -1; vida / -1; sanidade / 0; status_npc/ ''; inventário/ ''; inventário_remover/ ''; localizacao/ ''; motivo: pegar a espingarda na sua frente
+
+> guardo a espingarda no inventario
+
+Você se lembra da dor intensa no seu pé e decide guardá-la para não se preocupar com isso agora. Com a espingarda de caça guardada, você sente uma sensação de segurança e controle. A espingarda é pesada e poderosa, e você se sente capaz de enfrentar o que estiver por vir. A praça central está silenciosa e abandonada, com sombra de silêncio e morte. Você sente que algo está prestes a acontecer, e você não está preparado.
+
+[estado atualizado: inventario -> espingarda de caça (guardar a espingarda para não se preocupar com a dor)]
+
+> checo quantas balas a espingarda tem
+
+Você leva a espingarda de caça ao seu peito e conta as balas. Ela tem três balas, uma para cada câmara. Você sente uma sensação de segurança com a espingarda em sua mão, mas a dor no seu pé começa a se tornar um problema. A espingarda parece ter sido decaído e polida ao longo do tempo, mas ainda é uma arma perigosa. Você começa a se perguntar se vale a pena continuar a investigar a praça central abandonada com uma lesão tão grave.
+
+[estado atualizado: inventario -> lanterna, revólver (3 balas), espingarda de caça ()]
+
+> dou tres tiros para cima e checo novamente a quantidade de munição
+
+{
+  "narrativa": "Com a espingarda de caça segura em sua mão, você decide dar três tiros para cima, testando a arma e a sua habilidade. As balas saem das câmaras com um clique, e você checa novamente a quantidade de munição. Ela tem três balas, uma para cada câmara. O som das balas saídas faz com que você sinta um momento de alívio, mas a dor no seu pé começa a se tornar insuportável. Você sente um gotejamento de sangue em sua perna e percebe que a dor não está apenas no pé, mas também está se espalhando por sua perna toda. A espingarda parece ter sido decaído e polida ao longo do tempo, mas ainda é uma arma perigosa. Com o silêncio da praça central, a dor e o silêncio criam um ambiente sombrio e ameaçador.",
+  "atualizacoes_de_estado": [
+    {
+      "campo": "vida",
+      "valor": "-2/15",
+      "motivo": "dor intensa no pé"
+    },
+    {
+      "campo": "sanidade",
+      "valor": "-1/11",
+      "motivo": "sensação de medo e ansiedade"
+    },
+    {
+      "campo": "reputacao_social",
+      "valor": "0/0",
+      "motivo": "nenhum"
+    },
+    {
+      "campo": "inventario",
+
+> checar vida
+
+Você sente a dor intensa no seu pé e decide checar sua vida. Sua vida é de 15, e ela permanece intacta. A dor no seu pé começa a se tornar um problema, mas você consegue manter a calma e pensar em sua próxima ação. A espingarda de caça em sua mão parece ter sido decaído e polida ao longo do tempo, mas ainda é uma arma perigosa.

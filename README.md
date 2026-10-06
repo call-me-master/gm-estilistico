@@ -1,0 +1,503 @@
+# Call Me Master (GM-Estilístico) — protótipo
+
+Implementação inicial da arquitetura híbrida proposta no TCC *Modelagem
+de Narrativas de RPG com IA Generativa Baseada em Estilo Literário*
+(Cantagallo; Vieira), seguindo os quatro módulos da Fase 3 da
+metodologia (Seção 3).
+
+## Estrutura
+
+```
+gm_estilistico/
+├── estado.py       # Módulo de Memória (Gerenciador de Estado)
+├── narrativa.py     # Módulo de Estrutura (Narratologia — Jornada do Herói)
+├── geracao.py       # Módulo de Geração (LLM) — BackendMock, BackendClaude, BackendOllama e BackendOpenAI
+├── controle.py       # Módulo de Controle — Agente v1 (Rodadas 1 a 11)
+├── analise.py        # Módulo de Controle — léxico: lê a ação do jogador sem chamar modelo
+├── agente.py         # Módulo de Controle — Agente v2 (formulário, política e laço de jogo)
+└── bancada.py        # modelos adversos SIMULADOS, para conferir as garantias sem GPU
+main.py               # CLI para jogar/testar manualmente
+avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2)
+comparar_agentes.py             # tabela v1 x v2 a partir de uma pasta de resultados
+analisar_registros.py           # replay das regras do v2 sobre registros já gravados
+garantias.py                    # as dez garantias com os modelos de bancada
+rodada12.bat, rodada12_rapida.bat
+testes/                # Avaliação objetiva (Fase 4)
+finetuning/
+└── treinar_estilo.py  # Script de fine-tuning LoRA (Fase 2 — rodar fora deste ambiente)
+```
+
+## Configurar no VS Code
+
+```bash
+# 1. Descompacte o zip e abra a pasta gm_estilistico_prototipo no VS Code
+
+# 2. Crie e ative um ambiente virtual (Ctrl+Shift+P > "Python: Create Environment"
+#    faz isso pela interface; ou pelo terminal integrado):
+#    Windows (PowerShell) — lá o comando "python3" normalmente não existe:
+python -m venv .venv
+.venv\Scripts\activate
+#    Linux/macOS:  python3 -m venv .venv && source .venv/bin/activate
+
+# 3. Instale as dependências
+pip install -r requirements.txt
+
+# 4. Confirme que os testes do que já está pronto continuam passando
+python -m unittest discover -s testes -v
+
+# 5. Jogue com o backend mock (não precisa de nada além disso)
+python main.py
+```
+
+No VS Code, selecione o interpretador do `.venv` (canto inferior direito ou
+`Ctrl+Shift+P` > "Python: Select Interpreter") para o autocomplete e o
+debugger reconhecerem o pacote `gm_estilistico`.
+
+## Agente v2: a regra decide, o modelo opina (05/10/2026)
+
+O jogo passou a usar o **Agente v2** (`gm_estilistico/agente.py` + `gm_estilistico/analise.py`). O Agente v1
+(`controle.LoopDeJogo`), usado nas Rodadas 1 a 11, continua no código e roda com `--agente v1`.
+
+A diferença é quem decide o que muda no mundo. No v1 o modelo propõe uma lista livre de mudanças e o
+controle valida. No v2:
+
+- o modelo preenche um **formulário de opções fechadas** (o ato foi comum, estranho, ofensivo...?); o número
+  vem da regra;
+- um **léxico** lê a ação do jogador antes de gerar: ação comum não custa reputação (teto), transgressão
+  custa (piso), ação de ir a outro lugar muda o local;
+- itens, lugares, reação do mundo e memória têm **política própria**; o que a regra consegue arrumar no texto
+  ela arruma (conserto), sem pedir outra resposta ao modelo;
+- a resposta é lida com **tolerância** (raciocínio `<think>`, cercas de código, JSON cortado, só prosa):
+  quanto menos o modelo entrega, mais a regra decide. Por isso serve a qualquer modelo.
+
+O porquê de cada regra, com os números dos registros reais, está em
+`dados_avaliacao/DIAGNOSTICO_agente_v2.md`. **O v2 ainda não foi medido com um modelo de verdade:** isso é a
+Rodada 12.
+
+```bash
+# 1. Sem GPU, em segundos: as garantias da camada de regras com seis modelos adversos simulados
+python garantias.py
+
+# 2. Primeira leitura v1 x v2 com um modelo (30 a 40 min no llama3.2:3b); a tabela sai no fim
+rodada12_rapida.bat
+rodada12_rapida.bat qwen2.5:7b          # ou outro modelo já baixado no Ollama
+
+# 3. Rodada completa (llama3.2:3b e llama3:latest, ou os modelos que você passar)
+rodada12.bat
+rodada12.bat gemma3:4b llama3.1:8b
+
+# 4. A tabela pode ser refeita a qualquer momento
+python comparar_agentes.py resultados\rodada12 --saida resultados\rodada12\comparacao.md
+
+# Sem rodar modelo: o que as regras do v2 fariam com as respostas já gravadas nas Rodadas 1 a 11
+python analisar_registros.py dados_avaliacao
+```
+
+**Qualquer modelo, qualquer servidor.** Além do Ollama (qualquer modelo instalado aparece na tela de escolha)
+e da Anthropic, o jogo fala com servidores compatíveis com a API da OpenAI (LM Studio, llama.cpp, vLLM, o
+próprio Ollama em `/v1`, serviços online), sem instalar pacote nenhum:
+
+```bash
+python avaliar.py --openai nome-do-modelo --url-api http://localhost:1234/v1 --cenario taverna
+python main.py --openai nome-do-modelo --url-api http://localhost:1234/v1
+python interface_grafica.py --backend api --modelo-api nome-do-modelo --url-api http://localhost:1234/v1
+set GM_API_KEY=...        # só para serviços que pedem chave; ela não é gravada em lugar nenhum
+```
+
+Este caminho foi testado com um servidor HTTP local de teste (`testes/test_qualquer_modelo.py`), não com um
+serviço real.
+
+Modelos "que pensam" (qwen3, deepseek-r1...): o jogo pede ao Ollama para desligar o raciocínio, que gastaria os
+tokens do turno. Isso exige um pacote `ollama` recente (`pip install -U ollama`); com um pacote antigo o jogo
+segue sem desligar e apenas retira o `<think>...</think>` do texto. Ainda não foi rodado com um modelo desses.
+
+Modelos ajustados (LoRA): o jogo não troca mais para eles sozinho, porque na avaliação acertaram menos
+decisões de estado que o modelo base. `python interface_grafica.py --lora` liga a troca.
+
+## O que já foi implementado e testado
+
+Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
+→ Gerenciador de Estado → Interação Futura) estão implementados e
+cobertos por 64 testes automatizados (`testes/`), todos passando —
+incluindo uma reprodução de ponta a ponta do exemplo central do
+referencial teórico ("mastigar a pedra"): a reputação cai, a flag
+`julgado` é ativada, e a reação do lojista na interação seguinte reflete
+esse estado, sem "esquecer" o evento anterior.
+
+Isso foi possível offline porque o `BackendMock` (`geracao.py`) simula
+o Módulo de Geração sem depender de uma API externa — útil tanto para
+testes automatizados quanto para demonstrar a arquitetura sem custo.
+
+Rode você mesmo:
+
+```bash
+python -m unittest discover -s testes -v
+python main.py
+```
+
+## O que ainda depende do ambiente de vocês
+
+Três partes do sistema **foram escritas e revisadas, mas não puderam
+ser executadas** no ambiente usado para montar este protótipo (sem GPU
+e sem acesso à internet) — precisam ser testadas na máquina de vocês:
+
+1. **`BackendClaude` (`geracao.py`)** — chamada real à API da Anthropic
+   com *tool use* para atualizações de estado estruturadas. Para testar:
+   `pip install anthropic`, defina `ANTHROPIC_API_KEY` e rode
+   `python main.py --claude`.
+
+2. **`BackendOllama` (`geracao.py`)** — usa um modelo rodando localmente
+   via [Ollama](https://ollama.com), sem custo e sem internet. Veja a
+   seção "Usando o Ollama" abaixo.
+
+3. **`finetuning/treinar_estilo.py`** — fine-tuning LoRA de um modelo
+   LLaMA/Mistral sobre um corpus estilístico (Fase 2). Precisa rodar em
+   Google Colab ou outra máquina com GPU; o script já está pronto,
+   faltando apenas montar o corpus (`corpus/estilo.jsonl`) e rodar.
+
+## Usando o Ollama
+
+**Importante primeiro: Ollama serve/roda modelos localmente, mas não
+treina modelos.** Ele não substitui a Fase 2 (fine-tuning) da
+metodologia — para isso ainda é preciso Colab/GPU (item 3 acima) e,
+depois, opcionalmente importar o resultado no Ollama via um
+`Modelfile`. O que o Ollama resolve *agora*, sem GPU nenhuma, é rodar o
+Módulo de Geração de ponta a ponta com um LLM de verdade em vez do
+`BackendMock`.
+
+```bash
+# 1. Confirme que o Ollama está rodando e veja quais modelos você já tem
+ollama list
+
+# 2. Se ainda não tiver nenhum, baixe um (qualquer um serve; llama3.2 é
+#    um bom padrão, mas mistral, qwen2.5 ou gemma2 também funcionam)
+ollama pull llama3.2
+
+# 3. Instale o cliente Python
+pip install ollama
+
+# 4. Rode o protótipo apontando para o seu modelo
+python main.py --ollama --modelo-ollama llama3.2
+```
+
+O `BackendOllama` usa o recurso de **structured outputs** do Ollama (o
+parâmetro `format` recebe um JSON Schema) para obter, em uma única
+chamada, a narrativa **e** as atualizações de estado — em vez de *tool
+use* nativo, que só alguns modelos suportam bem. Isso funciona de forma
+razoavelmente confiável mesmo com modelos pequenos, porque a restrição
+de formato é aplicada na decodificação do próprio Ollama, não depende
+do modelo ter sido treinado especificamente para "function calling". Se
+o modelo insistir em fugir do schema, o código não quebra: a narrativa
+crua é usada e a lista de atualizações fica vazia nesse turno.
+
+Dois erros comuns já aparecem com mensagem em português: **"Não consegui
+conectar ao Ollama"** (abra o aplicativo do Ollama ou rode `ollama serve`)
+e **"não encontrou o modelo"** (rode `ollama list` e use o nome exato em
+`--modelo-ollama`). A primeira resposta costuma demorar, porque o modelo é
+carregado na memória.
+
+### Estilo sem fine-tuning (caminho mais rápido com o que vocês já têm)
+
+Enquanto a Fase 2 não roda, dá para simular o efeito do fine-tuning por
+*prompting*: colem 3-5 trechos curtos do corpus-alvo dentro de
+`PROMPT_SISTEMA_PADRAO` (em `controle.py`), como exemplos do estilo
+desejado. Não é a mesma coisa que ajustar os pesos do modelo, mas com
+um LLM local decente o resultado já fica perceptivelmente mais próximo
+do estilo-alvo — e funciona hoje, sem GPU, sem Colab.
+
+## Reduzir o tempo de resposta
+
+Três coisas ajudam, em ordem de impacto:
+
+1. **Modelo pequeno e generalista, não de código.** `qwen2.5-coder` é
+   especializado em programação — além de gerar narrativas piores, não
+   é necessariamente mais rápido que um modelo generalista do mesmo
+   tamanho. Para testar sem baixar nada novo, troquem para o
+   `llama3:latest` que vocês já têm (mais lento que um 3B por ser 8B,
+   mas generalista). Para algo pequeno **e** generalista — o melhor dos
+   dois mundos —, `ollama pull llama3.2:3b` é um bom próximo teste.
+2. **`--tokens-max` menor.** Controla `num_predict` (teto de tokens
+   gerados por turno). O padrão é 350; caiam para 150-200 se as cenas
+   puderem ser mais curtas — resposta proporcionalmente mais rápida.
+3. **GPU vs. CPU.** Se o Ollama estiver rodando só na CPU, é
+   normal cada resposta levar vários segundos. Rodem `ollama ps`
+   durante uma geração: se aparecer `100% GPU` no processador, já está
+   usando a placa de vídeo; se aparecer CPU, verifiquem os drivers
+   (NVIDIA/CUDA ou AMD/ROCm, conforme a placa).
+
+A primeira resposta de cada sessão é sempre a mais lenta (o Ollama
+carrega o modelo na memória); com `keep_alive="30m"` (já configurado em
+`geracao.py`), as respostas seguintes tendem a ser bem mais rápidas
+enquanto a janela ficar aberta.
+
+## Interface gráfica
+
+`interface_grafica.py` é a interface em Tkinter (biblioteca padrão do
+Python — nenhuma dependência nova). Uma partida segue quatro passos:
+
+1. **Modelo** — escolha do modelo do Ollama (abaixo).
+2. **Personagem** — criação livre: nome, conceito opcional, 9 pontos
+   entre Força, Agilidade e Intelecto (1 a 5 cada) e 2 itens iniciais.
+   Vida máx. = 10 + Força; Sanidade máx. = 10 + Intelecto. O botão
+   "Aleatório" preenche tudo (útil na demonstração).
+3. **Cenário** — o sistema sorteia 3 tipos de lugar diferentes
+   (mosteiro, igreja, escola, farol...) e o modelo cria um cenário para
+   cada; o jogador principal escolhe, podendo rolar novas opções 2
+   vezes. Se o modelo falhar, as opções vêm de uma reserva escrita à mão.
+4. **Jogo** — a narrativa à esquerda; à direita, a ficha (Vida,
+   Sanidade, atributos, reputação), o local atual e o inventário. Vida
+   ou Sanidade em 0 encerram a partida.
+
+O modelo é carregado enquanto o jogador cria o personagem, e a criação
+dos cenários já usa o modelo escolhido.
+
+```bash
+python interface_grafica.py                                  # fluxo completo
+python interface_grafica.py --partida-rapida                   # personagem aleatório
+python interface_grafica.py --modelo-ollama llama3:latest      # pula a escolha
+python interface_grafica.py --backend mock                     # offline, sem LLM
+python interface_grafica.py --contexto 2048                    # menos memória de vídeo (GPUs de 4 GB)
+```
+
+**Tela de escolha de modelo.** Ao abrir sem `--modelo-ollama`, a
+interface detecta a GPU NVIDIA (`nvidia-smi`), lista os modelos
+baixados no Ollama com os dados da avaliação (acerto, tempo por turno,
+memória) e estima quanto de cada um cabe na memória de vídeo desta
+máquina, marcando um como recomendado. A estimativa é aproximada; o
+valor real (o mesmo do `ollama ps`) aparece na barra de status depois
+que o modelo carrega.
+
+**GPU/CUDA.** O Ollama já usa a GPU NVIDIA automaticamente quando o
+driver está instalado; o que não cabe na memória de vídeo roda no
+processador. A interface não "força" a GPU (um modelo maior que a
+memória de vídeo não cabe de qualquer jeito); ela ajuda a escolher um
+modelo que caiba e, ao escolher, **descarrega os outros modelos** para
+não disputarem a memória.
+
+**Antes do primeiro turno** o modelo é carregado (a espera de até ~1
+min acontece na abertura, não no meio da demonstração). O botão
+**Trocar modelo** troca o LLM no meio da partida sem apagar o estado do
+mundo — demonstração direta de que a memória fica fora do modelo.
+
+A chamada ao modelo roda numa thread separada, então a janela não trava.
+
+## Estilos de história (fichas e dados)
+
+Na criação de personagem, escolha o estilo. Ele decide a ficha, os testes de dados, os cenários e o prompt do Mestre (`gm_estilistico/sistemas.py`):
+
+| | Terror Cósmico | Espada e Feitiçaria |
+|---|---|---|
+| Ficha | Vida, Sanidade; Força/Agilidade/Intelecto (1–5, 9 pontos) | classe (Guerreiro, Ladino, Mago, Clérigo), PV; FOR/DES/CON/INT/SAB/CAR (8–15, compra por 27 pontos) |
+| Teste de ação | d100 ≤ atributo × 15 | d20 + modificador (+2 de proficiência da classe) ≥ 12; 20 natural = crítico, 1 = desastre |
+| Extra | teste de Sanidade (d100 ≤ Sanidade × 5) reduz a perda à metade | sem Sanidade |
+
+O **sistema** escolhe o atributo pelo verbo da ação ("ataco", "me escondo", "convenço"…), rola o dado e manda o resultado ao modelo, que só narra. Ações sem risco (olhar, conversar, pegar) não rolam. As rolagens aparecem no log como `[dados] …`.
+
+O prompt do Terror Cósmico é o mesmo de antes (um teste confere isso). O `avaliar.py` roda **sem** dados por padrão, para os números continuarem comparáveis com as Rodadas 1–5; use `--dados` para ligá-los.
+
+### Jornada do Herói (começo, meio e fim)
+
+O prompt sempre traz a etapa atual e o objetivo dela. Quando esse objetivo acontece na história, o modelo propõe `jornada_avanca`, e o controle confere: cada etapa dura no mínimo 2 turnos e só se avança uma etapa por turno. Se a história ficar parada mais de 6 turnos na mesma etapa, o Mestre recebe a instrução de conduzir a cena. Ao concluir a 10ª etapa (Retorno Transformado), a partida termina como "história concluída". Teste longo, com sondas de memória:
+
+```
+python autojogar.py --modelo llama3:latest --estilo terror --repeticoes 2
+python autojogar.py --modelo llama3.2:3b --estilo fantasia --repeticoes 3
+```
+
+### Fine-tuning LoRA (Fase 2)
+
+1. Monte os dados com `python finetuning/montar_dataset.py`. São gerados `dataset_terror*.jsonl` (100 exemplos de jogo + 86 pares TST do corpus) e `dataset_fantasia*.jsonl` (98 exemplos de jogo).
+2. Treine no Colab com `finetuning/treinar_lora_colab.ipynb` (GPU T4 gratuita). A base pode ser 3B (`llama3.2:3b`) ou 8B (`llama3:latest`).
+3. No PC, rode `python finetuning/instalar_lora.py finetuning/adaptadores/lora_gm-terror-3b`. Isso cria `gm-terror-3b` no Ollama.
+4. O jogo passa a usar esse modelo sozinho quando o estilo e a base combinam. O log mostra qual modelo está em uso.
+5. Avalie com `python avaliar.py --modelos llama3.2:3b gm-terror-3b` (coerência) e `python avaliar_estilo.py <turnos...>` (estilometria + teste cego).
+
+### Exportar a história (PDF)
+
+O botão "Exportar PDF" gera um livro em A5 com capa e um capítulo por etapa da jornada. O arquivo vai para `~/GM-Estilistico/historias/` e precisa do `reportlab`.
+
+### Modelo online com cota (PCs sem GPU)
+
+Na tela de modelos, a opção online usa a API da Anthropic com a chave de vocês. Cada sessão tem uma cota estimada de 60 mil tokens. Quando ela acaba, aparece "O Mestre está cansado e precisa dormir. Sessão encerrada — volte em X h", e a sessão volta depois de 6 h. A barra de status mostra a "energia do Mestre". Para mudar esses valores, edite `COTA_ONLINE_TOKENS` e `HORAS_DE_DESCANSO` em `interface_grafica.py`.
+
+### Efeitos e Modo leve
+
+- **Dado animado:** o sistema rola *antes* de chamar o modelo, então o dado gira enquanto a IA escreve. O teste de Sanidade aparece depois da narração.
+- **Voz do Mestre:** a narração aparece letra a letra, com "blips" sintetizados no timbre de vogais. A voz do Terror é mais grave. Clicar no texto ou enviar a próxima ação mostra o resto de uma vez. O som só funciona no Windows (`winsound`).
+- **Modo leve** (botão no topo, ou `--leve`): desliga as animações, a digitação e os sons. Ficam só o modelo, as regras e o texto. A preferência fica salva em `~/GM-Estilistico/config.json`.
+
+### Crew (companheiros)
+
+O jogador convida um NPC ("entra na minha party", "venha comigo"). O modelo propõe `recrutar` com `nome:papel`, e o controle aceita só se o jogador convidou, se o teste da ação (quando houve) deu certo e se a crew tem menos de 3 membros. A ficha do companheiro é gerada pelo **sistema** a partir do papel (guarda → Guerreiro, sacerdotisa → Clérigo, médica → Intelecto alto…). Ferimentos usam `companheiro_vida` (`Bram:-3`, no máximo 5 por turno); com 0 PV, o companheiro morre. A crew aparece na ficha e no prompt.
+
+Regra extra: um teste de Carisma bem-sucedido não pode baixar a reputação (caso real: "convencido o guarda", -8).
+
+### Avaliar os dados
+
+```
+python avaliar.py --cenario dados --modelos llama3:latest llama3.2:3b --repeticoes 5
+```
+
+São 5 ações arriscadas com um Guerreiro fixo. A semente depende só da repetição, então os dois modelos enfrentam as mesmas rolagens. O resumo mostra a coerência entre narração e dado por heurística. Os casos ambíguos ficam no `turnos_*.jsonl` (campos `testes`, `narrativa` e `coerente_com_dado`) para revisão manual.
+
+## Memória de longo prazo
+
+- O estado guarda **todos** os turnos da partida (com o local de cada um).
+- A cada ação, os turnos antigos mais relacionados ao que o jogador
+  escreveu (palavras em comum) voltam ao prompt como "lembranças" — ex.:
+  o nome dito no turno 1 reaparece quando o jogador pergunta sobre ele no
+  turno 9. É determinístico e não precisa de outro modelo.
+- **Salvar / Carregar** (botões no topo): a partida inteira, com a
+  memória, vai para `~/GM-Estilistico/partidas/` e pode ser retomada.
+- A **história** escrita na criação do personagem entra no prompt do
+  Mestre e na geração dos cenários.
+- Para medir: `python avaliar.py --cenario memoria` (com memória) e o mesmo
+  com `--sem-memoria-longa` (sem).
+
+## Modelo online (opcional)
+
+Na tela de modelos há também modelos da Anthropic (Claude Sonnet 5.5 e
+Haiku 4.5). Precisam de internet, de uma chave de API (digitada na tela,
+guardada só na memória, ou na variável `ANTHROPIC_API_KEY`) e o uso é
+cobrado. Usam o mesmo formato de resposta e as mesmas regras do mundo dos
+modelos locais — por isso dá para compará-los: `python avaliar.py
+--modelos llama3:latest --claude claude-sonnet-5-5`.
+
+## Regras do mundo (camada simbólica)
+
+O controle não aplica às cegas o que o modelo propõe:
+
+- **O jogador não cria objetos.** A narração registra os objetos de cada
+  local (`objeto_no_local`). Se o jogador cita um objeto que não existe
+  ali ("pego a espingarda na minha frente") e o modelo o põe no
+  inventário, o controle veta e pede ao modelo que **reescreva o turno**
+  (1 vez), informando o motivo; se insistir, o item é recusado e a
+  interface avisa. O Mestre ainda pode oferecer itens por conta própria.
+- **Inventário saneado:** itens repetidos, listas inteiras num só valor,
+  frases e "()" são descartados.
+- **Vida/Sanidade:** no máximo ±5 por turno; 0 encerra a partida.
+- **Resposta cortada:** as atualizações vêm antes da narrativa no JSON e,
+  se a resposta for cortada pelo limite de tokens (padrão agora 500), o
+  que estiver completo é aproveitado em vez de o turno perder tudo.
+
+## Configuração da IA (instalação automática)
+
+Na primeira vez (ou quando não há Ollama/modelo, ou com `--configurar`,
+ou pelo botão **Configurar IA**), a interface abre a tela de
+configuração:
+
+1. detecta a GPU (`nvidia-smi`) e a RAM e classifica a máquina:
+
+   | Nível | Máquina | Modelo indicado (avaliado) | Candidatos (ainda não avaliados) |
+   |---|---|---|---|
+   | Muito alto | GPU ≥ 12 GB | llama3:latest | gemma3:12b |
+   | Alto | GPU 8–12 GB | llama3:latest | gemma3:4b |
+   | Médio | GPU 6–8 GB | llama3:latest | gemma3:4b |
+   | Baixo | GPU < 6 GB ou sem GPU NVIDIA | llama3.2:3b | gemma3:1b |
+
+   A indicação só usa modelos com dados da avaliação; os candidatos
+   passam a ser indicados depois de rodar `avaliar.py` com eles.
+2. se o Ollama não estiver instalado (Windows), instala: primeiro pelo
+   `winget` (`Ollama.Ollama`); sem winget, baixa o `OllamaSetup.exe`
+   oficial e o executa em modo silencioso (`/SP- /VERYSILENT /NORESTART`);
+3. inicia o Ollama, se estiver parado;
+4. baixa o modelo escolhido, com barra de progresso.
+
+Um instalador do jogo (ex.: Inno Setup) pode chamar
+`CallMeMaster.exe --configurar` como último passo, para tudo isso
+acontecer "durante a instalação".
+
+## Jogar com a IA de outro computador (base do multijogador)
+
+Quem tem o PC mais forte (o host) roda o Ollama; os outros usam a IA
+dele pela rede local:
+
+1. **No host:** crie a variável de ambiente de usuário
+   `OLLAMA_HOST` = `0.0.0.0` (Configurações → "variáveis de ambiente"),
+   feche o Ollama pela bandeja e abra de novo. Na primeira conexão, o
+   Windows pergunta se libera o Ollama no firewall: permita só em
+   **rede privada**. Descubra o IP do host com `ipconfig` (ex.: 192.168.0.10).
+2. **Nos outros PCs:** `CallMeMaster.exe --servidor-ia 192.168.0.10`
+
+Ressalvas: o Ollama não tem senha — qualquer um na mesma rede consegue
+usá-lo enquanto `OLLAMA_HOST` estiver ativo, então use só em rede de
+confiança e apague a variável depois. Por padrão o Ollama atende um
+pedido por vez (`OLLAMA_NUM_PARALLEL`), então jogadores simultâneos
+esperam na fila. Hoje cada jogador tem a **própria** partida; uma
+partida compartilhada (mesma história, o host decidindo o cenário) exige
+um servidor de jogo no host com o Módulo de Memória e o de Controle — a
+arquitetura já separa essas peças, mas isso é trabalho futuro.
+
+## Gerar um .exe (Windows)
+
+Dá para empacotar a interface gráfica num único `.exe`, sem precisar
+instalar Python na máquina de quem for abrir — útil para levar para a
+apresentação. Duas ressalvas importantes: o `.exe` empacota **o app**,
+não o Ollama nem o modelo — quem for rodar o `.exe` ainda precisa do
+Ollama instalado e rodando à parte; e não testei o build aqui (o
+PyInstaller gera um `.exe` só quando rodado *dentro* do Windows, não
+dá para gerar de fora).
+
+```bash
+pip install pyinstaller
+pyinstaller --onefile --windowed --name CallMeMaster --icon icone.ico interface_grafica.py
+```
+
+O executável aparece em `dist\CallMeMaster.exe`; aberto com dois cliques, mostra a tela de escolha de modelo. `--windowed` evita
+abrir um console atrás da janela; tirem essa opção numa primeira
+tentativa se quiserem ver mensagens de erro do próprio Python enquanto
+ajustam o build. Se o `.exe` reclamar de módulo faltando, rodem
+`pyinstaller --onefile --windowed --hidden-import <nome_do_módulo> ...`
+com o nome que aparecer no erro.
+
+## Onde buscar o corpus
+
+O `corpus/estilo.jsonl` (para o fine-tuning real) e os exemplos de
+estilo por *prompting* (acima) precisam de texto de domínio público no
+gênero-alvo. Duas opções:
+
+- **Em português — recomendado, já que o GM narra em português:**
+  *Noite na Taverna* (1855), de Álvares de Azevedo. É uma obra
+  fundadora do gótico/terror na literatura brasileira — cinco homens
+  reunidos numa taverna contam histórias macabras — e está em domínio
+  público (o autor morreu em 1852). Procurem "Noite na Taverna Álvares
+  de Azevedo texto completo" no [Domínio Público](
+  http://www.dominiopublico.gov.br) (portal do governo federal) ou na
+  Wikisource em português. É tematicamente bem próximo do exemplo que
+  já usamos no TCC (a cena da taverna), mas é terror gótico, não
+  "cósmico" no sentido lovecraftiano estrito — vale decidir se topam
+  ampliar a definição do gênero-alvo para isso.
+- **Em inglês — mais fiel ao "terror cósmico" citado no TCC:** contos
+  de H. P. Lovecraft anteriores a 1929, em domínio público nos EUA, via
+  [Project Gutenberg](https://www.gutenberg.org). Atenção: o
+  fine-tuning (ou os exemplos de estilo) ficam em inglês — para um GM
+  que narra em português, isso significa transferir o estilo em um
+  idioma e gerar no outro, o que é uma limitação a mais para discutir
+  no texto do TCC (traduções de Lovecraft já publicadas normalmente têm
+  copyright próprio, então não podem ser usadas como corpus).
+
+## Avaliação (Fase 4)
+
+- **Objetiva (coerência):** implementada em `testes/` — 15 casos,
+  cobrindo atualização de estado, condições de término da jornada e o
+  cenário de ponta a ponta da pedra.
+- **Objetiva com LLM real:** `python avaliar.py --modelos <m1> <m2> --repeticoes 5`
+  roda o cenário da taverna N vezes por modelo e grava em `resultados/`
+  o dado bruto (`.jsonl`) e uma tabela-resumo (`.md`) com acerto das
+  decisões de estado por turno e latência.
+- **Subjetiva (estilo e imersão):** ainda não realizada — depende do
+  modelo fine-tuned da Fase 2 e de avaliação qualitativa (humana ou por
+  um segundo LLM como juiz) das narrativas geradas, como descrito na
+  Seção 3.
+
+## Próximos passos sugeridos
+
+1. Rodar `python main.py --ollama` e comparar com o `BackendMock` — é o
+   passo mais rápido para ver um LLM de verdade gerando a narrativa.
+2. Montar o corpus de domínio público (ver "Onde buscar o corpus") e
+   testar os exemplos de estilo por *prompting* no `BackendOllama`.
+3. Quando fizer sentido, rodar `treinar_estilo.py` no Colab para o
+   fine-tuning real da Fase 2.
+4. Expandir os módulos de NPC/inventário e o parser de entrada (hoje
+   bem simples) conforme os casos de teste do RPGBench.
+5. Rodar a avaliação subjetiva com o modelo estilizado.

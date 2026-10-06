@@ -1,0 +1,22 @@
+# Núcleo do protótipo (estado, narrativa, controle, backend mock):
+# nenhuma dependência externa — usa apenas a biblioteca padrão do Python 3.10+.
+
+# Necessário apenas para o BackendClaude (gm_estilistico/geracao.py):
+anthropic>=0.40.0
+
+# Necessário apenas para o BackendOllama (gm_estilistico/geracao.py):
+# requer também o serviço Ollama instalado e rodando (ollama.com) —
+# "ollama serve" e pelo menos um modelo já baixado (ex: "ollama pull llama3.2").
+# (para desligar o raciocínio dos modelos "que pensam", como qwen3, use uma versão recente: pip install -U ollama)
+ollama>=0.4.0
+
+# BackendOpenAI (servidores compatíveis com a API da OpenAI): só biblioteca padrão, nada a instalar.
+
+# Exportar a história em PDF (botão "Exportar PDF"):
+reportlab>=4.0
+
+# Necessário apenas para gerar o .exe da interface gráfica (ver README):
+# pyinstaller
+
+# Fine-tuning (Fase 2): roda no Google Colab — finetuning/treinar_lora_colab.ipynb
+# instala as próprias dependências (unsloth, trl, peft, datasets).
