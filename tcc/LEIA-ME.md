@@ -22,7 +22,7 @@ naquele momento; se algum teste falhar, o .docx não é gerado.
 **Atenção:** o que for editado à mão no Word se perde se o .docx for gerado de novo. Mudança
 que precise sobreviver a uma nova geração deve ser feita na parte correspondente em `partes/`.
 
-Conferido neste projeto: geração no Linux (Python 3.11 a 3.13), validação da estrutura do arquivo
+Conferido neste projeto: geração no Linux (Python 3.11, 3.12 e 3.13), validação da estrutura do arquivo
 e leitura página a página do PDF exportado pelo LibreOffice. **Não conferido:** a geração no
 Windows e a abertura no Microsoft Word — abra o arquivo no Word e confira a primeira página,
 as tabelas e as figuras.
