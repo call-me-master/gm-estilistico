@@ -84,7 +84,7 @@ from .geracao import (
     limpar_resposta_do_modelo,
     recuperar_json_parcial,
 )
-from .narrativa import ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada, objetivo_da_etapa
+from .narrativa import ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada, etapa_de_horror, objetivo_da_etapa
 from .sistemas import FANTASIA, Teste, dano_do_teste, teste_de_sanidade
 
 # =============================================================== política ===
@@ -174,7 +174,11 @@ _PISTA_DE_HORROR = re.compile(
 _HORROR_QUE_SE_MOSTRA = re.compile(
     r"\b(criaturas?|monstros?|tent[áa]culos?|cad[áa]ver(?:es)?|apari[çc](?:[ãa]o|[õo]es)|fantasmas?|espectros?"
     r"|abomina[çc](?:[ãa]o|[õo]es)|entidades?|v[ií]sceras|caveiras?|n[ãa]o deveria existir|n[ãa]o [ée] human[oa]s?"
-    r"|sem rosto|olhos sem)\b", re.IGNORECASE)
+    r"|sem rosto)\b", re.IGNORECASE)
+# a coisa comparada, pintada ou contada não está na cena: "como o olho de uma criatura", "imagens de criaturas"
+_SO_FIGURA = {"como", "parece", "parecem", "parecia", "lembra", "lembram", "imagem", "imagens", "estatua", "estatuas",
+              "pintura", "pinturas", "desenho", "desenhos", "gravura", "gravuras", "retrato", "retratos", "historia",
+              "historias", "lenda", "lendas", "livro", "livros", "conto", "contos", "sonho", "sonhos"}
 _PISTA_DE_FERIMENTO = re.compile(
     r"\b(ferid\w+|feriment\w+|fere\w*|sangr\w+|sangue|machuc\w+|golpe\w*|corte\w*|cort[ao]\w*|queim\w+|dor\w*"
     r"|d[óo]i|atinge\w*|acert\w+|quebr\w+|fratur\w+|hematoma\w*|arranh\w+|mord\w+|perfur\w+|queda|cai\w*"
@@ -339,15 +343,18 @@ def npc_age(narrativa: str) -> bool:
     return bool(_NPC_AGE.search(narrativa))
 
 
-def _afirmados(padrao: re.Pattern, texto: str, sem_falas: bool = False) -> list[str]:
-    """Achados do padrão que a frase AFIRMA: fora das falas (se pedido) e sem negação antes, na mesma frase."""
+def _afirmados(padrao: re.Pattern, texto: str, sem_falas: bool = False, sem_figuras: bool = False) -> list[str]:
+    """
+    Achados do padrão que a frase AFIRMA: fora das falas (se pedido), sem negação nas 4 palavras anteriores
+    e, se pedido, sem ser só comparação ou imagem ("como uma criatura", "estátuas de monstros").
+    """
     if sem_falas:
         texto = _FALAS.sub(" ", texto)
     achados = []
     for frase in re.split(r"[.!?;\n]+", texto):
         for achado in padrao.finditer(frase):
-            antes = normalizar_texto(frase[:achado.start()]).split()[-4:]
-            if _NEGA.isdisjoint(antes):
+            antes = normalizar_texto(frase[:achado.start()]).split()
+            if _NEGA.isdisjoint(antes[-4:]) and not (sem_figuras and not _SO_FIGURA.isdisjoint(antes[-6:])):
                 achados.append(achado.group(0))
     return achados
 
@@ -370,10 +377,11 @@ def lugar_publico(local: str) -> bool:
 
 def horror_na_cena(narrativa: str) -> bool:
     """
-    A narração MOSTRA algo aterrador? Só a voz do narrador conta: um pescador dizendo 'dizem que há uma
-    criatura no farol' é boato, e "não há monstro nenhum aqui" não é horror.
+    A narração MOSTRA a coisa (criatura, cadáver, aparição...)? Só a voz do narrador conta: um pescador
+    dizendo 'dizem que há uma criatura no farol' é boato, "não há monstro nenhum aqui" não é horror e
+    "como o olho de uma criatura" é só uma comparação.
     """
-    return bool(_afirmados(_HORROR_QUE_SE_MOSTRA, narrativa, sem_falas=True))
+    return bool(_afirmados(_HORROR_QUE_SE_MOSTRA, narrativa, sem_falas=True, sem_figuras=True))
 
 
 def frases_com_falas(texto: str) -> list[str]:
@@ -1187,9 +1195,11 @@ class AgenteV2(LoopDeJogo):
 
         sem_risco = analise.comum_garantida and set(analise.familias) <= FAMILIAS_SEM_RISCO
         # Sanidade: (a) o modelo marcou E a cena tem clima de horror -> vale a marca dele, fora das ações sem
-        # risco; (b) a cena MOSTRA a coisa (criatura, cadáver, aparição...) -> a regra cobra um abalo, tenha o
-        # modelo marcado ou não, seja qual for a ação (o horror não espera o personagem parar de conversar)
-        mostra = e.ficha.tem_sanidade and horror_na_cena(narrativa)
+        # risco; (b) a Estrutura pediu o horror nesta etapa E a cena MOSTRA a coisa (criatura, cadáver,
+        # aparição...) -> a regra cobra um abalo, tenha o modelo marcado ou não, seja qual for a ação (o horror
+        # não espera o personagem parar de conversar)
+        mostra = (e.ficha.tem_sanidade and self.estruturar_jornada
+                  and etapa_de_horror(self.jornada.etapa_atual, e.ficha.sistema) and horror_na_cena(narrativa))
         clima = e.ficha.tem_sanidade and bool(_afirmados(_PISTA_DE_HORROR, narrativa, sem_falas=True))
         for campo, nivel, tabela in (("vida", resposta.vida, DELTA_DE_VIDA), ("sanidade", resposta.sanidade, DELTA_DE_SANIDADE)):
             variacao = tabela.get(nivel, 0)

@@ -20,7 +20,7 @@ from gm_estilistico.agente import (
 )
 from gm_estilistico.analise import analisar_acao
 from gm_estilistico.estado import Cenario, EstadoDoMundo
-from gm_estilistico.narrativa import EtapaJornada, GrafoDaJornada, objetivo_da_etapa
+from gm_estilistico.narrativa import EtapaJornada, GrafoDaJornada, etapa_de_horror, objetivo_da_etapa
 from gm_estilistico.personagem import REGRAS
 from gm_estilistico.sistemas import CLASSES, FANTASIA, TERROR, dano_do_teste, falha_fere
 
@@ -118,6 +118,12 @@ class TestDescanso(unittest.TestCase):
 class TestHorrorNaCena(unittest.TestCase):
     """Sanidade: nas 4 partidas longas de terror, 5 mudanças em 160 turnos (60 marcas do modelo recusadas)."""
 
+    def _no_auge(self, *respostas, **kw) -> AgenteV2:
+        """Agente de terror na Provação Suprema: a etapa em que a Estrutura pede que o horror se mostre."""
+        kw.setdefault("dados", False)
+        return AgenteV2(Formulario(*respostas), EstadoDoMundo(), rng=random.Random(3),
+                        jornada=GrafoDaJornada(etapa_atual=EtapaJornada.PROVACAO_SUPREMA), **kw)
+
     def test_o_que_conta_como_horror_mostrado(self) -> None:
         self.assertTrue(horror_na_cena("Uma criatura sem rosto observa você da janela."))
         self.assertTrue(horror_na_cena("O cadáver na praia abre os olhos."))
@@ -126,33 +132,42 @@ class TestHorrorNaCena(unittest.TestCase):
         # clima não é a coisa em si (textos da Rodada 12 completa, llama3)
         self.assertFalse(horror_na_cena("As sombras fantasmagóricas dançam nas paredes da torre."))
         self.assertFalse(horror_na_cena("As pessoas seguem sussurrando e você sente a mão tremer."))
+        # comparação e enfeite não põem a coisa na cena (textos das Rodadas 1 e 2, achados no replay)
+        self.assertFalse(horror_na_cena("A luz da lua, cintilante como o olho de uma criatura sombria, ilumina o espelho."))
+        self.assertFalse(horror_na_cena("Os gabinetes são decorados com imagens de deuses e criaturas marinhas."))
+        self.assertFalse(horror_na_cena("Alguns pescadores estão sentados em um canto, suas faces pálidas e seus olhos sem brilho."))
 
-    def test_a_cena_mostra_e_a_regra_cobra_mesmo_sem_marca(self) -> None:
-        a = agente(F("No fundo do porão, uma criatura sem rosto se ergue da água parada."), dados=False)
+    def test_quando_a_estrutura_pede_e_a_cena_mostra_a_regra_cobra(self) -> None:
+        a = self._no_auge(F("No fundo do porão, uma criatura sem rosto se ergue da água parada."))
         t = a.processar_turno("Desço ao porão.")
         self.assertEqual(aplicado(t, "sanidade"), [-2])
         self.assertEqual([u["motivo"] for u in t.atualizacoes_aplicadas if u["campo"] == "sanidade"],
                          ["horror na cena (regra)"])
+        self.assertIn("o horror se mostra por inteiro", a.gerador.pedidos[0]["usuario"])
+
+    def test_fora_das_etapas_de_horror_vale_so_a_marca_do_modelo(self) -> None:
+        cena = "No fundo do porão, uma criatura sem rosto se ergue da água parada."
+        outra = "A criatura abre uma boca sem dentes e o pavor toma conta de você."
+        a = agente(F(cena), F(outra, sanidade="abalada"), dados=False)  # etapa 1: Mundo Comum
+        self.assertEqual(aplicado(a.processar_turno("Desço ao porão."), "sanidade"), [])
+        self.assertEqual(aplicado(a.processar_turno("Examino a água."), "sanidade"), [-2])  # marca + motivo na cena
 
     def test_com_dados_ha_teste_de_sanidade(self) -> None:
-        a = AgenteV2(Formulario(F("Um espectro atravessa a parede e para diante de você.")), EstadoDoMundo(),
-                     rng=random.Random(3))
+        a = self._no_auge(F("Um espectro atravessa a parede e para diante de você."), dados=True)
         t = a.processar_turno("Espero em silêncio.")
         self.assertEqual([x["tipo"] for x in t.testes], ["sanidade"])
         self.assertIn(aplicado(t, "sanidade"), ([-1], [-2]))  # metade se o teste passa
 
     def test_vale_ate_em_acao_sem_risco_mas_so_o_abalo_da_regra(self) -> None:
-        a = agente(F("Enquanto o barman responde, um espectro cruza o salão atrás dele.", sanidade="muito_abalada"),
-                   dados=False)
+        a = self._no_auge(F("Enquanto o barman responde, um espectro cruza o salão atrás dele.", sanidade="muito_abalada"))
         t = a.processar_turno("Pergunto as horas ao barman.")
         self.assertEqual(aplicado(t, "sanidade"), [-2])  # não os -4 da marca do modelo
 
     def test_o_mesmo_horror_nao_e_cobrado_em_turnos_seguidos(self) -> None:
-        coisas = ("Uma criatura rasteja no teto.", "A criatura desce pela parede.", "A criatura para diante de você.",
-                  "A criatura abre a boca sem dentes.")
-        a = agente(*[F(f"{c} {cena}") for c, cena in zip(coisas, CENAS)], dados=False)
+        coisas = ("Uma criatura rasteja no teto.", "A criatura desce pela parede.", "A criatura para diante de você.")
+        a = self._no_auge(*[F(f"{c} {cena}") for c, cena in zip(coisas, CENAS)], estruturar_jornada=True)
         perdas = [bool(aplicado(a.processar_turno("Espero em silêncio."), "sanidade")) for _ in coisas]
-        self.assertEqual(perdas, [True, False, False, True])
+        self.assertEqual(perdas, [True, False, False])
 
     def test_fantasia_nao_tem_sanidade(self) -> None:
         a = mago(F("Um espectro atravessa a parede e para diante de você."))
@@ -160,13 +175,13 @@ class TestHorrorNaCena(unittest.TestCase):
 
     def test_a_estrutura_diz_quando_o_horror_se_mostra(self) -> None:
         self.assertIn("se mostra por inteiro", objetivo_da_etapa(EtapaJornada.PROVACAO_SUPREMA, TERROR))
+        self.assertIn("se deixa ver por um instante", objetivo_da_etapa(EtapaJornada.PROVACOES, TERROR))
+        self.assertTrue(etapa_de_horror(EtapaJornada.PROVACAO_SUPREMA, TERROR))
+        self.assertFalse(etapa_de_horror(EtapaJornada.MUNDO_COMUM, TERROR))
+        self.assertFalse(etapa_de_horror(EtapaJornada.PROVACAO_SUPREMA, FANTASIA))
         # a fantasia segue com o objetivo geral (o prompt dela não mudou depois da Rodada 12)
         self.assertEqual(objetivo_da_etapa(EtapaJornada.PROVACAO_SUPREMA, FANTASIA),
                          "o confronto com o maior perigo ou com a verdade central da história")
-        jornada = GrafoDaJornada(etapa_atual=EtapaJornada.PROVACAO_SUPREMA)
-        a = AgenteV2(Formulario(F(CENAS[0])), EstadoDoMundo(), jornada=jornada, rng=random.Random(1), dados=False)
-        a.processar_turno("Olho ao redor.")
-        self.assertIn("o horror se mostra por inteiro", a.gerador.pedidos[0]["usuario"])
 
 
 class TestPedraDianteDeGente(unittest.TestCase):

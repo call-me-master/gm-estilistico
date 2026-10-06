@@ -65,6 +65,18 @@ OBJETIVOS_DO_ESTILO: dict[str, dict[EtapaJornada, str]] = {
 }
 
 
+# Etapas em que a Estrutura PEDE que o horror apareça. Só nelas a regra cobra Sanidade pelo que a cena mostra
+# sem o modelo marcar nada: fora delas, um replay sobre as Rodadas 1 a 11 achou "criatura" em comparações
+# ("cintilante como o olho de uma criatura sombria") e em enfeites ("imagens de deuses e criaturas").
+ETAPAS_DE_HORROR: dict[str, frozenset[EtapaJornada]] = {
+    "terror": frozenset({EtapaJornada.PROVACOES, EtapaJornada.PROVACAO_SUPREMA}),
+}
+
+
+def etapa_de_horror(etapa: EtapaJornada, estilo: str = "") -> bool:
+    return etapa in ETAPAS_DE_HORROR.get(estilo, frozenset())
+
+
 def objetivo_da_etapa(etapa: EtapaJornada, estilo: str = "") -> str:
     return OBJETIVOS_DO_ESTILO.get(estilo, {}).get(etapa) or OBJETIVOS[etapa]
 
