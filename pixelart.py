@@ -1,8 +1,9 @@
 """
 Pixel art da tela inicial (desenhada em código, sem imagens externas)
 =====================================================================
-Três temas: "geral" (o narrador com o livro, antes de escolher o estilo),
-"terror" (investigador com lanterna) e "fantasia" (guerreiro). Cada tema
+Quatro temas: "geral" (o narrador com o livro, antes de escolher o estilo),
+"terror" (investigador com lanterna), "fantasia" (guerreiro) e "cyberpunk"
+(invasora de redes de capuz e visor, com um braço mecânico). Cada tema
 tem um personagem e um cenário em camadas que rolam em velocidades
 diferentes (parallax), para dar movimento.
 
@@ -138,10 +139,48 @@ PALETA_GUERREIRO = {
     "y": "#c9a13a", "x": "#d7dde4", "g": "#c9a13a", "z": "#c9a13a", "T": "#3b2a1c", "b": "#2a1c12",
 }
 
+INVASORA = [
+    "........HHHHHHHH........",
+    ".......HhhhhhhhhH.......",
+    "......HhhhhhhhhhhH......",
+    "......HhSSSSSSSShH......",
+    "......HhVVVVVVVVhH......",
+    "......HhVvVVVVvVhH......",
+    "......HhSSSnnSSShH......",
+    "......HhSSSmmSSShH......",
+    ".......HhSSSSSShH.......",
+    ".....JJJJjSSSSjJJJJ.....",
+    "....JJJJJJjPPjJJJJJJ....",
+    "...JJJJJJJJPPJJJJJJJJ...",
+    "..MMJJJJJJJPPJJJJJJJJJ..",
+    "..MMJJJJJJJJJJJJJJJJJJ..",
+    "..MmJJJJJJcccJJJJJJJJJ..",
+    "..MMJJJJJJJJJJJJJJJJJS..",
+    "..MpJJJJJJJJJJJJJJJJJS..",
+    "..MMJJJJJJJJJJJJJJJJ.D..",
+    "..Mm.JJJJJJJJJJJJJJ.DDD.",
+    "..SS.JJJJJJJJJJJJJJ.DcD.",
+    ".....BBBBBBbbBBBBBB.DDD.",
+    ".....TTTTTT..TTTTTT.....",
+    ".....TTTTTT..TTTTTT.....",
+    ".....TtTTTT..TTTTtT.....",
+    ".....TTTTT....TTTTT.....",
+    ".....TTTTT....TTTTT.....",
+    ".....KKKKK....KKKKK.....",
+    "....KKKKKK....KKKKKK....",
+    "....pppppp....pppppp....",
+]
+PALETA_INVASORA = {
+    "H": "#2a3150", "h": "#3d4770", "S": "#c9966e", "V": "#3ef0ff", "v": "#c8fbff", "n": "#a0714e", "m": "#7a3848",
+    "J": "#34406a", "j": "#4a5990", "P": "#ff3ea5", "M": "#aab3c6", "c": "#3ef0ff", "p": "#ff3ea5",
+    "D": "#4a5578", "B": "#151a2c", "b": "#ffd56a", "T": "#272e4c", "t": "#3d4770", "K": "#12162a",
+}
+
 SPRITES = {
     "geral": (NARRADOR, PALETA_NARRADOR),
     "terror": (INVESTIGADOR, PALETA_INVESTIGADOR),
     "fantasia": (GUERREIRO, PALETA_GUERREIRO),
+    "cyberpunk": (INVASORA, PALETA_INVASORA),
 }
 
 
@@ -197,6 +236,9 @@ def icone_tk(tk_modulo, escala: int = 2):
 class Camada:
     velocidade: float  # células por quadro (0 = parada)
     rects: list[tuple[int, int, int, int, str]] = field(default_factory=list)
+    # o céu (estrelas, lua, sol): numa faixa estreita e larga, só a primeira cópia é desenhada, para a lua e o
+    # sol não se repetirem a cada 240 células
+    uma_vez_na_faixa: bool = False
 
 
 @dataclass
@@ -225,7 +267,8 @@ def _serra(cor: str, base: float, termos, velocidade: float) -> Camada:
 
 
 def _estrelas(rng: random.Random, n: int, altura: int, cores: list[str]) -> Camada:
-    return Camada(0.0, [(rng.randrange(LARGURA_TILE), rng.randrange(altura), 1, 1, rng.choice(cores)) for _ in range(n)])
+    return Camada(0.0, [(rng.randrange(LARGURA_TILE), rng.randrange(altura), 1, 1, rng.choice(cores)) for _ in range(n)],
+                  uma_vez_na_faixa=True)
 
 
 def _nuvens(rng: random.Random, n: int, cor: str, faixa: tuple[int, int], velocidade: float) -> Camada:
@@ -256,7 +299,9 @@ def cena(tema: str) -> Cena:
 
 
 def _montar_cena(tema: str) -> Cena:
-    rng = random.Random({"geral": 7, "terror": 13, "fantasia": 21}.get(tema, 1))
+    rng = random.Random({"geral": 7, "terror": 13, "fantasia": 21, "cyberpunk": 34}.get(tema, 1))
+    if tema == "cyberpunk":
+        return _cena_cyberpunk(rng)
     if tema == "terror":
         ceu = ["#07080f", "#0b0d18", "#101327", "#161a33", "#1d2240"]
         estrelas = _estrelas(rng, 60, 45, ["#7e86a8", "#c9cde0"])
@@ -342,6 +387,52 @@ def _montar_cena(tema: str) -> Cena:
     return Cena(ceu, [estrelas, longe, pinheiros, vagalumes, chao], chao_y=82)
 
 
+def _predios(rng: random.Random, base: int, alturas: tuple[int, int], larguras: tuple[int, int], cor: str,
+             janelas: list[str], densidade: float, velocidade: float, letreiros: list[str]) -> Camada:
+    """Fileira de prédios em silhueta, com janelas acesas e alguns letreiros de néon (emenda sem costura)."""
+    camada = Camada(velocidade)
+    x = 0
+    while x < LARGURA_TILE:
+        larg = min(rng.randrange(*larguras), LARGURA_TILE - x)
+        alt = rng.randrange(*alturas)
+        topo = base - alt
+        camada.rects.append((x, topo, larg, ALTURA_CENA - topo, cor))
+        if larg >= 6 and rng.random() < 0.35:  # antena ou caixa-d'água no topo
+            camada.rects.append((x + larg // 2, topo - rng.randrange(3, 8), 1, 8, cor))
+        for jy in range(topo + 2, base - 2, 3):  # janelas: uma grade, algumas acesas
+            for jx in range(x + 1, x + larg - 1, 2):
+                if rng.random() < densidade:
+                    camada.rects.append((jx, jy, 1, 1, rng.choice(janelas)))
+        if letreiros and larg >= 9 and rng.random() < 0.5:  # letreiro: uma barra de néon e o reflexo dela
+            ly, cor_neon = topo + rng.randrange(4, max(5, alt - 8)), rng.choice(letreiros)
+            camada.rects += [(x + 2, ly, larg - 4, 2, cor_neon), (x + 3, ly + 2, larg - 6, 1, "#2a1f3a")]
+        x += larg + rng.randrange(0, 3)
+    return camada
+
+
+def _cena_cyberpunk(rng: random.Random) -> Cena:
+    """Megacidade à noite: névoa de néon no horizonte, duas fileiras de torres, carros voadores e rua molhada."""
+    ceu = ["#07060f", "#100b20", "#1f1035", "#3a1650", "#5a1f58"]
+    estrelas = _estrelas(rng, 18, 20, ["#5a5f80", "#8a8fb0"])
+    longe = _predios(rng, 72, (14, 34), (7, 15), "#120f22", ["#ffd56a", "#3ef0ff", "#ff9bd0"], 0.16, 0.12,
+                     ["#ff3ea5", "#3ef0ff"])
+    torre_x = 150  # a torre da corporação: mais alta que tudo, com uma luz vermelha no topo
+    longe.rects += [(torre_x, 30, 9, ALTURA_CENA - 30, "#0e0b1c"), (torre_x + 4, 22, 1, 8, "#0e0b1c"),
+                    (torre_x + 4, 21, 1, 1, "#ff4040"), (torre_x + 1, 36, 7, 1, "#3ef0ff"),
+                    (torre_x + 1, 44, 7, 1, "#3ef0ff"), (torre_x + 1, 52, 7, 1, "#ff3ea5")]
+    carros = Camada(1.1)
+    for _ in range(6):
+        x, y = rng.randrange(4, LARGURA_TILE - 8), rng.randrange(26, 60)
+        carros.rects += [(x, y, 5, 1, "#aab2c8"), (x + 1, y - 1, 3, 1, "#7a8298"), (x - 1, y, 1, 1, "#ff3ea5"),
+                         (x + 5, y, 1, 1, "#fff2b0")]
+    perto = _predios(rng, 84, (16, 30), (12, 22), "#0a0915", ["#3ef0ff", "#ffd56a"], 0.07, 0.4, ["#3ef0ff", "#ff3ea5", "#ffd56a"])
+    rua = Camada(0.0, [(0, 84, LARGURA_TILE, ALTURA_CENA - 84, "#0b0c16"), (0, 84, LARGURA_TILE, 1, "#2a2d44")])
+    for _ in range(46):  # poças: reflexos curtos do néon no asfalto molhado
+        x, y = rng.randrange(LARGURA_TILE - 8), rng.randrange(87, ALTURA_CENA)
+        rua.rects.append((x, y, rng.randrange(3, 8), 1, rng.choice(["#3a1840", "#12303a", "#1c1f33", "#40203a"])))
+    return Cena(ceu, [estrelas, longe, carros, perto, rua], chao_y=84)
+
+
 # ------------------------------------------------- pré-visualização PIL ---
 
 def renderizar_quadro(tema: str, quadro: int, escala: int = 4, largura_celulas: int = LARGURA_TILE):
@@ -379,20 +470,40 @@ class AnimacaoTk:
     Desenha a cena num tk.Canvas e a anima: cada camada é um "tag" movido com
     canvas.move (barato), e volta uma largura de tile quando completa a volta.
     Para sozinha quando o canvas é destruído (troca de tela).
+
+    recorte=(linha inicial, número de linhas): mostra só uma faixa da cena (a faixa do topo das telas e a
+    janela da cena durante o jogo), com o personagem menor. ao_desenhar(canvas, largura, altura) é chamada
+    depois de cada desenho completo, para quem quiser escrever por cima da cena.
     """
 
     INTERVALO_MS = 50
 
     def __init__(self, canvas, tema: str = "geral", titulo: str = "", subtitulo: str = "",
-                 fonte_titulo=None, fonte_sub=None, animar: bool = True) -> None:
+                 fonte_titulo=None, fonte_sub=None, animar: bool = True, recorte: tuple[int, int] | None = None,
+                 ao_desenhar=None, intervalo_ms: int | None = None, margem_do_personagem: int | None = None) -> None:
         self.canvas, self.tema = canvas, tema
         self._animar = animar
         self.titulo, self.subtitulo = titulo, subtitulo
         self.fonte_titulo, self.fonte_sub = fonte_titulo, fonte_sub
+        self.recorte, self.ao_desenhar = recorte, ao_desenhar
+        self.intervalo = intervalo_ms or self.INTERVALO_MS
+        self.margem_do_personagem = margem_do_personagem
         self.escala, self.offsets, self.quadro = 4, {}, 0
         self._cena = cena(tema)
-        canvas.bind("<Configure>", lambda e: self.desenhar())
-        canvas.after(self.INTERVALO_MS, self._passo)
+        self._pendente = None  # redesenho agendado (um só por rajada de <Configure>)
+        self._tamanho = (0, 0)
+        canvas.bind("<Configure>", self._ao_redimensionar)
+        canvas.after(self.intervalo, self._passo)
+
+    def _ao_redimensionar(self, evento) -> None:
+        if (evento.width, evento.height) == self._tamanho:
+            return
+        if self._pendente is not None:
+            try:
+                self.canvas.after_cancel(self._pendente)
+            except Exception:
+                pass
+        self._pendente = self.canvas.after(40, self.desenhar)
 
     @property
     def animar(self) -> bool:
@@ -404,7 +515,7 @@ class AnimacaoTk:
         retomar = valor and not self._animar
         self._animar = valor
         if retomar:
-            self.canvas.after(self.INTERVALO_MS, self._passo)
+            self.canvas.after(self.intervalo, self._passo)
 
     def trocar(self, tema: str, subtitulo: str | None = None) -> None:
         self.tema, self._cena = tema, cena(tema)
@@ -414,40 +525,71 @@ class AnimacaoTk:
 
     def desenhar(self) -> None:
         cv = self.canvas
-        largura, altura = max(cv.winfo_width(), 200), max(cv.winfo_height(), 120)
-        self.escala = e = max(2, altura // ALTURA_CENA)
-        topo = altura - ALTURA_CENA * e  # sobra em cima: preenchida com a cor do céu
-        cv.delete("all")
+        self._pendente = None
+        try:
+            if not cv.winfo_exists():
+                return
+        except Exception:
+            return
+        largura, altura = max(cv.winfo_width(), 40), max(cv.winfo_height(), 20)
+        self._tamanho = (cv.winfo_width(), cv.winfo_height())
         c = self._cena
-        cv.create_rectangle(0, 0, largura, topo + 1, fill=c.ceu[0], width=0)
+        if self.recorte:
+            linha0, n_linhas = self.recorte
+            self.escala = e = max(1, round(altura / n_linhas))
+            topo = altura - (linha0 + n_linhas) * e  # a base da faixa encosta na base do canvas
+            visivel = (linha0 - (altura // e - n_linhas) - 1, linha0 + n_linhas)
+        else:
+            self.escala = e = max(2, altura // ALTURA_CENA)
+            topo = altura - ALTURA_CENA * e  # sobra em cima: preenchida com a cor do céu
+            visivel = (0, ALTURA_CENA)
+        cv.delete("all")
+        cv.create_rectangle(0, 0, largura, max(0, topo) + 1, fill=c.ceu[0], width=0)
         faixa = ALTURA_CENA // len(c.ceu)
         for i, cor in enumerate(c.ceu):
-            cv.create_rectangle(0, topo + i * faixa * e, largura, topo + (i + 1) * faixa * e, fill=cor, width=0)
+            y0, y1 = topo + i * faixa * e, topo + (i + 1) * faixa * e
+            if y1 > 0 and y0 < altura:
+                cv.create_rectangle(0, y0, largura, y1, fill=cor, width=0)
         copias = largura // (LARGURA_TILE * e) + 2
         self.offsets = {}
         for n, camada in enumerate(c.camadas):
             tag = f"camada{n}"
             for k in range(copias):
+                if k and self.recorte and camada.uma_vez_na_faixa:
+                    break
                 for x, y, w, h, cor in camada.rects:
+                    if y + h <= visivel[0] or y >= visivel[1]:
+                        continue  # fora da faixa mostrada
                     x0 = (x + k * LARGURA_TILE) * e
                     cv.create_rectangle(x0, topo + y * e, x0 + w * e, topo + (y + h) * e, fill=cor, width=0, tags=tag)
             if camada.velocidade:
                 self.offsets[tag] = (camada.velocidade, 0.0)
         linhas, paleta = SPRITES[self.tema]
-        es = e * 2
-        sx = max(16 * e, int(largura * 0.12))
+        es = e if self.recorte else e * 2
+        if self.margem_do_personagem is not None:
+            sx = self.margem_do_personagem
+        else:
+            sx = max(16 * e, int(largura * 0.12))
         sy = topo + c.chao_y * e - len(linhas) * es
         for x, y, w, h, cor in retangulos_do_sprite(linhas, paleta):
             cv.create_rectangle(sx + x * es, sy + y * es, sx + (x + w) * es, sy + (y + h) * es,
                                 fill=cor, width=0, tags="sprite")
-        if self.titulo:
+        if self.titulo and not self.recorte:
             cx = largura * 0.5
-            cv.create_text(cx + 3, topo + 20 * e + 3, text=self.titulo, fill="#000000", font=self.fonte_titulo)
-            cv.create_text(cx, topo + 20 * e, text=self.titulo, fill="#efe2c4", font=self.fonte_titulo)
+            try:  # a distância entre o título e o subtítulo acompanha o tamanho da fonte, não o da cena
+                alto = self.fonte_titulo.metrics("linespace")
+            except Exception:
+                alto = 46
+            ty = max(alto // 2 + 6, min(topo + 20 * e, altura - alto - 30))
+            sy_ = ty + alto // 2 + 12
+            cv.create_text(cx + 3, ty + 3, text=self.titulo, fill="#000000", font=self.fonte_titulo)
+            cv.create_text(cx, ty, text=self.titulo, fill="#efe2c4", font=self.fonte_titulo)
             if self.subtitulo:
                 for dx, dy in ((2, 2), (-1, 0), (1, 0), (0, -1)):  # contorno escuro: legível sobre qualquer fundo
-                    cv.create_text(cx + dx, topo + 30 * e + dy, text=self.subtitulo, fill="#120a16", font=self.fonte_sub)
-                cv.create_text(cx, topo + 30 * e, text=self.subtitulo, fill="#ffd98a", font=self.fonte_sub)
+                    cv.create_text(cx + dx, sy_ + dy, text=self.subtitulo, fill="#120a16", font=self.fonte_sub)
+                cv.create_text(cx, sy_, text=self.subtitulo, fill="#ffd98a", font=self.fonte_sub)
+        if self.ao_desenhar:
+            self.ao_desenhar(cv, largura, altura)
 
     def _passo(self) -> None:
         cv = self.canvas
@@ -469,4 +611,4 @@ class AnimacaoTk:
             self.offsets[tag] = (vel, desloc)
         if self.quadro % 12 == 0:  # o personagem "respira": sobe e desce um pixel
             cv.move("sprite", 0, self.escala if (self.quadro // 12) % 2 else -self.escala)
-        cv.after(self.INTERVALO_MS, self._passo)
+        cv.after(self.intervalo, self._passo)

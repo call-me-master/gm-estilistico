@@ -7,53 +7,55 @@ terceiros. O mesmo código desenha num Canvas do Tkinter (o jogo) ou numa
 imagem PIL (pré-visualização em PNG, usada para conferir o layout).
 
 - desenhar_ficha: a ficha do personagem (barras de Vida e Sanidade,
-  atributos em pontos, reputação, local e inventário).
-- desenhar_cabecalho: faixa decorativa das telas de preparação (lua,
-  colinas, farol distante e o título).
+  atributos no formato do estilo, como as pessoas veem o personagem, local,
+  companheiros e inventário).
+- desenhar_trilha: as dez etapas da Jornada do Herói, com a atual em destaque.
+- desenhar_resumo: a ficha numa linha só, para janelas estreitas.
+
+As cores vêm do tema ativo (tema.py): cada estilo de história tem a sua paleta.
 """
 
 from __future__ import annotations
 
-import math
+import tema as temas
 
-# mesma paleta da interface
-BG = "#181310"
-BG_PAINEL = "#221b17"
-PERGAMINHO = "#e9dcc3"
-TEXTO_FRACO = "#9c8f78"
-OURO = "#a8864f"
-SANGUE = "#8c3b34"
-SANGUE_VIVO = "#b0463c"
-COSMICO = "#4f6a5c"
-COSMICO_VIVO = "#6f9a82"
-TRILHO = "#3a302a"
+LARGURA_FICHA = 280
 
 
 class PincelTk:
-    """Desenha num tkinter.Canvas."""
+    """Desenha num tkinter.Canvas. Com `tag`, tudo o que ele desenha leva essa marca (para apagar só aquilo)."""
 
-    def __init__(self, canvas) -> None:
+    def __init__(self, canvas, tag: str | None = None) -> None:
         self.c = canvas
+        self._tags = {"tags": tag} if tag else {}
 
     def limpar(self) -> None:
-        self.c.delete("all")
+        self.c.delete(self._tags.get("tags", "all"))
 
     def retangulo(self, x0, y0, x1, y1, cor=None, borda=None, largura=1) -> None:
-        self.c.create_rectangle(x0, y0, x1, y1, fill=cor or "", outline=borda or "", width=largura)
+        self.c.create_rectangle(x0, y0, x1, y1, fill=cor or "", outline=borda or "", width=largura, **self._tags)
 
     def oval(self, x0, y0, x1, y1, cor=None, borda=None, largura=1) -> None:
-        self.c.create_oval(x0, y0, x1, y1, fill=cor or "", outline=borda or "", width=largura)
+        self.c.create_oval(x0, y0, x1, y1, fill=cor or "", outline=borda or "", width=largura, **self._tags)
 
     def poligono(self, pontos, cor=None, borda=None, largura=1) -> None:
-        self.c.create_polygon(*[v for p in pontos for v in p], fill=cor or "", outline=borda or "", width=largura)
+        self.c.create_polygon(*[v for p in pontos for v in p], fill=cor or "", outline=borda or "", width=largura,
+                              **self._tags)
 
     def linha(self, pontos, cor, largura=1) -> None:
-        self.c.create_line(*[v for p in pontos for v in p], fill=cor, width=largura, smooth=len(pontos) > 2)
+        self.c.create_line(*[v for p in pontos for v in p], fill=cor, width=largura, smooth=len(pontos) > 2,
+                           **self._tags)
 
-    def texto(self, x, y, texto, cor, tamanho=10, negrito=False, serif=False, ancora="nw") -> None:
-        familia = "Georgia" if serif else "Consolas"
+    def texto(self, x, y, texto, cor, tamanho=10, negrito=False, serif=False, ancora="nw", familia=None) -> None:
+        familia = familia or temas.familia("serif" if serif else "mono")
         self.c.create_text(x, y, text=texto, fill=cor, anchor=ancora,
-                           font=(familia, tamanho, "bold" if negrito else "normal"))
+                           font=(familia, tamanho, "bold" if negrito else "normal"), **self._tags)
+
+    def texto_contornado(self, x, y, texto, cor, contorno, tamanho=10, negrito=False, ancora="nw", familia=None) -> None:
+        """Texto legível sobre uma cena: a mesma frase em volta, na cor do contorno, e por cima na cor certa."""
+        for dx, dy in ((1, 1), (-1, 0), (1, 0), (0, -1), (0, 1), (2, 2)):
+            self.texto(x + dx, y + dy, texto, contorno, tamanho, negrito, ancora=ancora, familia=familia)
+        self.texto(x, y, texto, cor, tamanho, negrito, ancora=ancora, familia=familia)
 
 
 class PincelPIL:
@@ -79,7 +81,7 @@ class PincelPIL:
         return self._fontes[chave]
 
     def limpar(self) -> None:
-        self.d.rectangle([0, 0, *self.img.size], fill=BG)
+        self.d.rectangle([0, 0, *self.img.size], fill=temas.ativo().fundo)
 
     def retangulo(self, x0, y0, x1, y1, cor=None, borda=None, largura=1) -> None:
         self.d.rectangle([x0, y0, x1, y1], fill=cor, outline=borda, width=largura)
@@ -93,8 +95,8 @@ class PincelPIL:
     def linha(self, pontos, cor, largura=1) -> None:
         self.d.line([tuple(p) for p in pontos], fill=cor, width=largura, joint="curve")
 
-    def texto(self, x, y, texto, cor, tamanho=10, negrito=False, serif=False, ancora="nw") -> None:
-        mapa = {"nw": "la", "n": "ma", "center": "mm", "w": "lm", "ne": "ra"}
+    def texto(self, x, y, texto, cor, tamanho=10, negrito=False, serif=False, ancora="nw", familia=None) -> None:
+        mapa = {"nw": "la", "n": "ma", "center": "mm", "w": "lm", "ne": "ra", "e": "rm"}
         self.d.text((x, y), texto, fill=cor, font=self._fonte(tamanho, negrito, serif), anchor=mapa.get(ancora, "la"))
 
 
@@ -118,23 +120,37 @@ def _bussola(p, x, y, t, cor) -> None:
     p.poligono([(x + c, y + 2), (x + c + 3, y + c), (x + c, y + t - 2), (x + c - 3, y + c)], cor)
 
 
-def _losango(p, x, y, t, cor) -> None:
-    p.poligono([(x + t / 2, y), (x + t, y + t / 2), (x + t / 2, y + t), (x, y + t / 2)], cor)
+def _losango(p, x, y, t, cor, borda=None) -> None:
+    p.poligono([(x + t / 2, y), (x + t, y + t / 2), (x + t / 2, y + t), (x, y + t / 2)], cor, borda)
 
 
-def _moldura(p, x0, y0, x1, y1) -> None:
-    p.retangulo(x0, y0, x1, y1, BG_PAINEL, OURO, 1)
-    p.retangulo(x0 + 4, y0 + 4, x1 - 4, y1 - 4, None, TRILHO, 1)
+def _moldura(p, x0, y0, x1, y1, t) -> None:
+    p.retangulo(x0, y0, x1, y1, t.painel, t.ouro if t.chave != "cyberpunk" else t.borda, 1)
+    if t.chave == "cyberpunk":  # cantoneiras de néon, como a moldura de um visor
+        c = 14
+        for (cx, cy, dx, dy) in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+            p.linha([(cx, cy + dy * c), (cx, cy), (cx + dx * c, cy)], t.destaque, 2)
+        return
+    p.retangulo(x0 + 4, y0 + 4, x1 - 4, y1 - 4, None, t.borda, 1)
     for cx, cy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
-        _losango(p, cx - 5, cy - 5, 10, OURO)
+        _losango(p, cx - 5, cy - 5, 10, t.ouro)
 
 
-def _barra(p, x, y, largura, valor, maximo, cor, cor_viva, altura: int = 12) -> None:
-    p.retangulo(x, y, x + largura, y + altura, TRILHO, OURO, 1)
+def _barra(p, x, y, largura, valor, maximo, cores, t, altura: int = 12) -> None:
+    cor, cor_viva = cores
+    p.retangulo(x, y, x + largura, y + altura, t.borda, t.ouro if t.chave != "cyberpunk" else t.borda, 1)
     frac = 0 if maximo <= 0 else max(0.0, min(1.0, valor / maximo))
     if frac > 0:
         p.retangulo(x + 2, y + 2, x + 2 + (largura - 4) * frac, y + altura - 2, cor)
         p.retangulo(x + 2, y + 2, x + 2 + (largura - 4) * frac, y + max(3, altura // 2 - 1), cor_viva)
+
+
+def _segmentos(p, x, y, largura, valor, maximo, t, altura: int = 8) -> None:
+    """Barra de atributo em segmentos (Cyberpunk: 2 a 8)."""
+    passo = largura / maximo
+    for i in range(maximo):
+        x0 = x + i * passo
+        p.retangulo(x0, y, x0 + passo - 2, y + altura, t.frio if i < valor else None, t.frio if i < valor else t.borda, 1)
 
 
 def _encurtar(texto: str, limite: int) -> str:
@@ -159,147 +175,169 @@ def _quebrar(texto: str, limite: int, max_linhas: int) -> list[str]:
 
 # ---------------------------------------------------------- ficha ---
 
-LARGURA_FICHA = 280
-
-
-def desenhar_ficha(p, largura: int, altura: int, dados: dict | None) -> None:
+def desenhar_ficha(p, largura: int, altura: int, dados: dict | None, t=None) -> None:
     """
-    dados: nome, conceito, vida, vida_max, sanidade, sanidade_max, forca,
-    agilidade, intelecto, reputacao, julgado, local, inventario (lista).
-    Espada e Feitiçaria: sistema="fantasia", classe e atributos [(sigla, valor)];
-    sem Sanidade, e a Vida aparece como PV.
-    None = nenhuma partida em andamento.
+    dados: nome, conceito, classe, vida, vida_max, sanidade, sanidade_max (0 = o estilo não tem Sanidade),
+    atributos [(rótulo, valor)], formato ("pontos": bolinhas de 1 a 5; "grade": seis valores com modificador;
+    "barras": segmentos de 2 a 8), reputacao, atitude (como as pessoas veem o personagem), julgado, local,
+    inventario (lista) e crew (lista de dicts). None = nenhuma partida em andamento.
     """
+    t = t or temas.ativo()
     p.limpar()
-    _moldura(p, 6, 6, largura - 6, altura - 6)
+    _moldura(p, 6, 6, largura - 6, altura - 6, t)
     x, y, util = 22, 22, largura - 44
     if not dados:
-        p.texto(largura / 2, altura / 2, "nenhuma partida\nem andamento", TEXTO_FRACO, 10, ancora="center")
+        p.texto(largura / 2, altura / 2, "nenhuma partida\nem andamento", t.fraco, 10, ancora="center")
         return
 
-    p.texto(largura / 2, y, _encurtar(dados["nome"].upper(), 22), PERGAMINHO, 13, True, True, "n")
+    p.texto(largura / 2, y, _encurtar(dados["nome"].upper(), 22), t.texto, 13, True, True, "n",
+            familia=temas.familia_dos_titulos(t))
     y += 24
-    fantasia = dados.get("sistema") == "fantasia"
-    subtitulo = " · ".join(t for t in (dados.get("classe") if fantasia else "", dados.get("conceito")) if t)
+    subtitulo = " · ".join(s for s in (dados.get("classe"), dados.get("conceito")) if s)
     for linha in _quebrar(subtitulo, 32, 2):  # classe · conceito, em até duas linhas
-        p.texto(largura / 2, y, linha, TEXTO_FRACO, 10, serif=True, ancora="n")
+        p.texto(largura / 2, y, linha, t.fraco, 10, serif=True, ancora="n", familia=temas.familia_da_narracao(t))
         y += 17
     if subtitulo:
         y += 3
-    p.linha([(x + 20, y + 4), (largura / 2 - 8, y + 4)], OURO)
-    _losango(p, largura / 2 - 4, y, 8, OURO)
-    p.linha([(largura / 2 + 8, y + 4), (x + util - 20, y + 4)], OURO)
+    p.linha([(x + 20, y + 4), (largura / 2 - 8, y + 4)], t.ouro)
+    _losango(p, largura / 2 - 4, y, 8, t.ouro)
+    p.linha([(largura / 2 + 8, y + 4), (x + util - 20, y + 4)], t.ouro)
     y += 18
 
-    recursos = [(_coracao, "PV" if fantasia else "Vida", dados["vida"], dados["vida_max"], SANGUE, SANGUE_VIVO)]
-    if not fantasia:
-        recursos.append((_olho, "Sanidade", dados["sanidade"], dados["sanidade_max"], COSMICO, COSMICO_VIVO))
-    for icone, rotulo, valor, maximo, cor, viva in recursos:
-        icone(p, x, y, 16, viva)
-        p.texto(x + 24, y + 1, rotulo, PERGAMINHO, 10, True)
-        p.texto(x + util, y + 1, f"{valor}/{maximo}", PERGAMINHO, 10, True, ancora="ne")
-        _barra(p, x, y + 20, util, valor, maximo, cor, viva)
+    grade = dados.get("formato") == "grade"
+    recursos = [(_coracao, "PV" if grade else "Vida", dados["vida"], dados["vida_max"], t.vida)]
+    if dados.get("sanidade_max"):
+        recursos.append((_olho, "Sanidade", dados["sanidade"], dados["sanidade_max"], t.segundo))
+    for icone, rotulo, valor, maximo, cores in recursos:
+        icone(p, x, y, 16, cores[1])
+        p.texto(x + 24, y + 1, rotulo, t.texto, 10, True)
+        p.texto(x + util, y + 1, f"{valor}/{maximo}", t.texto, 10, True, ancora="ne")
+        _barra(p, x, y + 20, util, valor, maximo, cores, t)
         y += 44
 
     y += 4
-    if fantasia:  # seis atributos em duas colunas: sigla, valor e modificador
-        for i, (sigla, valor) in enumerate(dados.get("atributos", [])):
+    atributos = dados.get("atributos", [])
+    if grade:  # seis atributos em duas colunas: sigla, valor e modificador
+        for i, (sigla, valor) in enumerate(atributos):
             cx = x + (i % 2) * (util / 2 + 6)
             cy = y + (i // 2) * 20
-            p.texto(cx, cy, sigla, PERGAMINHO, 10, True)
-            p.texto(cx + util / 2 - 10, cy, f"{valor} ({(valor - 10) // 2:+d})", OURO, 10, ancora="ne")
-        y += 20 * ((len(dados.get("atributos", [])) + 1) // 2)
-    for chave, rotulo in (() if fantasia else (("forca", "Força"), ("agilidade", "Agilidade"), ("intelecto", "Intelecto"))):
-        p.texto(x, y, rotulo, PERGAMINHO, 10)
-        for i in range(5):
-            cx = x + util - 5 * 16 + i * 16
-            cor = OURO if i < dados[chave] else None
-            p.oval(cx, y + 2, cx + 11, y + 13, cor, OURO, 1)
-        y += 20
+            p.texto(cx, cy, sigla, t.texto, 10, True)
+            p.texto(cx + util / 2 - 10, cy, f"{valor} ({(valor - 10) // 2:+d})", t.ouro, 10, ancora="ne")
+        y += 20 * ((len(atributos) + 1) // 2)
+    elif dados.get("formato") == "barras":  # quatro atributos de 2 a 8, em segmentos
+        for rotulo, valor in atributos:
+            p.texto(x, y, rotulo, t.texto, 10)
+            p.texto(x + 86, y, str(valor), t.ouro, 10, True, ancora="ne")
+            _segmentos(p, x + 96, y + 3, util - 96, valor, 8, t)
+            y += 20
+    else:  # bolinhas de 1 a 5
+        for rotulo, valor in atributos:
+            p.texto(x, y, rotulo, t.texto, 10)
+            for i in range(5):
+                cx = x + util - 5 * 16 + i * 16
+                p.oval(cx, y + 2, cx + 11, y + 13, t.ouro if i < valor else None, t.ouro, 1)
+            y += 20
 
     y += 8
     rep = dados["reputacao"]
-    p.texto(x, y, "Reputação", PERGAMINHO, 10)
-    p.texto(x + util, y, f"{rep:+d}" if rep else "0", SANGUE_VIVO if rep < 0 else PERGAMINHO, 10, True, ancora="ne")
-    y += 20
+    cor_rep = t.erro if rep < 0 else (t.frio if rep > 0 else t.texto)
+    p.texto(x, y, "Reputação", t.texto, 10)
+    p.texto(x + util, y, f"{rep:+d}" if rep else "0", cor_rep, 10, True, ancora="ne")
+    y += 19
+    # régua de -100 a +100, com o zero no meio
+    meio = x + util / 2
+    p.retangulo(x, y + 2, x + util, y + 6, t.borda)
+    if rep:
+        fim = meio + (util / 2) * max(-1.0, min(1.0, rep / 100))
+        p.retangulo(min(meio, fim), y + 2, max(meio, fim), y + 6, cor_rep)
+    p.linha([(meio, y - 1), (meio, y + 9)], t.fraco)
+    y += 14
+    if dados.get("atitude"):
+        p.texto(x, y, _encurtar(f"você é {dados['atitude']}", 34), t.fraco, 9)
+        y += 16
     if dados.get("julgado"):
-        p.retangulo(x, y, x + util, y + 20, None, SANGUE_VIVO, 1)
-        p.texto(x + util / 2, y + 3, "J U L G A D O", SANGUE_VIVO, 10, True, ancora="n")
+        p.retangulo(x, y + 2, x + util, y + 22, None, t.erro, 1)
+        p.texto(x + util / 2, y + 5, "J U L G A D O", t.erro, 10, True, ancora="n")
         y += 28
 
     y += 6
-    _bussola(p, x, y, 14, OURO)
-    p.texto(x + 22, y, "LOCAL", OURO, 9, True)
+    _bussola(p, x, y, 14, t.ouro)
+    p.texto(x + 22, y, "LOCAL", t.ouro, 9, True)
     y += 18
     for linha in _quebrar(dados["local"] or "—", 30, 2):
-        p.texto(x, y, linha, PERGAMINHO, 10, serif=True)
+        p.texto(x, y, linha, t.texto, 10, serif=True, familia=temas.familia_da_narracao(t))
         y += 17
     y += 9
 
     if dados.get("crew"):
-        p.texto(x, y, "CREW", OURO, 9, True)
+        p.texto(x, y, dados.get("titulo_do_grupo", "GRUPO"), t.ouro, 9, True)
         y += 18
         for c in dados["crew"]:
-            p.texto(x, y, _encurtar(f"{c['nome']} · {c['classe']}", 24), PERGAMINHO, 10, True)
+            cor_nome = t.acento if c.get("da_vez") else t.texto
+            p.texto(x, y, _encurtar(f"{c['nome']} · {c['classe']}", 24), cor_nome, 10, True)
             pv = f"{c['vida']}/{c['vida_max']}"
             if c.get("sanidade_max"):
                 pv += f"  San {c['sanidade']}/{c['sanidade_max']}"
-            p.texto(x + util, y, pv, PERGAMINHO, 9, ancora="ne")
-            _barra(p, x, y + 17, util, c["vida"], c["vida_max"], SANGUE, SANGUE_VIVO, altura=5)
+            p.texto(x + util, y, pv, t.texto, 9, ancora="ne")
+            _barra(p, x, y + 17, util, c["vida"], c["vida_max"], t.vida, t, altura=5)
             pares = [" ".join(par) for par in zip(*[iter(c["atributos"].split())] * 2)]
             linhas_attr = ["   ".join(pares[i:i + 3]) for i in range(0, len(pares), 3)] or [""]
             for i, linha in enumerate(linhas_attr):
-                p.texto(x, y + 25 + 13 * i, linha, TEXTO_FRACO, 8)
+                p.texto(x, y + 25 + 13 * i, linha, t.fraco, 8)
             y += 32 + 13 * len(linhas_attr)
         y += 4
-    p.texto(x, y, "INVENTÁRIO", OURO, 9, True)
+    p.texto(x, y, "INVENTÁRIO", t.ouro, 9, True)
     y += 18
     itens = dados["inventario"] or ["(vazio)"]
-    for item in itens:
+    for n, item in enumerate(itens):
         if y > altura - 30:
-            p.texto(x, y, f"… e mais {len(itens) - itens.index(item)}", TEXTO_FRACO, 9)
+            p.texto(x, y, f"… e mais {len(itens) - n}", t.fraco, 9)
             break
-        _losango(p, x, y + 4, 7, TEXTO_FRACO)
-        p.texto(x + 14, y, _encurtar(item, 30), PERGAMINHO, 10)
+        _losango(p, x, y + 4, 7, t.fraco)
+        p.texto(x + 14, y, _encurtar(item, 30), t.texto, 10)
         y += 18
 
 
-# ------------------------------------------------------ cabeçalho ---
+def resumo_da_ficha(dados: dict | None) -> str:
+    """A ficha numa linha (janelas estreitas, em que o painel lateral não cabe)."""
+    if not dados:
+        return ""
+    partes = [f"{'PV' if dados.get('formato') == 'grade' else 'Vida'} {dados['vida']}/{dados['vida_max']}"]
+    if dados.get("sanidade_max"):
+        partes.append(f"Sanidade {dados['sanidade']}/{dados['sanidade_max']}")
+    rep = dados["reputacao"]
+    partes.append(f"Reputação {rep:+d}" if rep else "Reputação 0")
+    partes.append(f"Local: {_encurtar(dados['local'] or '—', 28)}")
+    partes.append(f"{len(dados['inventario'])} item(ns)")
+    return "  ·  ".join(partes)
 
-ALTURA_CABECALHO = 96
 
+# ------------------------------------------------------- jornada ---
 
-def desenhar_cabecalho(p, largura: int, altura: int, titulo: str, subtitulo: str = "") -> None:
-    p.limpar()
-    p.retangulo(0, 0, largura, altura, BG)
-    # estrelas (posições fixas, para o desenho não "piscar" a cada redesenho)
-    for i in range(38):
-        sx = (i * 137) % max(largura, 1)
-        sy = (i * 53) % max(altura - 30, 1)
-        t = 1 if i % 3 else 2
-        if abs(sx - largura / 2) < 240 and 14 < sy < 76:
-            continue  # sem estrelas atrás do título e do subtítulo
-        p.oval(sx, sy, sx + t, sy + t, TEXTO_FRACO)
-    # lua crescente
-    lx = largura - 120
-    p.oval(lx, 14, lx + 40, 54, PERGAMINHO)
-    p.oval(lx + 11, 9, lx + 51, 49, BG)
-    # colinas (duas camadas) e farol distante com o facho de luz
-    for deslocamento, amplitude, cor in ((30, 9, "#2a211b"), (18, 6, "#1f1814")):
-        pontos = [(0, altura)]
-        for i in range(0, largura + 40, 30):
-            pontos.append((i, altura - deslocamento - amplitude * math.sin(i / (70 + deslocamento))))
-        pontos.append((largura, altura))
-        p.poligono(pontos, cor)
-    fx, base = 84, altura - 30
-    p.poligono([(fx - 12, base - 38), (fx - 150, base - 58), (fx - 150, base - 22)], "#3b3124")  # facho
-    p.poligono([(fx - 8, base), (fx + 8, base), (fx + 5, base - 36), (fx - 5, base - 36)], "#4a3c30")
-    for faixa in (8, 20):
-        p.retangulo(fx - 7 + faixa / 12, base - faixa - 4, fx + 7 - faixa / 12, base - faixa, SANGUE)
-    p.retangulo(fx - 6, base - 44, fx + 6, base - 36, OURO)
-    p.poligono([(fx - 8, base - 44), (fx + 8, base - 44), (fx, base - 52)], "#4a3c30")
-    # título
-    p.texto(largura / 2, 22, titulo, PERGAMINHO, 20, True, True, "n")
-    if subtitulo:
-        p.texto(largura / 2, 56, subtitulo, OURO, 10, ancora="n")
-    p.linha([(0, altura - 1), (largura, altura - 1)], OURO)
+def desenhar_trilha(p, x: float, y: float, largura: float, atual: int, total: int, nome: str, t=None,
+                    concluida: bool = False, compacta: bool = False) -> None:
+    """
+    As etapas da Jornada do Herói como uma trilha de marcos: os concluídos cheios, o atual em destaque, os
+    próximos vazados. `atual` começa em 0. É o Módulo de Estrutura à vista do jogador.
+    """
+    t = t or temas.ativo()
+    if concluida:
+        atual = total
+    if not compacta:
+        passo = largura / max(1, total - 1)
+        cy = y + 9
+        p.linha([(x, cy), (x + largura, cy)], t.borda, 2)
+        if atual > 0:
+            p.linha([(x, cy), (x + passo * min(atual, total - 1), cy)], t.ouro, 2)
+        for i in range(total):
+            cx = x + i * passo
+            if i < atual:
+                _losango(p, cx - 5, cy - 5, 10, t.ouro)
+            elif i == atual:
+                _losango(p, cx - 8, cy - 8, 16, t.fundo, t.acento)
+                _losango(p, cx - 4, cy - 4, 8, t.acento)
+            else:
+                _losango(p, cx - 5, cy - 5, 10, t.fundo, t.fraco)
+        y += 24
+    legenda = "história concluída" if concluida else f"etapa {min(atual + 1, total)} de {total} · {nome}"
+    p.texto(x + largura, y, legenda, t.ouro if concluida else t.texto, 9, ancora="ne")

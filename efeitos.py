@@ -23,6 +23,8 @@ import tempfile
 import wave
 from pathlib import Path
 
+import tema as temas
+
 TAXA = 22050
 
 # ------------------------------------------------------------- síntese ---
@@ -140,7 +142,10 @@ class Som:
         if not (self.ligado and self._winsound):
             return
         try:
-            arquivo = self._rng.choice(self._preparar(nome))
+            arquivos = self._preparar(nome)
+            if not arquivos:
+                return  # som que este gerador não conhece: silêncio, sem desligar os outros
+            arquivo = self._rng.choice(arquivos)
             ws = self._winsound
             ws.PlaySound(str(arquivo), ws.SND_FILENAME | ws.SND_ASYNC | ws.SND_NODEFAULT)
         except Exception:
@@ -180,47 +185,60 @@ class AnimacaoDado:
             pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
         return pts
 
+    def _pipa(self, cx: float, cy: float, r: float) -> list[float]:
+        """Face de um dado de dez lados vista de frente (um losango alongado), girando com o dado."""
+        pts = []
+        for dx, dy in ((0, -r), (0.72 * r, -0.12 * r), (0, r), (-0.72 * r, -0.12 * r)):
+            a = self.angulo
+            pts += [cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a)]
+        return pts
+
     def _desenhar(self, valor: int, final: bool) -> None:
-        cv, t = self.canvas, self.teste
+        cv, t, tm = self.canvas, self.teste, temas.ativo()
+        serif, mono = temas.familia_dos_titulos(tm), temas.familia("mono")
         cv.delete("all")
         s = self.TAMANHO
-        cv.create_rectangle(0, 0, s, s, fill="#120e0b", outline="#c9a13a", width=2)
-        cor = "#efe2c4"
+        cv.create_rectangle(0, 0, s, s, fill=tm.painel, outline=tm.ouro, width=2)
+        cor = tm.texto
         if final:
-            cor = "#e0b84a" if t["sucesso"] else "#c0453a"
+            cor = tm.ouro if t["sucesso"] else tm.erro
         cx, cy, r = s / 2, s / 2 - 14, 52
         if t["dado"] == "d20":
-            cv.create_polygon(self._forma(cx, cy, r, 6), fill="#2a211b", outline=cor, width=2)
+            cv.create_polygon(self._forma(cx, cy, r, 6), fill=tm.painel_alto, outline=cor, width=2)
             tri = self._forma(cx, cy, r * 0.62, 3)
-            cv.create_polygon(tri, fill="#3a2d22", outline=cor, width=1)
+            cv.create_polygon(tri, fill=tm.borda, outline=cor, width=1)
             for i in range(0, 6, 2):  # arestas do icosaedro visto de frente
                 hx, hy = self._forma(cx, cy, r, 6)[2 * i: 2 * i + 2]
                 tx, ty = tri[(i // 2) * 2: (i // 2) * 2 + 2]
                 cv.create_line(hx, hy, tx, ty, fill=cor)
+        elif t["dado"] == "d10":  # um dado de dez lados
+            pipa = self._pipa(cx, cy, r)
+            cv.create_polygon(pipa, fill=tm.painel_alto, outline=cor, width=2)
+            cv.create_line(pipa[2], pipa[3], pipa[6], pipa[7], fill=cor)  # a aresta do meio
         else:  # d100: dois dados de dez faces — dezenas à esquerda, unidades à direita
             dezenas, unidades = (valor // 10) % 10, valor % 10
             for dx, face in ((-32, f"{dezenas}0"), (32, str(unidades))):
-                cv.create_polygon(self._forma(cx + dx, cy, 30, 5), fill="#2a211b", outline=cor, width=2)
-                cv.create_text(cx + dx, cy + 3, text=face, fill=cor, font=("Georgia", 15, "bold"))
-        if t["dado"] == "d20":
-            cv.create_text(cx, cy + 2, text=str(valor), fill=cor, font=("Georgia", 22, "bold"))
+                cv.create_polygon(self._forma(cx + dx, cy, 30, 5), fill=tm.painel_alto, outline=cor, width=2)
+                cv.create_text(cx + dx, cy + 3, text=face, fill=cor, font=(serif, 15, "bold"))
+        if t["dado"] in ("d20", "d10"):
+            cv.create_text(cx, cy + (2 if t["dado"] == "d20" else 12), text=str(valor), fill=cor, font=(serif, 22, "bold"))
         if final:
             rotulo = "SUCESSO" if t["sucesso"] else "FALHA"
             if t.get("grau"):
                 rotulo = t["grau"].upper()
-            cv.create_text(cx, s - 44, text=rotulo, fill=cor, font=("Consolas", 12, "bold"))
-            if t["dado"] == "d20":
+            cv.create_text(cx, s - 44, text=rotulo, fill=cor, font=(mono, 12, "bold"))
+            if t["dado"] in ("d20", "d10"):
                 conta = f"{t['rolagem']} {'+' if t['bonus'] >= 0 else '-'} {abs(t['bonus'])} = {t['total']}  vs {t['alvo']}"
             else:
                 conta = f"{t['rolagem']}  vs {t['alvo']}%"
-            cv.create_text(cx, s - 24, text=f"{t['rotulo']}: {conta}", fill="#b9a98a", font=("Consolas", 9))
+            cv.create_text(cx, s - 24, text=f"{t['rotulo']}: {conta}", fill=tm.fraco, font=(mono, 9))
         else:
-            cv.create_text(cx, s - 30, text=f"rolando {t['dado']}…", fill="#8a7a62", font=("Consolas", 10))
+            cv.create_text(cx, s - 30, text=f"rolando {t['dado']}…", fill=tm.fraco, font=(mono, 10))
 
     def _quadro(self) -> None:
         if not self._vivo():
             return
-        maximo = 20 if self.teste["dado"] == "d20" else 100
+        maximo = {"d20": 20, "d10": 10}.get(self.teste["dado"], 100)
         if self.passo < len(self.esperas):
             self.angulo += 0.6 / (1 + self.passo * 0.3)
             self._desenhar(self.rng.randint(1, maximo), final=False)
@@ -246,6 +264,16 @@ DICAS = [
     "Em algum lugar, uma porta range…",
     "O Mestre ajeita o escudo e pigarreia…",
 ]
+DICAS_DO_ESTILO = {
+    "cyberpunk": [
+        "O Mestre recarrega a memória do terminal…",
+        "Em algum lugar, um letreiro de néon pisca…",
+        "Os dados do destino ainda giram…",
+        "A chuva bate no vidro da cobertura…",
+        "Um drone passa devagar, anotando rostos…",
+        "O Mestre pigarreia e ajusta o visor…",
+    ],
+}
 
 
 class Carregando:
@@ -263,7 +291,8 @@ class Carregando:
     def __init__(self, canvas, titulo: str, animar: bool = True, cor: str = "#c9a13a") -> None:
         self.canvas, self.titulo, self.animar, self.cor = canvas, titulo, animar, cor
         self.quadro, self.ativo = 0, True
-        self._dica = random.Random().randrange(len(DICAS))
+        self.dicas = DICAS_DO_ESTILO.get(temas.ativo().chave, DICAS)
+        self._dica = random.Random().randrange(len(self.dicas))
         self._origem, self._escala, self._item_dica = (0, 0), 3, None
         # o canvas ainda não tem tamanho quando é criado: redesenha quando o tamanho real chega
         canvas.bind("<Configure>", lambda _e: self._desenhar(), add="+")
@@ -298,10 +327,12 @@ class Carregando:
         for x, y, larg, alt, cor in pixelart.retangulos_do_sprite(linhas, pixelart.PALETA_NARRADOR):
             cv.create_rectangle(x0 + x * e, y0 + y * e, x0 + (x + larg) * e, y0 + (y + alt) * e, fill=cor, width=0)
         base = y0 + len(linhas) * e
-        cv.create_text(w / 2, base + 14, text=self.titulo, fill="#efe2c4", font=("Georgia", 12, "bold"),
+        tm = temas.ativo()
+        cv.create_text(w / 2, base + 14, text=self.titulo, fill=tm.texto, font=(temas.familia_dos_titulos(tm), 12, "bold"),
                        width=max(120, w - 24), justify="center")
-        self._item_dica = cv.create_text(w / 2, base + 36, text=DICAS[self._dica], fill="#8a7a62",
-                                         font=("Georgia", 10, "italic"), width=max(120, w - 24), justify="center")
+        self._item_dica = cv.create_text(w / 2, base + 36, text=self.dicas[self._dica], fill=tm.fraco,
+                                         font=(temas.familia_da_narracao(tm), 10, "italic"), width=max(120, w - 24),
+                                         justify="center")
         return True
 
     def _passo(self) -> None:
@@ -318,6 +349,6 @@ class Carregando:
                                 fill="#fff6d8", outline="#9c7a4a", tags="pagina")
         self.quadro += 1
         if self.quadro % 40 == 0 and self._item_dica:  # troca a frase a cada ~4,5 s
-            self._dica = (self._dica + 1) % len(DICAS)
-            cv.itemconfigure(self._item_dica, text=DICAS[self._dica])
+            self._dica = (self._dica + 1) % len(self.dicas)
+            cv.itemconfigure(self._item_dica, text=self.dicas[self._dica])
         cv.after(self.INTERVALO_MS, self._passo)
