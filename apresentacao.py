@@ -17,6 +17,7 @@ from gm_estilistico.sistemas import (
     NOMES_CYBERPUNK,
     NOMES_TERROR,
     SIGLAS_FANTASIA,
+    Teste,
 )
 
 # O que o Agente v2 arrumou no turno sem pedir outra resposta ao modelo (ver gm_estilistico/agente.py).
@@ -32,6 +33,11 @@ MENSAGENS_FIM = {
     "morto": "Seu corpo não resiste. A história de {nome} termina aqui.",
     "enlouquecido": "Algo em sua mente se parte de vez. {nome} não volta a ser quem era.",
     "concluida": "E assim termina a jornada de {nome}. Fim.",
+}
+# numa mesa (multijogador), a história só acaba quando chega ao fim ou quando não resta ninguém
+MENSAGENS_FIM_DA_MESA = {
+    "concluida": "E assim termina a jornada do grupo. Fim.",
+    "todos": "Não resta ninguém do grupo para seguir adiante. A história termina aqui.",
 }
 
 
@@ -116,6 +122,12 @@ def mudancas_do_turno(aplicadas: list[dict], com_motivos: bool = True) -> list[t
         texto, tom = descrever_mudanca(u)
         saida.append((texto, tom, str(u.get("motivo") or "") if com_motivos else ""))
     return saida
+
+
+def dado_para_mostrar(teste: dict) -> dict:
+    """Um teste de dados com a frase pronta (a página da mesa não conhece as regras)."""
+    return {"descricao": Teste(**teste).descricao(), "tipo": teste.get("tipo", ""), "sucesso": bool(teste.get("sucesso")),
+            "grau": teste.get("grau", ""), "dado": teste.get("dado", ""), "rolagem": teste.get("rolagem")}
 
 
 def linhas_do_sistema(turno) -> list[str]:
