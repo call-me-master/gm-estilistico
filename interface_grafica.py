@@ -41,6 +41,7 @@ import argparse
 import json
 import os
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
@@ -52,6 +53,7 @@ from tkinter import ttk
 import desenhos
 import efeitos
 import pixelart
+import sons
 import tema as temas
 from apresentacao import (
     MENSAGENS_FIM,
@@ -153,8 +155,11 @@ class AppGM:
         self.escala = float(self.config.get("escala_do_texto", 1.0))
         if self.escala not in ESCALAS_DE_TEXTO:
             self.escala = 1.0
-        self.som = efeitos.Som()
+        self.som = sons.Som()
         self.som.ligado = bool(self.config.get("som", True))
+        self.som.ambiente_ligado = bool(self.config.get("ambiente", True))
+        if self.config.get("volume") in range(len(sons.VOLUMES)):
+            self.som.nivel = self.config["volume"]
         self._fila_escrita: list[tuple[object, str, bool]] = []
         self._digitando = None  # [texto, posição, tag] da narração sendo "falada"
         self._dado_canvas = None
@@ -223,7 +228,21 @@ class AppGM:
                              ("<Control-minus>", -1), ("<Control-KP_Subtract>", -1)):
             root.bind(tecla, lambda _e, p=passo: self.mudar_tamanho_do_texto(p))
         root.bind("<Button-1>", self._clique_fora_das_opcoes, add="+")
+        root.protocol("WM_DELETE_WINDOW", self.fechar)
+        if not self.leve:  # gera de antemão os sons mais usados (ficam em cache para as próximas vezes)
+            self.som.preparar(("clique", "escolha", "enviar", "dado", "sucesso", "falha", "resposta"))
+        self._ajustar_ambiente()
         root.after(50, self._checar_fila)
+
+    def fechar(self) -> None:
+        """Fecha a janela: o som ambiente (um processo auxiliar) para junto."""
+        self.som.encerrar()
+        self.root.destroy()
+
+    def _ajustar_ambiente(self) -> None:
+        """O laço de som ambiente acompanha o tema (e fica mudo no Modo leve ou com os sons desligados)."""
+        self.som.estilo = self.t.chave
+        self.som.definir_ambiente(None if self.leve else self.t.chave)
 
     # ================================================================ tema
 
@@ -269,6 +288,7 @@ class AppGM:
         self._vestir_log()
         self._ficha_desenhada = self._faixa_desenhada = None
         self._fechar_opcoes()
+        self._ajustar_ambiente()
         self._atualizar()
 
     # ============================================================ utilidades
@@ -280,6 +300,7 @@ class AppGM:
         self._vestir_botao(b)
         b.bind("<Enter>", lambda _e: self._realcar(b, True), add="+")
         b.bind("<Leave>", lambda _e: self._realcar(b, False), add="+")
+        b.bind("<ButtonPress-1>", lambda _e: self._som("clique") if str(b.cget("state")) != "disabled" else None, add="+")
         if fixo:
             self._botoes_fixos.append(b)
         return b
@@ -756,8 +777,13 @@ class AppGM:
         ligado = {True: "ligado", False: "desligado"}
         linha("Modo leve (sem animações nem sons)", ligado[self.leve], lambda: refazer(self.alternar_leve))
         sem_audio = "" if self.som.disponivel else " (só no Windows)"
-        linha(f"Sons{sem_audio}", ligado[self.som.ligado], lambda: refazer(self.alternar_som),
-              ativo=not self.leve and self.som.disponivel)
+        com_som = not self.leve and self.som.disponivel
+        linha(f"Efeitos sonoros e voz do Mestre{sem_audio}", ligado[self.som.ligado], lambda: refazer(self.alternar_som),
+              ativo=com_som)
+        linha("Som ambiente do estilo", ligado[self.som.ambiente_ligado], lambda: refazer(self.alternar_ambiente),
+              ativo=com_som and self.som.ligado)
+        linha("Volume", sons.NOMES_DOS_VOLUMES[self.som.nivel], lambda: refazer(self.mudar_volume),
+              ativo=com_som and self.som.ligado)
         linha("Mostrar o que as regras fizeram no turno", ligado[self.detalhes], lambda: refazer(self.alternar_detalhes))
         quadro = tk.Frame(painel, bg=t.painel)
         quadro.pack(fill="x", pady=2)
@@ -788,11 +814,25 @@ class AppGM:
         for animacao in (self._animacao_inicio, self.anim_faixa):
             if animacao is not None:
                 animacao.animar = not self.leve
+        self._ajustar_ambiente()
 
     def alternar_som(self) -> None:
         self.som.ligado = not self.som.ligado
         self.config["som"] = self.som.ligado
         gravar_config(self.config)
+        self._ajustar_ambiente()
+        self._som("escolha")
+
+    def alternar_ambiente(self) -> None:
+        self.som.ambiente_ligado = not self.som.ambiente_ligado
+        self.config["ambiente"] = self.som.ambiente_ligado
+        gravar_config(self.config)
+        self._ajustar_ambiente()
+
+    def mudar_volume(self) -> None:
+        self.config["volume"] = self.som.mudar_volume()
+        gravar_config(self.config)
+        self._som("escolha")
 
     def alternar_detalhes(self) -> None:
         self.detalhes = not self.detalhes
@@ -1859,6 +1899,8 @@ def main() -> None:
                         help="estilo da história já escolhido (com --partida-rapida, o do personagem sorteado)")
     parser.add_argument("--leve", action="store_true",
                         help="Modo leve: sem animações, digitação e sons (para PCs mais fracos)")
+    if "--tocar-ambiente" in sys.argv:  # o jogo chamando a si mesmo para tocar o laço de som ambiente (sons.py)
+        raise SystemExit(sons.principal_do_ambiente(sys.argv))
     args = parser.parse_args()
     if args.servidor_ia:
         endereco = args.servidor_ia if "://" in args.servidor_ia else f"http://{args.servidor_ia}"

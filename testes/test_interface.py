@@ -21,6 +21,7 @@ import tempfile
 import time
 import traceback
 import unittest
+import unittest.mock
 from pathlib import Path
 
 try:
@@ -266,6 +267,51 @@ class TestInterface(unittest.TestCase):
         app.entrada._anterior()
         self.assertEqual(app.entrada.get(), "Eu entro na loja.")
         app.entrada.delete(0, "end")
+        self.assertEqual(self.erros, [])
+
+    def test_os_sons_acompanham_o_jogo(self) -> None:
+        import sons
+        from test_sons import TocadorFalso, laco_falso
+
+        tocador = TocadorFalso()
+        pasta = Path(self.pasta.name) / "sons"
+        pasta.mkdir()
+        with unittest.mock.patch.object(sons, "Som", lambda: sons.__dict__["_SomDeVerdade"](pasta, tocador, laco_falso)):
+            app = self.abrir()
+        som = app.som
+
+        def laco_de(estilo: str) -> bool:
+            return som._estilo_do_laco == estilo and som._laco is not None and som._laco.poll() is None
+
+        self.esperar(lambda: laco_de("geral"), o_que="o som ambiente da tela de título")
+        self.comecar_partida("cyberpunk")
+        self.esperar(lambda: laco_de("cyberpunk"), o_que="o som ambiente do estilo")
+        self.assertEqual(som.estilo, "cyberpunk")
+        self.assertTrue(any(nome.startswith("escolha") for nome in tocador.tocados))
+        self.assertTrue(any(nome.startswith("abertura_cyberpunk") for nome in tocador.tocados))
+        tocador.tocados.clear()
+        som._ocupado_ate = 0.0  # (num jogo de verdade, o jogador leva mais que 1 s, a duração da abertura, para digitar)
+        self.jogar("Tento hackear o painel da porta.")
+        self.assertTrue(tocador.tocados[0].startswith("dado"), tocador.tocados)  # o dado rola enquanto o Mestre escreve
+        tocador.tocados.clear()
+        som._ocupado_ate = 0.0
+        self.jogar("Soco o segurança.")
+        self.assertTrue(any(nome.startswith(("reprovacao", "ferimento")) for nome in tocador.tocados), tocador.tocados)
+        # Modo leve: o ambiente para; ao voltar, recomeça
+        app.alternar_leve()
+        self.esperar(lambda: som._laco is None, o_que="o silêncio do Modo leve")
+        antes = len(tocador.tocados)
+        app._som("clique")
+        self.assertEqual(len(tocador.tocados), antes)
+        app.alternar_leve()
+        self.esperar(lambda: laco_de("cyberpunk"), o_que="o som ambiente de volta")
+        app.alternar_ambiente()
+        self.esperar(lambda: som._laco is None, o_que="o ambiente desligado nas opções")
+        app.alternar_ambiente()
+        self.esperar(lambda: laco_de("cyberpunk"), o_que="o ambiente religado")
+        processo = som._laco
+        app.fechar()  # fechar a janela encerra o processo do som ambiente
+        self.assertIsNotNone(processo.poll())
         self.assertEqual(self.erros, [])
 
     def test_partida_rapida_no_modo_leve(self) -> None:

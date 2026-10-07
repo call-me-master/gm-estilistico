@@ -1,156 +1,20 @@
 """
-Efeitos da interface: sons sintetizados, animação do dado e "voz" do Mestre
-===========================================================================
-Nada de arquivos de áudio externos: os sons são gerados em código (ondas
-somadas com envelope) e gravados como WAV numa pasta temporária. No
-Windows tocam com winsound (biblioteca padrão); em outros sistemas os sons
-ficam desligados sem erro.
+Efeitos visuais da interface: a animação do dado e a tela de espera
+====================================================================
+- AnimacaoDado: o dado do sistema de regras do estilo (d100, d20 ou d10) girando cada vez mais devagar até
+  o valor que o sistema rolou, com SUCESSO ou FALHA no fim.
+- Carregando: o Mestre folheando o livro enquanto o modelo escreve, com frases que se alternam.
 
-A "voz" do Mestre é a técnica dos jogos de texto clássicos: enquanto a
-narração aparece letra a letra, cada sílaba toca um "blip" curto com o
-timbre de uma vogal (formantes) e a altura variando um pouco — soa como
-alguém falando, sem precisar de síntese de fala.
-
-Tudo isto é desligado pelo Modo leve.
+Os sons ficam em sons.py (efeitos, a "voz" do Mestre e o som ambiente). Tudo isto é desligado pelo Modo leve.
 """
 
 from __future__ import annotations
 
 import math
 import random
-import struct
-import tempfile
-import wave
-from pathlib import Path
 
 import tema as temas
-
-TAXA = 22050
-
-# ------------------------------------------------------------- síntese ---
-
-
-def _envelope(i: int, n: int, ataque: float = 0.08, soltura: float = 0.5) -> float:
-    a, r = max(1, int(n * ataque)), max(1, int(n * soltura))
-    if i < a:
-        return i / a
-    if i > n - r:
-        return max(0.0, (n - i) / r)
-    return 1.0
-
-
-def _sintetizar_silaba(f0: float, formantes: tuple[float, float], duracao: float, volume: float = 0.35) -> list[float]:
-    """Voz "de boneco": harmônicos de f0 reforçados perto dos formantes da vogal."""
-    n = int(TAXA * duracao)
-    amostras = []
-    harmonicos = [(k, sum(math.exp(-((k * f0 - f) / 260.0) ** 2) for f in formantes) + 0.15 / k)
-                  for k in range(1, int(3000 / f0))]
-    soma = sum(p for _, p in harmonicos) or 1.0
-    for i in range(n):
-        t = i / TAXA
-        v = sum(p * math.sin(2 * math.pi * k * f0 * t) for k, p in harmonicos) / soma
-        amostras.append(volume * _envelope(i, n) * v)
-    return amostras
-
-
-def _sintetizar_dado(duracao: float = 0.75, seed: int = 4) -> list[float]:
-    """Chocalho: estalos curtos de ruído, cada vez mais espaçados (o dado parando)."""
-    rng = random.Random(seed)
-    n = int(TAXA * duracao)
-    amostras = [0.0] * n
-    t, passo = 0.0, 0.03
-    while t < duracao - 0.03:
-        ini, tam = int(t * TAXA), int(0.012 * TAXA)
-        for i in range(tam):
-            if ini + i < n:
-                amostras[ini + i] += 0.5 * (1 - i / tam) * rng.uniform(-1, 1)
-        t += passo
-        passo *= 1.18
-    return amostras
-
-
-def _sintetizar_acorde(notas: list[float], duracao: float, volume: float = 0.3) -> list[float]:
-    n = int(TAXA * duracao)
-    passo = n // len(notas)
-    amostras = [0.0] * n
-    for j, f in enumerate(notas):
-        for i in range(j * passo, n):
-            amostras[i] += volume / len(notas) * _envelope(i - j * passo, n - j * passo, 0.02, 0.7) * (
-                math.sin(2 * math.pi * f * i / TAXA) + 0.3 * math.sin(4 * math.pi * f * i / TAXA))
-    return amostras
-
-
-def _gravar_wav(caminho: Path, amostras: list[float]) -> None:
-    with wave.open(str(caminho), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(TAXA)
-        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, a)) * 32000)) for a in amostras))
-
-
-# Vogais (formantes F1, F2 aproximados) e altura da voz de cada estilo.
-_VOGAIS = {"a": (750, 1250), "e": (500, 1800), "o": (500, 900), "u": (350, 800)}
-_VOZES = {"terror": 95.0, "fantasia": 125.0, "geral": 110.0}
-
-
-class Som:
-    """Gera os WAVs uma vez e toca de forma assíncrona (Windows)."""
-
-    def __init__(self) -> None:
-        self.ligado = True
-        self._pasta = Path(tempfile.mkdtemp(prefix="gm_sons_"))
-        self._arquivos: dict[str, list[Path]] = {}
-        self._rng = random.Random()
-        try:
-            import winsound  # só existe no Windows
-
-            self._winsound = winsound
-        except ImportError:
-            self._winsound = None
-
-    @property
-    def disponivel(self) -> bool:
-        return self._winsound is not None
-
-    def _preparar(self, nome: str) -> list[Path]:
-        if nome in self._arquivos:
-            return self._arquivos[nome]
-        caminhos = []
-        if nome.startswith("voz_"):
-            f0 = _VOZES.get(nome[4:], 110.0)
-            for i, (vogal, formantes) in enumerate(_VOGAIS.items()):
-                for j, fator in enumerate((0.92, 1.0, 1.1)):
-                    c = self._pasta / f"{nome}_{vogal}{j}.wav"
-                    _gravar_wav(c, _sintetizar_silaba(f0 * fator, formantes, 0.07))
-                    caminhos.append(c)
-        elif nome == "dado":
-            c = self._pasta / "dado.wav"
-            _gravar_wav(c, _sintetizar_dado())
-            caminhos.append(c)
-        elif nome == "sucesso":
-            c = self._pasta / "sucesso.wav"
-            _gravar_wav(c, _sintetizar_acorde([523.3, 659.3, 784.0], 0.5))
-            caminhos.append(c)
-        elif nome == "falha":
-            c = self._pasta / "falha.wav"
-            _gravar_wav(c, _sintetizar_acorde([311.1, 233.1], 0.55))
-            caminhos.append(c)
-        self._arquivos[nome] = caminhos
-        return caminhos
-
-    def tocar(self, nome: str) -> None:
-        if not (self.ligado and self._winsound):
-            return
-        try:
-            arquivos = self._preparar(nome)
-            if not arquivos:
-                return  # som que este gerador não conhece: silêncio, sem desligar os outros
-            arquivo = self._rng.choice(arquivos)
-            ws = self._winsound
-            ws.PlaySound(str(arquivo), ws.SND_FILENAME | ws.SND_ASYNC | ws.SND_NODEFAULT)
-        except Exception:
-            self.ligado = False  # placa de som indisponível: segue em silêncio
-
+from sons import Som  # noqa: F401  (compatibilidade: efeitos.Som continua existindo)
 
 # ------------------------------------------------------ animação do dado ---
 
@@ -249,7 +113,11 @@ class AnimacaoDado:
         self.angulo = 0.0
         self._desenhar(self.teste["rolagem"], final=True)
         if self.som:
-            self.som.tocar("sucesso" if self.teste["sucesso"] else "falha")
+            grau = self.teste.get("grau")
+            if self.teste["sucesso"]:
+                self.som.tocar("critico" if grau in ("crítico", "extremo") else "sucesso")
+            else:
+                self.som.tocar("desastre" if grau == "desastre" else "falha")
         if self.ao_terminar:
             self.ao_terminar()
 
