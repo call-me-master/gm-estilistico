@@ -273,15 +273,20 @@ def desenhar_ficha(p, largura: int, altura: int, dados: dict | None, t=None) -> 
         p.texto(x, y, dados.get("titulo_do_grupo", "GRUPO"), t.ouro, 9, True)
         y += 18
         for c in dados["crew"]:
-            cor_nome = t.acento if c.get("da_vez") else t.texto
-            p.texto(x, y, _encurtar(f"{c['nome']} · {c['classe']}", 24), cor_nome, 10, True)
+            # (numa mesa: quem está na vez em destaque; quem saiu da história, apagado)
+            cor_nome = t.fraco if c.get("fim") else (t.acento if c.get("da_vez") else t.texto)
             pv = f"{c['vida']}/{c['vida_max']}"
             if c.get("sanidade_max"):
                 pv += f"  San {c['sanidade']}/{c['sanidade_max']}"
+            # o nome divide a linha com os números: cabe o que sobra deles (cerca de 33 caracteres na ficha)
+            p.texto(x, y, _encurtar(f"{c['nome']} · {c['classe']}" if c.get("classe") else c["nome"], max(10, 31 - len(pv))),
+                    cor_nome, 10, True)
             p.texto(x + util, y, pv, t.texto, 9, ancora="ne")
             _barra(p, x, y + 17, util, c["vida"], c["vida_max"], t.vida, t, altura=5)
             pares = [" ".join(par) for par in zip(*[iter(c["atributos"].split())] * 2)]
             linhas_attr = ["   ".join(pares[i:i + 3]) for i in range(0, len(pares), 3)] or [""]
+            if c.get("nota") is not None:  # (numa mesa: quem joga o personagem, no lugar dos atributos)
+                linhas_attr = [_encurtar(c["nota"], 34)]
             for i, linha in enumerate(linhas_attr):
                 p.texto(x, y + 25 + 13 * i, linha, t.fraco, 8)
             y += 32 + 13 * len(linhas_attr)

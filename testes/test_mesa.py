@@ -530,6 +530,22 @@ class TestEventos(unittest.TestCase):
         self.assertEqual(q["jornada"]["indice"], 0)
         self.assertEqual(q["local"], "taverna")
 
+    def test_quem_recebe_o_fim_do_turno_ja_encontra_a_mesa_livre(self) -> None:
+        # a janela e a página decidem se o jogador pode digitar pelo estado da mesa NA HORA do evento
+        vistos = []
+        modelo = Quebrado()
+        mesa = Mesa(modelo, TERROR, rng=random.Random(1), dados=False,
+                    ao_evento=lambda ev: vistos.append((ev["tipo"], mesa.ocupada)))
+        mesa.adicionar(*investigador("Ana Prado"))
+        mesa.adicionar(*investigador("Bento Lobo"))
+        mesa.abrir(TAVERNA)
+        mesa.jogar("j1", "Abro a janela.")
+        modelo.falhar = True
+        with self.assertRaises(ErroDeBackend):
+            mesa.jogar("j2", "Abro a porta.")
+        self.assertEqual(vistos, [("sistema", False), ("sistema", False), ("abertura", False), ("vez", False),
+                                  ("acao", True), ("turno", False), ("vez", False), ("acao", True), ("erro", False)])
+
     def test_conversa_nao_vai_para_o_modelo(self) -> None:
         mesa = mesa_de(F(CENAS[0]))
         mesa.conversar("Vini\n", "  alguém traz\n pizza?  ")

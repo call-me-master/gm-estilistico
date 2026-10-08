@@ -221,10 +221,10 @@ def celulas_do_icone(n: int = 32) -> list[tuple[int, int, str]]:
     return [(x, y, cor) for (x, y), cor in celulas.items()]
 
 
-def icone_tk(tk_modulo, escala: int = 2):
+def icone_tk(tk_modulo, escala: int = 2, master=None):
     """PhotoImage do ícone para a janela (desenhado em código: funciona também dentro do .exe)."""
     n = 32
-    img = tk_modulo.PhotoImage(width=n * escala, height=n * escala)
+    img = tk_modulo.PhotoImage(master=master, width=n * escala, height=n * escala)
     for x, y, cor in celulas_do_icone(n):
         img.put(cor, to=(x * escala, y * escala, (x + 1) * escala, (y + 1) * escala))
     return img

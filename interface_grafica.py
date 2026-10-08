@@ -22,12 +22,18 @@ A janela se adapta ao tamanho: as telas de preparação rolam quando não
 cabem; no jogo, a ficha vira um resumo de uma linha em janelas estreitas
 e a faixa da cena some em janelas baixas.
 
+Mesa (multijogador, protótipo): "Abrir uma mesa" na tela de título. Até 4
+personagens jogam a mesma história, um de cada vez, neste computador ou
+pelo navegador de outro aparelho da mesma rede (gm_estilistico/mesa.py e
+servidor_mesa.py).
+
 Uso:
     python interface_grafica.py                               # fluxo completo
     python interface_grafica.py --configurar                   # abre direto a configuração da IA
     python interface_grafica.py --modelo-ollama llama3:latest    # pula a escolha de modelo
     python interface_grafica.py --servidor-ia http://192.168.0.10:11434   # usa a IA de outro PC
     python interface_grafica.py --partida-rapida --estilo cyberpunk       # personagem aleatório
+    python interface_grafica.py --partida-rapida --estilo terror --mesa 3   # mesa com 3 personagens sorteados
     python interface_grafica.py --backend mock                 # offline, sem LLM
 
 Chamadas lentas (modelo, instalação) rodam em threads; o Tkinter não é
@@ -57,6 +63,7 @@ import sons
 import tema as temas
 from apresentacao import (
     MENSAGENS_FIM,
+    MENSAGENS_FIM_DA_MESA,
     dados_da_ficha,
     linhas_do_sistema,
     mudancas_do_turno,
@@ -84,8 +91,10 @@ from gm_estilistico.geracao import (
     BackendOpenAI,
     ErroDeBackend,
 )
+from gm_estilistico.mesa import MAX_JOGADORES, ErroDaMesa, Mesa
 from gm_estilistico.narrativa import GrafoDaJornada
-from gm_estilistico.sistemas import DESCRICOES_SISTEMAS, NOMES_SISTEMAS, TERROR, Teste
+from gm_estilistico.sistemas import DESCRICOES_SISTEMAS, FANTASIA, NOMES_SISTEMAS, TERROR, Teste
+from servidor_mesa import ServidorDaMesa
 
 # Abaixo do padrão do Ollama (0,8): texto mais previsível, com menos erros de conjugação.
 TEMPERATURA_DO_JOGO = 0.5
@@ -139,6 +148,12 @@ class AppGM:
         self.nome_backend = "—"
         self.divisao_gpu = ""
         self.loop: LoopDeJogo | None = None
+        self.mesa: Mesa | None = None  # multijogador: a mesa em preparação ou em jogo (None = um jogador)
+        self.rede: ServidorDaMesa | None = None  # a mesa aberta na rede local
+        self._redesenhar_mesa = None  # com a tela da mesa aberta: a função que a atualiza
+        self._espera_da_abertura = None  # (mesa) fecha a tela de espera da cena de abertura
+        self._inicio_do_turno = 0.0
+        self._rascunho = ""  # o que estava escrito quando o Mestre começou a escrever
         self.partida_ativa = False
         self.sistema = getattr(args, "estilo", None) or TERROR  # estilo da história em preparação
         self._estilo_escolhido: str | None = getattr(args, "estilo", None)  # None = ainda na tela de título
@@ -180,7 +195,7 @@ class AppGM:
 
         root.title(NOME_DO_JOGO)
         try:
-            self._icone = pixelart.icone_tk(tk)  # guardado: o Tk perde a imagem sem referência
+            self._icone = pixelart.icone_tk(tk, master=root)  # guardado: o Tk perde a imagem sem referência
             root.iconphoto(True, self._icone)
         except tk.TclError:
             pass  # sem ícone, o jogo abre do mesmo jeito
@@ -235,9 +250,21 @@ class AppGM:
         root.after(50, self._checar_fila)
 
     def fechar(self) -> None:
-        """Fecha a janela: o som ambiente (um processo auxiliar) para junto."""
+        """Fecha a janela: o som ambiente (um processo auxiliar) e a mesa na rede param junto."""
+        self._fechar_rede()
         self.som.encerrar()
         self.root.destroy()
+
+    @property
+    def ocupado(self) -> bool:
+        """Há trabalho em andamento (o modelo escrevendo, uma instalação): não é hora de trocar de tela."""
+        return bool(self.pendentes) or bool(self.mesa is not None and self.mesa.ocupada)
+
+    @property
+    def mesa_em_jogo(self) -> Mesa | None:
+        """A mesa cuja história está na tela do jogo (None: partida de um jogador, ou mesa ainda em preparação)."""
+        m = self.mesa
+        return m if (m is not None and m.agente is not None and self.loop is m.agente) else None
 
     def _ajustar_ambiente(self) -> None:
         """O laço de som ambiente acompanha o tema (e fica mudo no Modo leve ou com os sons desligados)."""
@@ -460,6 +487,7 @@ class AppGM:
         self._fechar_opcoes()
         self.tela_jogo.pack_forget()
         self.na_tela_jogo = False
+        self._redesenhar_mesa = None
         if self.tela_atual is not None:
             self.tela_atual.destroy()
         self.area = None
@@ -494,6 +522,9 @@ class AppGM:
 
     def mostrar_jogo(self) -> None:
         self._fechar_opcoes()
+        self._redesenhar_mesa = None
+        if self.mesa is not None and self.mesa_em_jogo is None and self.mesa.fase == "preparacao":
+            self._encerrar_mesa()  # voltou para a partida de um jogador: a mesa que estava sendo preparada some
         if self.tela_atual is not None:
             self.tela_atual.destroy()
             self.tela_atual = None
@@ -526,13 +557,26 @@ class AppGM:
         # --- rodapé: a ação do jogador
         self.rodape = self._pintar(tk.Frame(self.tela_jogo), bg="fundo")
         self.rodape.pack(fill="x", side="bottom", padx=14, pady=(0, 12))
-        self.botao_enviar = self._botao(self.rodape, "Enviar", self.enviar, principal=True, fixo=True)
+        # (mesa) de quem é a vez, e o que o anfitrião pode fazer além de agir
+        self.barra_da_mesa = self._pintar(tk.Frame(self.rodape), bg="fundo")
+        self.botao_mesa = self._botao(self.barra_da_mesa, "Mesa", self.abrir_mesa, fixo=True)
+        self.botao_mesa.pack(side="right")
+        self.botao_passar = self._botao(self.barra_da_mesa, "Passar a vez", self.passar_a_vez, fixo=True)
+        self.botao_passar.pack(side="right", padx=(0, 6))
+        self.botao_conversa = self._botao(self.barra_da_mesa, "Falar com a mesa", self.falar_com_a_mesa, fixo=True)
+        self.rotulo_da_vez = self._pintar(tk.Label(self.barra_da_mesa, text="", font=self.f["mono_negrito"], anchor="w"),
+                                          bg="fundo", fg="acento")
+        self.rotulo_da_vez.pack(side="left", fill="x", expand=True)
+        self._barra_da_mesa_visivel = False
+        self.linha_da_acao = self._pintar(tk.Frame(self.rodape), bg="fundo")
+        self.linha_da_acao.pack(fill="x", side="bottom")
+        self.botao_enviar = self._botao(self.linha_da_acao, "Enviar", self.enviar, principal=True, fixo=True)
         self.botao_enviar.configure(pady=7)
         self.botao_enviar.pack(side="right")
-        self.botao_ficha = self._botao(self.rodape, "Ficha", self.alternar_ficha, fixo=True)
+        self.botao_ficha = self._botao(self.linha_da_acao, "Ficha", self.alternar_ficha, fixo=True)
         self.botao_ficha.configure(pady=7)
         self.entrada = self._pintar(
-            EntradaComHistorico(self.rodape, font=self.f["serif"], relief="flat", highlightthickness=1),
+            EntradaComHistorico(self.linha_da_acao, font=self.f["serif"], relief="flat", highlightthickness=1),
             bg="painel", fg="texto", insertbackground="texto", disabledbackground="painel", disabledforeground="fraco",
             highlightbackground="borda", highlightcolor="ouro")
         self.entrada.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
@@ -576,6 +620,10 @@ class AppGM:
         self.log.tag_configure("marco", foreground=t.ouro, font=self.f["mono_negrito"])
         self.log.tag_configure("neutro", foreground=t.texto, font=self.f["mono"])
         self.log.tag_configure("motivo", foreground=t.fraco, font=self.f["pequena"])
+        # (mesa) de quem é a vez e a conversa fora do personagem
+        self.log.tag_configure("vez", foreground=t.fraco, font=self.f["pequena"], justify="center", spacing1=4)
+        self.log.tag_configure("conversa", foreground=t.texto, font=self.f["mono"], lmargin1=14, lmargin2=14)
+        self.log.tag_configure("conversa_autor", foreground=t.frio, font=self.f["mono_negrito"], lmargin1=14)
 
     # ------------------------------------------------ janela que se adapta ---
 
@@ -663,6 +711,9 @@ class AppGM:
     def _dados_da_ficha(self) -> dict | None:
         if not (self.partida_ativa and self.loop):
             return None
+        mesa = self.mesa_em_jogo
+        if mesa is not None and mesa.da_vez is not None:  # a ficha de quem está na vez, com os outros da mesa
+            return dados_da_ficha(self.loop.estado, grupo=mesa.grupo_de(mesa.da_vez.id), titulo_do_grupo="MESA")
         return dados_da_ficha(self.loop.estado)
 
     def _desenhar_ficha(self) -> None:
@@ -794,7 +845,7 @@ class AppGM:
             b.pack(side="right", padx=(6, 0))
         linha("Tela cheia (F11)", "alternar", self.alternar_tela_cheia)
         tk.Frame(painel, height=1, bg=t.borda).pack(fill="x", pady=8)
-        livre = self.na_tela_jogo and not self.pendentes
+        livre = self.na_tela_jogo and not self.ocupado
         for texto, comando, pode in (
                 ("Trocar modelo", self.trocar_modelo, livre and self.args.backend not in ("mock", "api")),
                 ("Configurar IA (instalar e baixar modelos)", self.abrir_configuracao, livre and self.args.backend == "ollama"),
@@ -942,7 +993,7 @@ class AppGM:
         return fechar
 
     def exportar_pdf(self) -> None:
-        if not (self.loop and self.loop.estado.historico_turnos) or self.pendentes:
+        if not (self.loop and self.loop.estado.historico_turnos) or self.ocupado:
             return
         try:
             from exportar_pdf import exportar_historia
@@ -988,7 +1039,7 @@ class AppGM:
     def _atualizar(self) -> None:
         divisao = f" ({self.divisao_gpu})" if self.divisao_gpu else ""
         tempo = f"  ·  último turno: {self.ultimo_tempo:.1f} s" if self.ultimo_tempo is not None else ""
-        ocupado = "  ·  trabalhando…" if self.pendentes else ""
+        ocupado = "  ·  trabalhando…" if self.ocupado else ""
         cota = ""
         if isinstance(self.gerador, BackendComCota):
             cota = f"  ·  energia do Mestre: {100 * self.gerador.restante // max(1, self.gerador.limite)}%"
@@ -998,24 +1049,62 @@ class AppGM:
         self._desenhar_ficha()
         if self._chave_da_faixa() != self._faixa_desenhada:
             self._desenhar_faixa()
-        pode_digitar = (self.na_tela_jogo and self.partida_ativa and not self.pendentes
-                        and not (estado and estado.fim_de_jogo))
-        esperando = bool(self.na_tela_jogo and self.partida_ativa and self.pendentes)
+        mesa = self.mesa_em_jogo
+        pode_digitar = (self.na_tela_jogo and self.partida_ativa and not self.ocupado
+                        and not (estado and estado.fim_de_jogo) and not (mesa and mesa.fim))
+        esperando = bool(self.na_tela_jogo and self.partida_ativa and self.ocupado)
         if esperando != self._esperando:
             self._esperando = esperando
             self.entrada.configure(state="normal")
-            self.entrada.delete(0, "end")
-            if esperando:
+            if esperando:  # (numa mesa, o anfitrião pode estar escrevendo a ação dele quando outro jogador age)
+                self._rascunho = self.entrada.get()
+                self.entrada.delete(0, "end")
                 self.entrada.insert(0, "O Mestre escreve…")
+            else:
+                self.entrada.delete(0, "end")
+                self.entrada.insert(0, self._rascunho)
+                self._rascunho = ""
         self.entrada.configure(state="normal" if pode_digitar else "disabled")
+        self._atualizar_barra_da_mesa(mesa, pode_digitar)
         self.botao_enviar.configure(state="normal" if pode_digitar else "disabled",
                                     text="Aguarde" if esperando else "Enviar")
-        livre = not self.pendentes
+        livre = not self.ocupado
         self.b["nova"].configure(state="normal" if livre and self.na_tela_jogo else "disabled")
         self.b["salvar"].configure(state="normal" if livre and self.na_tela_jogo and self.partida_ativa else "disabled")
         self.b["carregar"].configure(state="normal" if livre else "disabled")
         self.botao_ficha.configure(text="Fechar ficha" if self._ficha_flutuante else "Ficha",
                                    state="normal" if self.partida_ativa else "disabled")
+
+    def _atualizar_barra_da_mesa(self, mesa: Mesa | None, pode_digitar: bool) -> None:
+        """(mesa) A linha acima da ação: de quem é a vez, passar a vez, conversa e a tela da mesa."""
+        if (mesa is not None) != self._barra_da_mesa_visivel:
+            self._barra_da_mesa_visivel = mesa is not None
+            if mesa is not None:
+                self.barra_da_mesa.pack(fill="x", side="top", pady=(0, 6))
+            else:
+                self.barra_da_mesa.pack_forget()
+        if mesa is None:
+            return
+        j = mesa.da_vez
+        if mesa.fim:
+            texto = "A história desta mesa terminou."
+        elif j is None:
+            texto = ""
+        elif not j.remoto:
+            texto = f"Vez de {j.ficha.nome}" + (f"  ·  {len(mesa.vivos)} na mesa" if len(mesa.vivos) > 1 else "")
+        elif j.dono and j.conectado:
+            texto = f"Vez de {j.ficha.nome}  ·  {j.dono} joga pela rede (você pode jogar por ele aqui)"
+        else:
+            texto = f"Vez de {j.ficha.nome}  ·  sem jogador na rede: jogue por ele aqui ou passe a vez"
+        self.rotulo_da_vez.configure(text=texto)
+        self.botao_passar.configure(state="normal" if pode_digitar and len(mesa.vivos) > 1 else "disabled")
+        self.botao_mesa.configure(state="disabled" if self.ocupado else "normal")
+        com_rede = self.rede is not None
+        if com_rede != bool(self.botao_conversa.winfo_manager()):
+            if com_rede:
+                self.botao_conversa.pack(side="right", padx=(0, 6), before=self.rotulo_da_vez)
+            else:
+                self.botao_conversa.pack_forget()
 
     # ============================================================ início
 
@@ -1065,6 +1154,8 @@ class AppGM:
         self.nome_backend = nome
         if self.loop is not None:
             self.loop.gerador = gerador  # o estado do mundo continua o mesmo
+        if self.mesa is not None:
+            self.mesa.gerador = gerador
 
     def _fabrica(self, nome: str) -> BackendOllama:
         return BackendOllama(modelo=nome, host=self.servidor, num_predict=self.args.tokens_max,
@@ -1102,7 +1193,7 @@ class AppGM:
     # ================================================= configuração da IA
 
     def abrir_configuracao(self) -> None:
-        if not self.pendentes:
+        if not self.ocupado:
             self.tela_configuracao()
 
     def tela_configuracao(self) -> None:
@@ -1126,7 +1217,7 @@ class AppGM:
 
         self._rotulo(tela, "Modelo indicado por nível e alternativas (com o resultado da avaliação, quando houver):",
                      fonte="mono_negrito", quebra=True).pack(fill="x", pady=(10, 2))
-        escolha = tk.StringVar(value=self.nivel.modelo_indicado)
+        escolha = tk.StringVar(self.root, value=self.nivel.modelo_indicado)
         vistos: list[str] = []
         for nivel in sel.NIVEIS:
             marca = "   ← esta máquina" if nivel.nome == self.nivel.nome and not self.remoto else ""
@@ -1221,7 +1312,7 @@ class AppGM:
     # ============================================================ modelo
 
     def trocar_modelo(self) -> None:
-        if not self.pendentes:
+        if not self.ocupado:
             self.tela_modelo()
 
     def tela_modelo(self) -> None:
@@ -1247,7 +1338,7 @@ class AppGM:
             atual = self.gerador.modelo
         else:
             atual = None
-        escolha = tk.StringVar(value=atual or "")
+        escolha = tk.StringVar(self.root, value=atual or "")
 
         self._rotulo(tela, "MODELOS LOCAIS (Ollama — gratuitos, rodam neste computador)", fonte="mono_negrito",
                      fg=t.ouro, quebra=True).pack(fill="x", pady=(10, 2))
@@ -1264,7 +1355,7 @@ class AppGM:
         linha_chave = tk.Frame(tela, bg=t.fundo)
         linha_chave.pack(fill="x", pady=(6, 0))
         self._rotulo(linha_chave, "Chave de API:", fraco=True).pack(side="left")
-        chave = tk.StringVar(value=self.chave_api)
+        chave = tk.StringVar(self.root, value=self.chave_api)
         self._campo(linha_chave, chave, 40, show="•").pack(side="left", padx=8, ipady=3)
         self._rotulo(linha_chave, "(fica só na memória; não é salva)", fraco=True).pack(side="left")
         aviso = self._rotulo(tela, "", fg=t.erro, quebra=True)
@@ -1351,7 +1442,7 @@ class AppGM:
     # ============================================================ estilo
 
     def nova_partida(self) -> None:
-        if not self.pendentes:
+        if not self.ocupado:
             self._estilo_escolhido = None
             self.tela_inicio()
 
@@ -1364,7 +1455,10 @@ class AppGM:
     def tela_inicio(self) -> None:
         """Tela de título: o narrador antes da escolha; a cena, o personagem e as cores mudam com o estilo."""
         if self.args.partida_rapida and not self.partida_ativa:
-            self.tela_personagem()
+            if getattr(self.args, "mesa", 0) and self.mesa is None:
+                self.abrir_mesa(sorteados=self.args.mesa)
+            else:
+                self.tela_personagem()
             return
         escolhido = self._estilo_escolhido
         self._aplicar_tema(escolhido)
@@ -1421,6 +1515,11 @@ class AppGM:
         b_criar = self._botao(botoes, "Criar personagem", self.tela_personagem, principal=True)
         b_criar.configure(state="normal" if escolhido else "disabled")
         b_criar.pack(side="right")
+        # multijogador: vários personagens na mesma história (neste computador ou pela rede local)
+        em_andamento = self.mesa_em_jogo is not None
+        b_mesa = self._botao(botoes, "Mesa em andamento" if em_andamento else "Abrir uma mesa", self.abrir_mesa)
+        b_mesa.configure(state="normal" if (escolhido or em_andamento) else "disabled")
+        b_mesa.pack(side="right", padx=(0, 8))
         if self.partida_ativa:
             self._botao(botoes, "Voltar ao jogo", self.mostrar_jogo).pack(side="left", padx=(0, 8))
         self._botao(botoes, "Carregar partida salva", self.abrir_carregar).pack(side="left")
@@ -1428,10 +1527,14 @@ class AppGM:
 
     # ======================================================== personagem
 
-    def tela_personagem(self) -> None:
+    def tela_personagem(self, para_a_mesa: bool = False) -> None:
+        """para_a_mesa=True: o personagem criado senta-se à mesa (multijogador) em vez de começar uma partida."""
+        para_a_mesa = bool(para_a_mesa and self.mesa is not None)
+        if para_a_mesa:
+            self.sistema = self.mesa.sistema  # o estilo é o da mesa
         regras = pers.REGRAS[self.sistema]
         self._estilo_escolhido = self.sistema
-        if self.args.partida_rapida and not self.partida_ativa:
+        if self.args.partida_rapida and not self.partida_ativa and not para_a_mesa:
             d = regras.aleatorio()
             self._aplicar_tema(self.sistema)
             self.tela_cenario(regras.criar(**d), d["itens"])
@@ -1439,7 +1542,8 @@ class AppGM:
         self._aplicar_tema(self.sistema)
         tela = self._nova_tela(NOMES_SISTEMAS[self.sistema])
         t = self.t
-        self._rotulo(tela, "Criação de personagem", fonte="titulo").pack(anchor="w", pady=(0, 6))
+        self._rotulo(tela, "Novo personagem da mesa" if para_a_mesa else "Criação de personagem",
+                     fonte="titulo").pack(anchor="w", pady=(0, 6))
 
         # estilo da história: decide a ficha, as regras dos dados, os cenários e o prompt do Mestre
         estilos = tk.Frame(tela, bg=t.fundo)
@@ -1451,15 +1555,18 @@ class AppGM:
                 self.sistema = self._estilo_escolhido = chave
                 self.tela_personagem()
 
-        for chave, nome_estilo in NOMES_SISTEMAS.items():
-            b = self._botao(estilos, nome_estilo, lambda c=chave: trocar_sistema(c), principal=chave == self.sistema)
-            b.pack(side="left", padx=(8, 0))
+        if para_a_mesa:  # (o estilo de uma mesa não muda depois de aberta)
+            self._rotulo(estilos, NOMES_SISTEMAS[self.sistema], fonte="mono_negrito", fg=t.acento).pack(side="left", padx=(8, 0))
+        else:
+            for chave, nome_estilo in NOMES_SISTEMAS.items():
+                b = self._botao(estilos, nome_estilo, lambda c=chave: trocar_sistema(c), principal=chave == self.sistema)
+                b.pack(side="left", padx=(8, 0))
         self._rotulo(tela, DESCRICOES_SISTEMAS[self.sistema], fraco=True, quebra=True).pack(fill="x", pady=(4, 8))
 
         identidade = self._cartao(tela)
         identidade.pack(fill="x")
         identidade.columnconfigure(1, weight=1)
-        nome, conceito = tk.StringVar(), tk.StringVar()
+        nome, conceito = tk.StringVar(self.root), tk.StringVar(self.root)
         for linha, (texto, var) in enumerate((("Nome", nome), ("Conceito (opcional)", conceito))):
             self._rotulo(identidade, texto, fraco=True).grid(row=linha, column=0, sticky="w", pady=2, padx=(0, 10))
             campo = self._campo(identidade, var, 34)
@@ -1486,7 +1593,7 @@ class AppGM:
         caixa_historia.bind("<KeyRelease>", contar)
         contar()
 
-        classe = tk.StringVar(value="")
+        classe = tk.StringVar(self.root, value="")
         atributos = regras.iniciais()
         botoes_de_classe: dict[str, tk.Button] = {}
         if regras.classes:
@@ -1564,7 +1671,7 @@ class AppGM:
 
         self._rotulo(col_itens, f"ITENS INICIAIS (escolha {regras.n_itens})", fonte="mono_negrito", fg=t.ouro).grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
-        itens_vars = {i: tk.BooleanVar(value=False) for i in regras.itens}
+        itens_vars = {i: tk.BooleanVar(self.root, value=False) for i in regras.itens}
         for n, item in enumerate(regras.itens):
             self._escolha(col_itens, itens_vars[item], True, item, comando=lambda: atualizar(), forma="caixa",
                           fonte="mono").grid(row=1 + n // 2, column=n % 2, sticky="we", padx=(0, 6), pady=1)
@@ -1609,23 +1716,35 @@ class AppGM:
             except ValueError:
                 atualizar()
                 return
+            if para_a_mesa:
+                try:
+                    self.mesa.adicionar(ficha, escolhidos())
+                except ErroDaMesa as erro:  # (um nome que já está na mesa, mesa cheia)
+                    problemas.configure(text=str(erro)[:1].upper() + str(erro)[1:] + ".")
+                    return
+                self.tela_mesa()
+                return
             self.tela_cenario(ficha, escolhidos())
 
         botoes = tk.Frame(tela, bg=t.fundo)
         botoes.pack(fill="x", pady=(10, 0))
-        b_criar = self._botao(botoes, "Criar personagem", criar, principal=True)
+        b_criar = self._botao(botoes, "Sentar à mesa" if para_a_mesa else "Criar personagem", criar, principal=True)
         b_criar.pack(side="right")
         self._botao(botoes, "Aleatório", aleatorio).pack(side="right", padx=8)
-        self._botao(botoes, "Voltar", self.tela_inicio).pack(side="left")
-        if self.partida_ativa:
-            self._botao(botoes, "Voltar ao jogo", self.mostrar_jogo).pack(side="left", padx=(8, 0))
-        self._botao(botoes, "Carregar partida salva", self.abrir_carregar).pack(side="left", padx=8)
+        if para_a_mesa:
+            self._botao(botoes, "Voltar à mesa", self.tela_mesa).pack(side="left")
+        else:
+            self._botao(botoes, "Voltar", self.tela_inicio).pack(side="left")
+            if self.partida_ativa:
+                self._botao(botoes, "Voltar ao jogo", self.mostrar_jogo).pack(side="left", padx=(8, 0))
+            self._botao(botoes, "Carregar partida salva", self.abrir_carregar).pack(side="left", padx=8)
         nome.trace_add("write", lambda *_: atualizar())
         atualizar()
 
     # =========================================================== cenário
 
-    def tela_cenario(self, ficha: FichaPersonagem, itens: list[str]) -> None:
+    def tela_cenario(self, ficha: FichaPersonagem, itens: list[str], para_a_mesa: bool = False) -> None:
+        """para_a_mesa=True: `ficha` é a do primeiro personagem da mesa (a história dele dá os ganchos)."""
         tela = self._nova_tela(NOMES_SISTEMAS[ficha.sistema])
         t = self.t
         self._rotulo(tela, "Onde a história começa?", fonte="titulo").pack(anchor="w")
@@ -1634,16 +1753,22 @@ class AppGM:
         lista = tk.Frame(tela, bg=t.fundo)
         lista.pack(fill="x")
         escolha = EscolhaDeCenario(self.gerador, historia_personagem=ficha.historia, sistema=ficha.sistema)
-        selecionado = tk.IntVar(value=0)
+        selecionado = tk.IntVar(self.root, value=0)
 
         botoes = tk.Frame(tela, bg=t.fundo)
         botoes.pack(fill="x", pady=(14, 0))
-        b_comecar = self._botao(botoes, "Começar", lambda: self.iniciar_partida(
-            ficha, itens, escolha.escolher(selecionado.get())), principal=True)
+        def comecar() -> None:
+            cenario = escolha.escolher(selecionado.get())
+            if para_a_mesa:
+                self.iniciar_mesa(cenario)
+            else:
+                self.iniciar_partida(ficha, itens, cenario)
+
+        b_comecar = self._botao(botoes, "Começar", comecar, principal=True)
         b_comecar.pack(side="right")
         b_rolar = self._botao(botoes, "Rolar de novo", lambda: gerar(True))
         b_rolar.pack(side="right", padx=8)
-        self._botao(botoes, "Voltar", self.tela_personagem).pack(side="left")
+        self._botao(botoes, "Voltar", self.tela_mesa if para_a_mesa else self.tela_personagem).pack(side="left")
 
         def mostrar(opcoes, _s) -> None:
             if not lista.winfo_exists():
@@ -1656,7 +1781,8 @@ class AppGM:
                     fill="x", pady=4)
             reserva = ("  (parte das opções veio da reserva: o modelo não respondeu no formato esperado)"
                        if escolha.usou_reserva else "")
-            aviso.configure(text="Escolha o cenário (decisão do jogador principal)." + reserva)
+            aviso.configure(text=("Escolha o cenário da mesa (decisão do anfitrião)." if para_a_mesa else
+                                  "Escolha o cenário (decisão do jogador principal).") + reserva)
             b_comecar.configure(state="normal")
             b_rolar.configure(text=f"Rolar de novo ({escolha.rerolagens_restantes} restante(s))",
                               state="normal" if escolha.rerolagens_restantes > 0 else "disabled")
@@ -1679,24 +1805,382 @@ class AppGM:
 
         gerar()
 
+    # ================================================================ mesa
+    # Multijogador (protótipo). As regras ficam em gm_estilistico/mesa.py; aqui estão a tela da mesa, a
+    # ligação com a rede local (servidor_mesa.py) e a passagem dos eventos da mesa para a tela do jogo.
+
+    def _ligar_mesa(self, mesa: Mesa) -> Mesa:
+        """Os eventos da mesa nascem em outras threads (o modelo, a rede): entram na fila da janela."""
+        mesa.ao_evento = lambda evento, m=mesa: self._na_janela(self._evento_da_mesa, m, evento)
+        return mesa
+
+    def abrir_mesa(self, sorteados: int = 0) -> None:
+        """A tela da mesa: a que está em jogo ou, se não há nenhuma, uma nova no estilo escolhido."""
+        if self.ocupado:
+            return
+        if self.mesa is None:
+            if not self._estilo_escolhido:
+                return
+            self.mesa = self._ligar_mesa(Mesa(self.gerador, self._estilo_escolhido))
+            for _ in range(min(sorteados, MAX_JOGADORES)):
+                self._sortear_para_a_mesa()
+        self.tela_mesa()
+
+    def _sortear_para_a_mesa(self) -> str:
+        """Senta à mesa um personagem sorteado; devolve a mensagem de erro ('' se deu certo)."""
+        regras = pers.REGRAS[self.mesa.sistema]
+        erro = ""
+        for _ in range(12):  # (os nomes sorteados são poucos: tenta de novo se já houver um igual na mesa)
+            d = regras.aleatorio()
+            try:
+                self.mesa.adicionar(regras.criar(**d), d["itens"])
+                return ""
+            except ErroDaMesa as recusa:
+                erro = str(recusa)
+                if "já existe" not in erro:
+                    break
+        return erro
+
+    def _fechar_rede(self) -> None:
+        rede, self.rede = self.rede, None
+        if rede is not None:
+            try:
+                rede.parar()
+            except OSError:
+                pass
+
+    def _encerrar_mesa(self) -> None:
+        """Fecha a rede e esquece a mesa. Se a história dela estava na tela do jogo, a partida acaba."""
+        mesa = self.mesa
+        if mesa is None:
+            return
+        em_jogo = self.mesa_em_jogo is mesa
+        self._fechar_rede()
+        mesa.ao_evento = None
+        self.mesa = None
+        self._espera_da_abertura = None
+        if em_jogo:
+            self.loop = None
+            self.partida_ativa = False
+
+    def tela_mesa(self, aviso: str = "") -> None:
+        mesa = self.mesa
+        if mesa is None:
+            self.tela_inicio()
+            return
+        self.sistema = self._estilo_escolhido = mesa.sistema
+        self._aplicar_tema(mesa.sistema)
+        tela = self._nova_tela(f"Mesa · {NOMES_SISTEMAS[mesa.sistema]}")
+        t = self.t
+        self._rotulo(tela, "Mesa de jogo", fonte="titulo").pack(anchor="w")
+        self._rotulo(tela, f"Até {MAX_JOGADORES} personagens na mesma história, um de cada vez. Cada um tem a sua ficha, o "
+                     "seu inventário e a sua reputação; o lugar, a jornada e a memória são da mesa, e o grupo anda junto. "
+                     "Protótipo: as regras estão cobertas por testes, mas a narração com vários personagens ainda não "
+                     "foi medida com um modelo de verdade.", fraco=True, quebra=True).pack(fill="x", pady=(4, 8))
+        erro = self._rotulo(tela, aviso, fg=t.erro, quebra=True)
+        erro.pack(fill="x")
+        botoes = tk.Frame(tela, bg=t.fundo)  # (no alto: começar e voltar ficam à vista mesmo em janelas baixas)
+        botoes.pack(fill="x", pady=(0, 10))
+
+        cartao = self._cartao(tela)
+        cartao.pack(fill="x")
+        titulo_da_lista = self._rotulo(cartao, "", fonte="mono_negrito", fg=t.ouro)
+        titulo_da_lista.pack(anchor="w")
+        lista = tk.Frame(cartao, bg=t.painel)
+        lista.pack(fill="x", pady=(6, 0))
+        linha_criar = tk.Frame(cartao, bg=t.painel)
+        linha_criar.pack(fill="x", pady=(8, 0))
+
+        cartao_rede = self._cartao(tela)
+        cartao_rede.pack(fill="x", pady=(8, 0))
+        self._rotulo(cartao_rede, "JOGAR PELA REDE (celular ou outro computador no mesmo Wi-Fi)", fonte="mono_negrito",
+                     fg=t.ouro).pack(anchor="w")
+        corpo_rede = tk.Frame(cartao_rede, bg=t.painel)
+        corpo_rede.pack(fill="x", pady=(6, 0))
+
+        confirmar = {"encerrar": False}
+
+        def avisar(texto: str = "") -> None:
+            if erro.winfo_exists():
+                erro.configure(text=(texto[:1].upper() + texto[1:] + ".") if texto else "")
+
+        def tentar(acao) -> None:
+            """Uma ação do anfitrião sobre a mesa: o que ela recusar aparece no aviso."""
+            try:
+                acao()
+                avisar()
+            except (ErroDaMesa, OSError) as recusa:
+                avisar(str(recusa))
+            desenhar()
+
+        def sortear() -> None:
+            avisar(self._sortear_para_a_mesa())
+            desenhar()
+
+        def ligar_rede() -> None:
+            rede = ServidorDaMesa(mesa)
+            rede.iniciar()  # (OSError se nenhuma porta abrir: aparece no aviso)
+            self.rede = rede
+
+        def encerrar() -> None:
+            if not confirmar["encerrar"]:  # (sem janelas de confirmação: o segundo clique confirma)
+                confirmar["encerrar"] = True
+                desenhar()
+                return
+            self._encerrar_mesa()
+            self.tela_inicio()
+
+        def voltar() -> None:
+            if self.mesa_em_jogo is not None:
+                self.mostrar_jogo()
+            else:
+                self._encerrar_mesa()
+                self.tela_inicio()
+
+        def quem_joga(j) -> str:
+            if j.fim:
+                return "fora da história"
+            if not j.remoto:
+                return "neste computador"
+            if not j.dono:
+                return "à espera de alguém da rede"
+            return f"pela rede: {j.dono}" + ("" if j.conectado else " (fora da rede)")
+
+        def desenhar() -> None:
+            if self.mesa is not mesa or not lista.winfo_exists():
+                return
+            em_jogo = mesa.fase != "preparacao"
+            titulo_da_lista.configure(text=f"PERSONAGENS ({len(mesa.jogadores)} de {MAX_JOGADORES})")
+            for quadro in (lista, linha_criar, corpo_rede, botoes):
+                for w in quadro.winfo_children():
+                    w.destroy()
+            if not mesa.jogadores:
+                self._rotulo(lista, "Ninguém à mesa ainda. Crie um personagem aqui ou abra a mesa na rede.",
+                             fraco=True).pack(anchor="w")
+            for j in mesa.jogadores:
+                f = j.ficha
+                linha = tk.Frame(lista, bg=t.painel)
+                linha.pack(fill="x", pady=3)
+                self._botao(linha, "Remover", lambda pid=j.id: tentar(lambda: mesa.remover(pid))).pack(side="right")
+                if self.rede is not None and not j.fim:
+                    rede = self.rede
+                    if j.remoto:
+                        self._botao(linha, "Trazer para este PC",
+                                    lambda pid=j.id: tentar(lambda: rede.devolver_ao_anfitriao(pid))).pack(side="right", padx=(0, 6))
+                    else:
+                        self._botao(linha, "Deixar para a rede",
+                                    lambda pid=j.id: tentar(lambda: rede.liberar_para_a_rede(pid))).pack(side="right", padx=(0, 6))
+                textos = tk.Frame(linha, bg=t.painel)
+                textos.pack(side="left", fill="x", expand=True)
+                da_vez = em_jogo and not mesa.fim and j is mesa.da_vez
+                self._rotulo(textos, f.nome + ("  · na vez" if da_vez else ""), fonte="serif_negrito",
+                             fg=t.fraco if j.fim else (t.acento if da_vez else t.texto)).pack(anchor="w")
+                vida = f"{'PV' if f.sistema == FANTASIA else 'Vida'} {f.vida}/{f.vida_max}"
+                detalhe = "  ·  ".join(x for x in (f.nome_da_classe or f.conceito, vida, quem_joga(j)) if x)
+                self._rotulo(textos, detalhe, fraco=True).pack(anchor="w")
+
+            cheia = len(mesa.jogadores) >= MAX_JOGADORES or mesa.fase == "fim"
+            b = self._botao(linha_criar, "Criar personagem neste computador", lambda: self.tela_personagem(para_a_mesa=True))
+            b.configure(state="disabled" if cheia else "normal")
+            b.pack(side="left")
+            b = self._botao(linha_criar, "Sortear um personagem", sortear)
+            b.configure(state="disabled" if cheia else "normal")
+            b.pack(side="left", padx=(8, 0))
+
+            if self.rede is None:
+                self._rotulo(corpo_rede, "Os amigos entram pelo navegador, sem instalar nada: o jogo e o modelo continuam "
+                             "neste computador. Na primeira vez, o Windows pergunta se o programa pode ser acessado pela "
+                             "rede: marque “Redes privadas” e permita.", fraco=True, quebra=True, desconto=40).pack(fill="x")
+                self._botao(corpo_rede, "Abrir a mesa na rede", lambda: tentar(ligar_rede)).pack(anchor="w", pady=(8, 0))
+            else:
+                rede = self.rede
+                lado = tk.Frame(corpo_rede, bg=t.painel)
+                lado.pack(side="right", anchor="n", padx=(12, 0))
+                self._desenhar_qr(lado, rede.endereco_com_codigo)
+                self._rotulo(corpo_rede, "No navegador do outro aparelho, abra:", fraco=True).pack(anchor="w")
+                self.rotulo_do_endereco = self._rotulo(corpo_rede, rede.endereco, fonte="titulo", fg=t.acento)
+                self.rotulo_do_endereco.pack(anchor="w")
+                self._rotulo(corpo_rede, "e digite o código da mesa:", fraco=True).pack(anchor="w", pady=(6, 0))
+                self.rotulo_do_codigo = self._rotulo(corpo_rede, rede.codigo, fonte="titulo", fg=t.ouro)
+                self.rotulo_do_codigo.pack(anchor="w")
+                na_rede = ", ".join(
+                    f"{p['nome']}" + ("" if p["presente"] else " (fora)") for p in rede.presentes()) or "ninguém ainda"
+                self._rotulo(corpo_rede, f"Na rede agora: {na_rede}", fraco=True, quebra=True, desconto=220).pack(
+                    fill="x", pady=(6, 0))
+                self._rotulo(corpo_rede, "Pelo celular: aponte a câmera para o código ao lado. Só funciona dentro da "
+                             "mesma rede; não abra a porta no roteador.", fraco=True, quebra=True, desconto=220).pack(
+                    fill="x", pady=(2, 0))
+                self._botao(corpo_rede, "Fechar a rede", lambda: tentar(self._fechar_rede)).pack(anchor="w", pady=(8, 0))
+
+            if em_jogo:
+                self._botao(botoes, "Voltar ao jogo", voltar, principal=True).pack(side="right")
+                self._botao(botoes, "Clique de novo para encerrar a mesa" if confirmar["encerrar"] else "Encerrar esta mesa",
+                            encerrar).pack(side="left")
+            else:
+                b = self._botao(botoes, "Escolher o cenário e começar", lambda: self.tela_cenario(
+                    mesa.jogadores[0].ficha, mesa.jogadores[0].inventario, para_a_mesa=True), principal=True)
+                b.configure(state="normal" if mesa.jogadores and not self.ocupado else "disabled")
+                b.pack(side="right")
+                self._botao(botoes, "Voltar", voltar).pack(side="left")
+
+        desenhar()
+        self._redesenhar_mesa = desenhar  # (os eventos da mesa — alguém entrou pela rede — atualizam esta tela)
+
+    def _desenhar_qr(self, pai, texto: str) -> None:
+        """O endereço da mesa como código QR (preto no branco: é o que as câmeras leem melhor)."""
+        try:
+            import qr
+            matriz = qr.matriz(texto)
+        except Exception:  # sem o QR, o endereço escrito continua na tela
+            return
+        ponto, margem = 4, 4
+        lado = (len(matriz) + 2 * margem) * ponto
+        cv = tk.Canvas(pai, width=lado, height=lado, bg="#ffffff", highlightthickness=0)
+        cv.pack()
+        for y, linha in enumerate(matriz):
+            for x, escuro in enumerate(linha):
+                if escuro:
+                    x0, y0 = (x + margem) * ponto, (y + margem) * ponto
+                    cv.create_rectangle(x0, y0, x0 + ponto, y0 + ponto, fill="#000000", outline="")
+        self.qr_da_mesa = cv
+
+    def iniciar_mesa(self, cenario: Cenario) -> None:
+        mesa = self.mesa
+        aviso_modelo = self._gerador_do_estilo(mesa.sistema)
+        mesa.gerador = self.gerador
+        try:
+            mesa.iniciar(cenario)  # (a cena chega no evento "abertura")
+        except ErroDaMesa as recusa:
+            self.tela_mesa(aviso=str(recusa))
+            return
+        self.loop = mesa.agente
+        self.partida_ativa = True
+        self.sistema = self._estilo_escolhido = mesa.sistema
+        self.ultimo_tempo = None
+        self._inicio_do_turno = time.perf_counter()
+        self._limpar_log()
+        self.mostrar_jogo()
+        self._escrever(cenario.titulo, "titulo")
+        if aviso_modelo:
+            self._escrever(aviso_modelo, "sistema")
+        self._espera_da_abertura = self._mostrar_carregando("Preparando a cena de abertura")
+
+    def _evento_da_mesa(self, mesa: Mesa, ev: dict) -> None:
+        """Um evento da mesa, já na thread da janela (ver gm_estilistico/mesa.py para a lista de eventos)."""
+        if mesa is not self.mesa:
+            return  # de uma mesa que já foi encerrada
+        tipo = ev["tipo"]
+        if self._redesenhar_mesa is not None:
+            self._redesenhar_mesa()
+        if self.mesa_em_jogo is None:
+            if tipo == "erro" and self._espera_da_abertura is not None:
+                # a cena de abertura falhou (o modelo não respondeu): a mesa voltou para a preparação
+                self._espera_da_abertura()
+                self._espera_da_abertura = None
+                self.loop, self.partida_ativa = None, False
+                self._som("erro")
+                self.tela_mesa(aviso=f"o Mestre não conseguiu abrir a cena: {ev['texto']}")
+            return
+        if tipo == "abertura":
+            if self._espera_da_abertura is not None:
+                self._espera_da_abertura()
+                self._espera_da_abertura = None
+            self.ultimo_tempo = time.perf_counter() - self._inicio_do_turno
+            self._som("abertura")
+            self._escrever(ev["narrativa"], "narrativa", falar=True)
+        elif tipo == "acao":
+            self._terminar_digitacao()
+            self._inicio_do_turno = time.perf_counter()
+            quem = f"[{ev['nome']}] " if len(mesa.jogadores) > 1 else ""
+            self._escrever(f"> {quem}{ev['texto']}", "jogador")
+            if ev["testes"]:
+                self._mostrar_dado(ev["testes"][0])  # o dado gira enquanto o modelo escreve
+            else:
+                self._som("enviar")
+        elif tipo == "turno":
+            self.ultimo_tempo = time.perf_counter() - self._inicio_do_turno
+            turno = ev["turno"]
+            self._mostrar_turno(turno)
+            self._sons_do_turno(turno, ev["fim_do_personagem"] or None)
+            if ev["fim_do_personagem"]:
+                self._escrever(MENSAGENS_FIM[ev["fim_do_personagem"]].format(nome=ev["nome"]), "titulo")
+        elif tipo == "vez":
+            if len(mesa.jogadores) > 1:
+                self._escrever(f"—  vez de {ev['nome']}  —", "vez")
+                self._som("vez")
+            self._focar_entrada()
+        elif tipo == "sistema":
+            self._escrever(f"[mesa] {ev['texto']}", "sistema")
+        elif tipo == "conversa":
+            self._escrever([(f"{ev['autor']}: ", "conversa_autor"), (ev["texto"], "conversa")], "conversa")
+            self._som("mensagem")
+        elif tipo == "erro":
+            self._falha_padrao(ev["texto"])
+            self._focar_entrada()
+        elif tipo == "fim":
+            if ev["motivo"] == "concluida":
+                self._som("vitoria")
+            self._escrever(MENSAGENS_FIM_DA_MESA.get(ev["motivo"], "Fim."), "titulo")
+            self._escrever("[fim de jogo — clique em Nova partida]", "estado")
+        self._atualizar()
+
+    def _enviar_na_mesa(self) -> None:
+        """A ação de quem está na vez, escrita no computador do anfitrião (a dele ou a de quem ele joga)."""
+        mesa = self.mesa_em_jogo
+        if self.ocupado or not self.na_tela_jogo or mesa.fim:
+            return
+        texto = self.entrada.get().strip()
+        if not texto:
+            return
+        try:
+            mesa.enviar(None, texto)  # (o que foi escrito e o resultado voltam como eventos, para todos)
+        except ErroDaMesa as recusa:
+            self._escrever(f"[mesa] {str(recusa)[:1].upper()}{str(recusa)[1:]}.", "erro")
+            return
+        self.entrada.lembrar(texto)
+        self.entrada.delete(0, "end")
+        self._atualizar()
+
+    def passar_a_vez(self) -> None:
+        mesa = self.mesa_em_jogo
+        if mesa is None or self.ocupado:
+            return
+        try:
+            mesa.passar()
+        except ErroDaMesa as recusa:
+            self._escrever(f"[mesa] {str(recusa)[:1].upper()}{str(recusa)[1:]}.", "erro")
+
+    def falar_com_a_mesa(self) -> None:
+        """Manda o que está escrito como conversa (fora do personagem): todos leem, o modelo não."""
+        mesa = self.mesa_em_jogo
+        texto = self.entrada.get().strip()
+        if mesa is None or not texto or self._esperando:
+            return
+        mesa.conversar("Anfitrião", texto)
+        self.entrada.delete(0, "end")
+
     # ================================================ salvar / carregar
 
     def salvar_partida(self) -> None:
-        if not (self.partida_ativa and self.loop) or self.pendentes or not self.na_tela_jogo:
+        if not (self.partida_ativa and self.loop) or self.ocupado or not self.na_tela_jogo:
             return
-        PASTA_PARTIDAS.mkdir(parents=True, exist_ok=True)
-        nome = "".join(c for c in self.loop.estado.ficha.nome if c.isalnum()) or "partida"
-        caminho = PASTA_PARTIDAS / f"{nome}_{datetime.now():%Y%m%d_%H%M%S}.json"
+        mesa = self.mesa_em_jogo
+        if mesa is not None:  # a mesa inteira num arquivo só (ver Mesa.salvar)
+            nome = "mesa_" + "_".join("".join(c for c in j.ficha.nome.split()[0] if c.isalnum()) for j in mesa.jogadores)
+        else:
+            nome = "".join(c for c in self.loop.estado.ficha.nome if c.isalnum()) or "partida"
+        caminho = PASTA_PARTIDAS / f"{nome[:60]}_{datetime.now():%Y%m%d_%H%M%S}.json"
         try:
-            self.loop.estado.salvar(caminho)
-        except OSError as erro:
+            PASTA_PARTIDAS.mkdir(parents=True, exist_ok=True)
+            (mesa.salvar if mesa is not None else self.loop.estado.salvar)(caminho)
+        except (OSError, ErroDaMesa) as erro:
             self._falha_padrao(f"Não consegui salvar: {erro}")
             return
         self._som("salvar")
-        self._escrever(f"[partida salva em {caminho}]", "estado")
+        self._escrever(f"[{'mesa' if mesa is not None else 'partida'} salva em {caminho}]", "estado")
 
     def abrir_carregar(self) -> None:
-        if self.pendentes:
+        if self.ocupado:
             return
         tela = self._nova_tela()
         t = self.t
@@ -1715,9 +2199,15 @@ class AppGM:
             cenario = estado.cenario.titulo if estado.cenario else "—"
             linha = self._cartao(tela)
             linha.pack(fill="x", pady=3)
-            self._botao(linha, "Continuar", lambda e=estado: self.continuar_partida(e), principal=True).pack(side="right")
+            da_mesa = Mesa.nomes_no_arquivo(arquivo)  # None = partida de um jogador
+            if da_mesa:
+                self._botao(linha, "Continuar", lambda a=arquivo: self.continuar_mesa(a), principal=True).pack(side="right")
+                quem = "Mesa: " + ", ".join(n.split()[0] for n in da_mesa)
+            else:
+                self._botao(linha, "Continuar", lambda e=estado: self.continuar_partida(e), principal=True).pack(side="right")
+                quem = estado.ficha.nome
             estilo = NOMES_SISTEMAS.get(estado.ficha.sistema, estado.ficha.sistema)
-            self._rotulo(linha, f"{estado.ficha.nome} · {cenario}", fonte="serif_negrito",
+            self._rotulo(linha, f"{quem} · {cenario}", fonte="serif_negrito",
                          fg=temas.tema_de(estado.ficha.sistema).acento).pack(anchor="w")
             self._rotulo(linha, f"{estilo} · {len(estado.historico_turnos)} turnos · {quando}", fraco=True).pack(anchor="w")
         if not mostradas:
@@ -1729,12 +2219,18 @@ class AppGM:
 
     def continuar_partida(self, estado: EstadoDoMundo) -> None:
         """Retoma uma partida salva: a memória de longo prazo vem junto (histórico completo)."""
+        self._encerrar_mesa()
         self.loop = criar_agente(self.args.agente, gerador=self.gerador, estado=estado, jornada=GrafoDaJornada())
         self.partida_ativa = True
         self.sistema = self._estilo_escolhido = estado.ficha.sistema
         self.ultimo_tempo = None
         self._limpar_log()
         self.mostrar_jogo()
+        self._reescrever_historico(estado)
+        self._escrever("[partida carregada — continue de onde parou]", "estado")
+
+    def _reescrever_historico(self, estado: EstadoDoMundo) -> None:
+        """Ao carregar: os últimos turnos voltam para a tela (numa mesa, com o nome de quem agiu)."""
         if estado.cenario:
             self._escrever(estado.cenario.titulo, "titulo")
         anteriores = estado.historico_turnos[-15:]
@@ -1743,11 +2239,33 @@ class AppGM:
                            "sistema")
         for t in anteriores:
             if t["entrada"] != "(abertura)":
-                self._escrever(f"> {t['entrada']}", "jogador")
+                quem = f"[{t['nome']}] " if t.get("nome") and self.mesa_em_jogo is not None else ""
+                self._escrever(f"> {quem}{t['entrada']}", "jogador")
             for teste in t.get("testes", []):
                 self._escrever(f"[dados] {Teste(**teste).descricao()}", "dado")
             self._escrever(t["narrativa"], "narrativa")
-        self._escrever("[partida carregada — continue de onde parou]", "estado")
+
+    def continuar_mesa(self, arquivo: Path) -> None:
+        """Retoma uma mesa salva. Quem jogava pela rede precisa entrar de novo (Mesa > abrir na rede)."""
+        try:
+            mesa = Mesa.carregar(arquivo, self.gerador)
+        except (ErroDaMesa, OSError, ValueError, KeyError, TypeError) as erro:
+            self._falha_padrao(f"Não consegui carregar a mesa: {erro}")
+            return
+        self._encerrar_mesa()
+        self.mesa = self._ligar_mesa(mesa)
+        self.loop = mesa.agente
+        self.partida_ativa = True
+        self.sistema = self._estilo_escolhido = mesa.sistema
+        self.ultimo_tempo = None
+        self._limpar_log()
+        self.mostrar_jogo()
+        self._reescrever_historico(mesa.estado)
+        if mesa.fim:
+            self._escrever(MENSAGENS_FIM_DA_MESA.get(mesa.fim, "Fim."), "titulo")
+        else:
+            self._escrever(f"[mesa carregada — vez de {mesa.da_vez.ficha.nome}. Quem jogava pela rede entra de novo "
+                           "pelo botão Mesa.]", "estado")
 
     # ============================================================== jogo
 
@@ -1776,6 +2294,7 @@ class AppGM:
         return f"[estilo: usando o modelo ajustado {lora} (LoRA sobre {base.modelo})]"
 
     def iniciar_partida(self, ficha: FichaPersonagem, itens: list[str], cenario: Cenario) -> None:
+        self._encerrar_mesa()
         aviso_modelo = self._gerador_do_estilo(ficha.sistema)
         estado = EstadoDoMundo(ficha=ficha, inventario_jogador=list(itens))
         self.loop = criar_agente(self.args.agente, gerador=self.gerador, estado=estado, jornada=GrafoDaJornada())
@@ -1802,7 +2321,10 @@ class AppGM:
         self._em_segundo_plano(self.loop.iniciar_cenario, (cenario,), abertura, falhou)
 
     def enviar(self) -> None:
-        if self.pendentes or not self.partida_ativa or not self.na_tela_jogo or self.loop.estado.fim_de_jogo:
+        if self.mesa_em_jogo is not None:
+            self._enviar_na_mesa()
+            return
+        if self.ocupado or not self.partida_ativa or not self.na_tela_jogo or self.loop.estado.fim_de_jogo:
             return
         texto = self.entrada.get().strip()
         if not texto:
@@ -1821,6 +2343,16 @@ class AppGM:
 
     def _turno_concluido(self, turno, segundos) -> None:
         self.ultimo_tempo = segundos
+        self._mostrar_turno(turno)
+        fim = self.loop.estado.fim_de_jogo
+        self._sons_do_turno(turno, fim)
+        if fim:
+            self._escrever(MENSAGENS_FIM[fim].format(nome=self.loop.estado.ficha.nome), "titulo")
+            self._escrever("[fim de jogo — clique em Nova partida]", "estado")
+        self._focar_entrada()
+
+    def _mostrar_turno(self, turno) -> None:
+        """Escreve no registro o que o turno trouxe: dados, narração, o que as regras fizeram e as mudanças."""
         if isinstance(self.gerador, BackendComCota):
             gravar_config(self.config)
         for t in getattr(turno, "testes", []):
@@ -1844,17 +2376,10 @@ class AppGM:
                 if motivo:
                     pedacos.append((f" ({motivo})", "motivo"))
             self._escrever(pedacos, "estado")
-        self._sons_do_turno(turno)
-        fim = self.loop.estado.fim_de_jogo
-        if fim:
-            self._escrever(MENSAGENS_FIM[fim].format(nome=self.loop.estado.ficha.nome), "titulo")
-            self._escrever("[fim de jogo — clique em Nova partida]", "estado")
-        self._focar_entrada()
 
-    def _sons_do_turno(self, turno) -> None:
+    def _sons_do_turno(self, turno, fim: str | None = None) -> None:
         """Um som por turno, para o que mais pesa nele (a ficha, a reputação, a história)."""
         campos = {u.get("campo"): u.get("valor") for u in turno.atualizacoes_aplicadas}
-        fim = self.loop.estado.fim_de_jogo if self.loop else None
         if fim == "concluida":
             self._som("vitoria")
         elif fim:
@@ -1899,6 +2424,8 @@ def main() -> None:
                         help="estilo da história já escolhido (com --partida-rapida, o do personagem sorteado)")
     parser.add_argument("--leve", action="store_true",
                         help="Modo leve: sem animações, digitação e sons (para PCs mais fracos)")
+    parser.add_argument("--mesa", type=int, default=0, choices=range(0, MAX_JOGADORES + 1), metavar="N",
+                        help="com --partida-rapida: abre uma mesa (multijogador) com N personagens sorteados")
     if "--tocar-ambiente" in sys.argv:  # o jogo chamando a si mesmo para tocar o laço de som ambiente (sons.py)
         raise SystemExit(sons.principal_do_ambiente(sys.argv))
     args = parser.parse_args()

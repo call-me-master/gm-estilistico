@@ -240,6 +240,7 @@ class Mesa:
         self.eventos: list[dict] = []
         self._n = 0  # número do último evento
         self._seq = 0  # número do último jogador criado (os ids não se repetem)
+        self._senha = 0  # número da ocupação em curso (ver _liberar)
         self._vez: Jogador | None = None
         self._trava = threading.RLock()
         self._novidade = threading.Condition(self._trava)
@@ -277,6 +278,11 @@ class Mesa:
             if espera > 0 and self._n <= n:
                 self._novidade.wait(espera)
             return [ev for ev in self.eventos if ev["n"] > n]
+
+    def acordar_quem_espera(self) -> None:
+        """Quem está em eventos_desde(espera=...) volta agora (o servidor da rede vai fechar)."""
+        with self._novidade:
+            self._novidade.notify_all()
 
     @property
     def ultimo_evento(self) -> int:
@@ -407,23 +413,36 @@ class Mesa:
 
     # ------------------------------------------------------------- o jogo ---
 
-    def _liberar(self) -> None:
-        with self._trava:
-            self.ocupada = False
-            self._novidade.notify_all()
+    def _ocupar(self) -> int:
+        """(com a trava) Marca a mesa como ocupada e devolve a senha desta ocupação."""
+        self._senha += 1
+        self.ocupada = True
+        return self._senha
 
-    def _em_segundo_plano(self, funcao, *args) -> None:
+    def _liberar(self, senha: int) -> None:
+        """
+        Desocupa a mesa, se a ocupação ainda for a desta senha. O turno desocupa ANTES de emitir os seus
+        últimos eventos (quem os recebe já encontra a mesa livre); o `finally` de quem chamou repete o pedido
+        por garantia e não pode desocupar um turno seguinte que já tenha começado.
+        """
+        with self._trava:
+            if self.ocupada and self._senha == senha:
+                self.ocupada = False
+                self._novidade.notify_all()
+
+    def _em_segundo_plano(self, senha: int, funcao, *args) -> None:
         def trabalho() -> None:
             try:
                 funcao(*args)
             except Exception:
                 pass  # (o erro já saiu como evento)
             finally:
-                self._liberar()
+                self._liberar(senha)
 
         threading.Thread(target=trabalho, daemon=True).start()
 
-    def _reservar_abertura(self) -> None:
+    def _preparar_abertura(self) -> int:
+        """Reserva a mesa e monta o estado do mundo e o agente (rápido: ainda sem chamar o modelo)."""
         with self._trava:
             if self.fase != PREPARACAO:
                 raise ErroDaMesa("a história desta mesa já começou")
@@ -431,42 +450,47 @@ class Mesa:
                 raise ErroDaMesa("a mesa precisa de pelo menos um personagem")
             if self.ocupada:
                 raise ErroDaMesa("o Mestre já está preparando a cena")
-            self.ocupada = True
-
-    def _abrir(self, cenario: Cenario) -> str:
-        primeiro = self.jogadores[0]
-        estado = EstadoDoMundo(ficha=primeiro.ficha, inventario_jogador=primeiro.inventario)
-        agente = AgenteDaMesa(self.gerador, estado, mesa=self, rng=self.rng, **self.opcoes)
-        with self._trava:
+            primeiro = self.jogadores[0]
+            estado = EstadoDoMundo(ficha=primeiro.ficha, inventario_jogador=primeiro.inventario)
+            agente = AgenteDaMesa(self._gerador, estado, mesa=self, rng=self.rng, **self.opcoes)
             self.estado, self.agente = estado, agente
             self._entrar(primeiro)
+            return self._ocupar()
+
+    def _abrir(self, cenario: Cenario, senha: int) -> str:
         try:
-            narrativa = agente.iniciar_cenario(cenario)
+            narrativa = self.agente.iniciar_cenario(cenario)
         except Exception as erro:
             with self._trava:
-                self.estado = self.agente = self._vez = None
-            self._emitir("erro", texto=str(erro) or erro.__class__.__name__)
+                self.estado = self.agente = self._vez = None  # a mesa volta para a preparação
+                self._liberar(senha)
+                self._emitir("erro", texto=str(erro) or erro.__class__.__name__)
             raise
         with self._trava:
+            primeiro = self._vez
             self.fase = JOGO
+            self._liberar(senha)
             self._emitir("abertura", titulo=cenario.titulo, narrativa=narrativa)
             self._emitir("vez", quem=primeiro.id, nome=primeiro.ficha.nome)
         return narrativa
 
     def abrir(self, cenario: Cenario) -> str:
         """Começa a história (espera o modelo): devolve a cena de abertura."""
-        self._reservar_abertura()
+        senha = self._preparar_abertura()
         try:
-            return self._abrir(cenario)
+            return self._abrir(cenario, senha)
         finally:
-            self._liberar()
+            self._liberar(senha)
 
     def iniciar(self, cenario: Cenario) -> None:
-        """Começa a história em segundo plano: a cena chega no evento 'abertura' (ou 'erro')."""
-        self._reservar_abertura()
-        self._em_segundo_plano(self._abrir, cenario)
+        """
+        Começa a história em segundo plano: a cena chega no evento 'abertura' (ou 'erro'). O estado do mundo
+        e o agente já existem quando esta função volta.
+        """
+        senha = self._preparar_abertura()
+        self._em_segundo_plano(senha, self._abrir, cenario, senha)
 
-    def _reservar(self, pid: str | None, texto: str) -> tuple[Jogador, str]:
+    def _reservar(self, pid: str | None, texto: str) -> tuple[Jogador, str, int]:
         with self._trava:
             if self.fase == PREPARACAO:
                 raise ErroDaMesa("a história ainda não começou")
@@ -483,10 +507,9 @@ class Mesa:
                 raise ErroDaMesa(f"a ação é longa demais (no máximo {TAMANHO_MAX_ACAO} caracteres)")
             if not texto:
                 raise ErroDaMesa("escreva o que o personagem faz")
-            self.ocupada = True
-            return j, texto
+            return j, texto, self._ocupar()
 
-    def _executar(self, j: Jogador, texto: str) -> Turno:
+    def _executar(self, j: Jogador, texto: str, senha: int) -> Turno:
         e, ag = self.estado, self.agente
         testes = ag.rolar_teste(texto)  # o dado rola antes: todos o veem girar enquanto o modelo escreve
         self._emitir("acao", quem=j.id, nome=j.ficha.nome, texto=texto, testes=testes)
@@ -494,12 +517,15 @@ class Mesa:
         try:
             turno = ag.processar_turno(texto, testes)
         except Exception as erro:
-            self._emitir("erro", quem=j.id, texto=str(erro) or erro.__class__.__name__)
+            with self._trava:
+                self._liberar(senha)
+                self._emitir("erro", quem=j.id, texto=str(erro) or erro.__class__.__name__)
             raise
         with self._trava:
             registrou = len(e.historico_turnos) > n_turnos  # (consultar a ficha não gasta a vez)
             if registrou:
                 self._sair(j, texto, n_eventos)
+            self._liberar(senha)
             self._emitir("turno", quem=j.id, nome=j.ficha.nome, turno=turno, fim_do_personagem=j.fim,
                          registrou=registrou)
             if registrou:
@@ -508,16 +534,16 @@ class Mesa:
 
     def jogar(self, pid: str | None, texto: str) -> Turno:
         """A ação de quem está na vez (espera o modelo). pid=None: quem estiver na vez."""
-        j, texto = self._reservar(pid, texto)
+        j, texto, senha = self._reservar(pid, texto)
         try:
-            return self._executar(j, texto)
+            return self._executar(j, texto, senha)
         finally:
-            self._liberar()
+            self._liberar(senha)
 
     def enviar(self, pid: str | None, texto: str) -> None:
         """Como jogar(), em segundo plano: o resultado chega nos eventos 'acao' e 'turno' (ou 'erro')."""
-        j, texto = self._reservar(pid, texto)
-        self._em_segundo_plano(self._executar, j, texto)
+        j, texto, senha = self._reservar(pid, texto)
+        self._em_segundo_plano(senha, self._executar, j, texto, senha)
 
     def passar(self, pid: str | None = None) -> None:
         """Quem está na vez não age agora (ou o anfitrião pula quem não responde)."""
@@ -558,11 +584,12 @@ class Mesa:
     def grupo_de(self, pid: str) -> list[dict]:
         """Os outros personagens, no formato que a ficha desenha (ver desenhos.desenhar_ficha)."""
         with self._trava:
+            em_jogo = self.fase == JOGO and not self.fim
             return [dict(nome=j.ficha.nome, classe=j.ficha.nome_da_classe or j.ficha.conceito,
                          vida=j.ficha.vida, vida_max=j.ficha.vida_max, sanidade=j.ficha.sanidade,
-                         sanidade_max=j.ficha.sanidade_max if j.ficha.tem_sanidade else 0,
-                         atributos=("fora da história" if j.fim else (j.dono or "")), da_vez=j is self._vez,
-                         fim=j.fim)
+                         sanidade_max=j.ficha.sanidade_max if j.ficha.tem_sanidade else 0, atributos="",
+                         nota="fora da história" if j.fim else (f"joga: {j.dono}" if j.dono else ""),
+                         da_vez=em_jogo and j is self._vez, fim=j.fim)
                     for j in self.jogadores if j.id != pid]
 
     def quadro(self) -> dict:
@@ -602,11 +629,17 @@ class Mesa:
         destino.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
 
     @staticmethod
-    def e_de_mesa(caminho: str | Path) -> bool:
+    def nomes_no_arquivo(caminho: str | Path) -> list[str] | None:
+        """Os personagens de uma mesa salva (None se o arquivo não é de uma mesa)."""
         try:
-            return isinstance(json.loads(Path(caminho).read_text(encoding="utf-8")).get("mesa"), dict)
-        except (OSError, ValueError, AttributeError):
-            return False
+            guardado = json.loads(Path(caminho).read_text(encoding="utf-8")).get("mesa")
+            return [str(j["ficha"]["nome"]) for j in guardado["jogadores"]] or None
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
+            return None
+
+    @staticmethod
+    def e_de_mesa(caminho: str | Path) -> bool:
+        return Mesa.nomes_no_arquivo(caminho) is not None
 
     @classmethod
     def carregar(cls, caminho: str | Path, gerador: ModuloDeGeracao, **opcoes) -> "Mesa":

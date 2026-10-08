@@ -248,7 +248,7 @@ class ServidorDaMesa:
             except OSError as e:
                 erro = e
                 continue
-            self.porta = porta
+            self.porta = self._http.server_address[1]  # (porta 0 = qualquer uma livre: vale a que o sistema deu)
             break
         if self._http is None:
             raise OSError(f"não consegui abrir a mesa na rede (portas {self.porta} a "
@@ -265,6 +265,7 @@ class ServidorDaMesa:
         if http is not None:
             http.shutdown()
             http.server_close()
+            self.mesa.acordar_quem_espera()  # (os pedidos de novidades abertos respondem e fecham já)
         with self._trava:
             for sessao in self.sessoes.values():
                 self._marcar_presenca(sessao, False, avisar=False)

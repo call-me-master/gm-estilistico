@@ -789,7 +789,7 @@ function desenharFicha(f) {
       const caixa = el("div", "colega" + (c.da_vez ? " da-vez" : "") + (c.fim ? " fora" : ""));
       const nome = el("p");
       nome.appendChild(el("b", "", c.nome));
-      const detalhe = [c.classe, c.da_vez ? "na vez" : "", c.atributos].filter(Boolean).join(" · ");
+      const detalhe = [c.classe, c.da_vez ? "na vez" : "", c.nota].filter(Boolean).join(" · ");
       if (detalhe) nome.appendChild(el("span", "fraco", " — " + detalhe));
       caixa.appendChild(nome);
       caixa.appendChild(barra(f.sistema === "fantasia" ? "PV" : "Vida", c.vida, c.vida_max, ""));

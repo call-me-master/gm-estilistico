@@ -314,6 +314,239 @@ class TestInterface(unittest.TestCase):
         self.assertIsNotNone(processo.poll())
         self.assertEqual(self.erros, [])
 
+    # ------------------------------------------------------------------ mesa ---
+    def jogar_na_mesa(self, acao: str) -> None:
+        app = self.app
+        self.esperar(lambda: str(app.entrada.cget("state")) == "normal", o_que="a vez de alguém da mesa")
+        app._terminar_digitacao()
+        app.entrada.delete(0, "end")
+        app.entrada.insert(0, acao)
+        turnos = len(app.mesa.estado.historico_turnos)
+        app.enviar()
+        self.esperar(lambda: len(app.mesa.estado.historico_turnos) > turnos and not app.ocupado, o_que=f"o turno '{acao}'")
+        self.terminar_de_escrever()
+
+    def terminar_de_escrever(self) -> None:
+        """Espera a janela tratar os eventos da mesa e mostra de uma vez as narrações que estão sendo digitadas."""
+        app = self.app
+        self.esperar(lambda: app.fila.empty(), o_que="a fila da janela vazia")
+        for _ in range(20):
+            app._terminar_digitacao()
+            self.girar(0.05)
+            if not app._digitando and not app._fila_escrita and app.fila.empty():
+                return
+
+    def campo_do_nome(self):
+        def procurar(pai):
+            for w in pai.winfo_children():
+                if w.winfo_class() == "Entry":
+                    return w
+                achado = procurar(w)
+                if achado is not None:
+                    return achado
+            return None
+
+        return procurar(self.app.tela_atual)
+
+    def textos_da_tela(self, pai=None) -> str:
+        partes = []
+        for w in (pai or self.app.tela_atual).winfo_children():
+            if w.winfo_class() == "Label":
+                partes.append(str(w.cget("text")))
+            partes.append(self.textos_da_tela(w))
+        return "\n".join(p for p in partes if p)
+
+    def abrir_a_historia_da_mesa(self) -> None:
+        app = self.app
+        self.clicar("Escolher o cenário")
+        self.esperar(lambda: self.botao("Começar") is not None and str(self.botao("Começar").cget("state")) == "normal",
+                     o_que="as opções de cenário da mesa")
+        self.clicar("Começar")
+        self.esperar(lambda: app.mesa_em_jogo is not None and app.mesa.fase == "jogo" and not app.ocupado,
+                     o_que="a cena de abertura da mesa")
+        app._terminar_digitacao()
+
+    def test_mesa_no_mesmo_computador(self) -> None:
+        app = self.abrir()
+        self.assertEqual(str(self.botao("Abrir uma mesa").cget("state")), "disabled")  # falta escolher o estilo
+        app.escolher_estilo("fantasia")
+        self.girar(0.2)
+        self.clicar("Abrir uma mesa")
+        self.assertEqual((app.mesa.sistema, app.mesa.fase, app.t.chave), ("fantasia", "preparacao", "fantasia"))
+        self.assertEqual(str(self.botao("Escolher o cenário").cget("state")), "disabled")  # ninguém à mesa
+        self.clicar("Sortear um personagem")
+        self.assertEqual(len(app.mesa.jogadores), 1)
+        # o segundo é criado na tela de criação de sempre, com o estilo da mesa fixo
+        self.clicar("Criar personagem neste computador")
+        self.assertIsNone(self.botao("Terror Cósmico"))
+        self.clicar("Aleatório")
+        campo = self.campo_do_nome()
+        campo.delete(0, "end")
+        campo.insert(0, app.mesa.jogadores[0].ficha.nome.split()[0] + " Outro")  # o mesmo primeiro nome: a mesa recusa
+        self.girar(0.1)
+        self.clicar("Sentar à mesa")
+        self.assertEqual(len(app.mesa.jogadores), 1, [j.ficha.nome for j in app.mesa.jogadores])
+        self.assertIn("Já existe alguém chamado", self.textos_da_tela())
+        campo.delete(0, "end")
+        campo.insert(0, "Zara Quill")
+        self.girar(0.1)
+        self.clicar("Sentar à mesa")
+        self.assertEqual([j.ficha.nome for j in app.mesa.jogadores][1], "Zara Quill")
+        self.assertIn("Zara Quill", self.textos_da_tela())
+        self.assertIn("PERSONAGENS (2 de 4)", self.textos_da_tela())
+
+        self.abrir_a_historia_da_mesa()
+        primeiro, segundo = app.mesa.jogadores
+        self.assertTrue(app.barra_da_mesa.winfo_ismapped())
+        self.assertIn(f"Vez de {primeiro.ficha.nome}", app.rotulo_da_vez.cget("text"))
+        self.jogar_na_mesa("Olho ao redor com atenção.")
+        self.assertIn("Vez de Zara Quill", app.rotulo_da_vez.cget("text"))
+        ficha = app._dados_da_ficha()  # a ficha de quem está na vez, com o outro em "MESA"
+        self.assertEqual((ficha["nome"], ficha["titulo_do_grupo"]), ("Zara Quill", "MESA"))
+        self.assertEqual([c["nome"] for c in ficha["crew"]], [primeiro.ficha.nome])
+        self.jogar_na_mesa("Xingo o guarda.")
+        self.assertLess(segundo.reputacao, 0)  # a reputação é de quem fez
+        self.assertEqual(primeiro.reputacao, 0)
+        log = self.texto_do_log()
+        self.assertIn(f"> [{primeiro.ficha.nome}] Olho ao redor com atenção.", log)
+        self.assertIn("> [Zara Quill] Xingo o guarda.", log)
+        self.assertIn("vez de Zara Quill", log)
+        app.passar_a_vez()
+        self.terminar_de_escrever()
+        self.assertIn("Vez de Zara Quill", app.rotulo_da_vez.cget("text"))
+        self.assertIn(f"{primeiro.ficha.nome} passa a vez.", self.texto_do_log())
+
+        # janela estreita: a linha da mesa continua na tela
+        self.root.geometry("800x500+0+0")
+        self.esperar(lambda: app._arranjo == (False, False), 3, "o arranjo estreito")
+        self.assertTrue(app.rotulo_da_vez.winfo_ismapped())
+        self.assertTrue(app.botao_passar.winfo_ismapped())
+        self.root.geometry("1280x760+0+0")
+        self.esperar(lambda: app._arranjo == (True, True), 3, "o arranjo largo")
+
+        # salvar a mesa, sair e voltar
+        turnos = len(app.mesa.estado.historico_turnos)
+        app.salvar_partida()
+        self.girar(0.2)
+        arquivos = list(self.ig.PASTA_PARTIDAS.glob("mesa_*.json"))
+        self.assertEqual(len(arquivos), 1)
+        self.clicar("Mesa")  # a tela da mesa, com a história em andamento
+        self.assertIsNone(self.botao("Escolher o cenário"))
+        self.clicar("Encerrar esta mesa")
+        self.assertIsNotNone(app.mesa)  # o primeiro clique só pede a confirmação
+        self.clicar("Clique de novo para encerrar")
+        self.assertIsNone(app.mesa)
+        self.assertFalse(app.partida_ativa)
+        app.abrir_carregar()
+        self.girar(0.3)
+        self.assertIn(f"Mesa: {primeiro.ficha.nome.split()[0]}, Zara", self.textos_da_tela())
+        self.clicar("Continuar")
+        self.girar(0.3)
+        self.assertIsNotNone(app.mesa_em_jogo)
+        self.assertEqual((len(app.mesa.estado.historico_turnos), app.mesa.da_vez.ficha.nome), (turnos, "Zara Quill"))
+        self.assertEqual([j.reputacao for j in app.mesa.jogadores], [primeiro.reputacao, segundo.reputacao])
+        self.assertIn("> [Zara Quill] Xingo o guarda.", self.texto_do_log())
+        self.jogar_na_mesa("Peço desculpas ao guarda.")
+        self.assertEqual(app.mesa.da_vez.ficha.nome, primeiro.ficha.nome)
+        # começar uma partida de um jogador encerra a mesa
+        app.nova_partida()
+        self.girar(0.2)
+        self.comecar_partida("terror")
+        self.assertIsNone(app.mesa)
+        self.assertFalse(app.barra_da_mesa.winfo_ismapped())
+        self.jogar("Olho ao redor com atenção.")
+        self.assertEqual(self.erros, [])
+
+    def test_mesa_pela_rede(self) -> None:
+        import json
+        import urllib.error
+        import urllib.request
+
+        import servidor_mesa
+
+        def so_neste_computador(mesa):  # (no teste, a mesa não se abre para a rede de verdade)
+            return servidor_mesa.ServidorDaMesa(mesa, porta=0, interface="127.0.0.1")
+
+        def pedir(rota: str, corpo=None, token: str = ""):
+            dados = None if corpo is None else json.dumps(corpo).encode("utf-8")
+            cab = {"X-Mesa": token}
+            if corpo is not None:
+                cab["Content-Type"] = "application/json"
+            pedido = urllib.request.Request(app.rede.endereco + rota, data=dados, headers=cab)
+            try:
+                with urllib.request.urlopen(pedido, timeout=10) as r:
+                    return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
+
+        with unittest.mock.patch.object(self.ig, "ServidorDaMesa", so_neste_computador):
+            app = self.abrir()
+            app.escolher_estilo("terror")
+            self.girar(0.2)
+            self.clicar("Abrir uma mesa")
+            self.clicar("Sortear um personagem")
+            self.assertIsNone(self.botao("Deixar para a rede"))  # só com a rede aberta
+            self.clicar("Abrir a mesa na rede")
+        rede = app.rede
+        self.assertIsNotNone(rede)
+        self.assertTrue(rede.ligado)
+        self.assertIn(rede.endereco, self.textos_da_tela())
+        self.assertIn(rede.codigo, self.textos_da_tela())
+        self.assertGreater(len(app.qr_da_mesa.find_all()), 100)  # o código QR do endereço está desenhado
+
+        # um amigo entra pela rede e cria o personagem dele (os mesmos pedidos que a página faz)
+        status, r = pedir("/api/entrar", {"codigo": rede.codigo, "nome": "Vini"})
+        self.assertEqual(status, 200)
+        token = r["token"]
+        ficha = dict(nome="Bento Lobo", conceito="pescador", historia="", classe="",
+                     atributos={"forca": 3, "agilidade": 3, "intelecto": 3}, itens=["lanterna", "corda"])
+        self.assertEqual(pedir("/api/personagem", ficha, token)[0], 200)
+        self.esperar(lambda: "Bento Lobo" in self.textos_da_tela(), o_que="o personagem do amigo na tela da mesa")
+        self.assertIn("pela rede: Vini", self.textos_da_tela())
+        self.assertIn("Na rede agora: Vini", self.textos_da_tela())
+
+        self.abrir_a_historia_da_mesa()
+        anfitriao, bento = app.mesa.jogadores
+        self.assertTrue(app.botao_conversa.winfo_ismapped())  # com a rede aberta, o anfitrião pode conversar
+        self.jogar_na_mesa("Olho ao redor com atenção.")
+        self.assertIn("Vini joga pela rede", app.rotulo_da_vez.cget("text"))
+        # o anfitrião estava escrevendo quando a ação do amigo chegou: o rascunho dele volta depois
+        app.entrada.insert(0, "minha próxima ação")
+        turnos = len(app.mesa.estado.historico_turnos)
+        self.assertEqual(pedir("/api/acao", {"texto": "Eu mastigo a pedra."}, token)[0], 200)
+        self.esperar(lambda: len(app.mesa.estado.historico_turnos) > turnos and not app.ocupado, o_que="o turno do amigo")
+        self.terminar_de_escrever()
+        self.assertIn("> [Bento Lobo] Eu mastigo a pedra.", self.texto_do_log())
+        self.assertLess(bento.reputacao, 0)
+        self.assertEqual(app.entrada.get(), "minha próxima ação")
+        self.assertIn(f"Vez de {anfitriao.ficha.nome}", app.rotulo_da_vez.cget("text"))
+        # conversa nos dois sentidos
+        self.assertEqual(pedir("/api/conversa", {"texto": "boa!"}, token)[0], 200)
+        self.esperar(lambda: "Vini: boa!" in self.texto_do_log(), o_que="a conversa do amigo no registro")
+        app.entrada.delete(0, "end")
+        app.entrada.insert(0, "vamos pela porta dos fundos?")
+        app.falar_com_a_mesa()
+        self.girar(0.2)
+        self.assertEqual(app.entrada.get(), "")
+        eventos = pedir("/api/estado?desde=0", token=token)[1]["eventos"]
+        self.assertIn(("Anfitrião", "vamos pela porta dos fundos?"),
+                      [(e.get("autor"), e.get("texto")) for e in eventos if e["tipo"] == "conversa"])
+        self.assertEqual(len(app.mesa.estado.historico_turnos), turnos + 1)  # conversa não é turno
+
+        # a tela da mesa durante o jogo: o anfitrião traz o personagem do amigo para o computador dele
+        self.clicar("Mesa")
+        self.clicar("Trazer para este PC")
+        self.assertEqual((bento.remoto, bento.dono), (False, ""))
+        self.assertEqual(pedir("/api/acao", {"texto": "Abro a porta."}, token)[0], 409)
+        self.clicar("Voltar ao jogo")
+        self.assertTrue(app.na_tela_jogo)
+        endereco = rede.endereco
+        app.fechar()  # fechar a janela fecha a mesa na rede
+        self.assertFalse(rede.ligado)
+        with self.assertRaises(OSError):
+            urllib.request.urlopen(endereco + "/", timeout=2)
+        self.assertEqual(self.erros, [])
+
     def test_partida_rapida_no_modo_leve(self) -> None:
         app = self.abrir(partida_rapida=True, estilo="cyberpunk", leve=True)
         self.esperar(lambda: self.botao("Começar") is not None and str(self.botao("Começar").cget("state")) == "normal",

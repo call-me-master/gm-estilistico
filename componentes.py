@@ -43,8 +43,17 @@ class AreaRolavel(tk.Frame):
 
     def registrar_quebra(self, rotulo: tk.Widget, desconto: int = 0) -> None:
         """O rótulo passa a quebrar a linha em (largura útil - desconto) pixels."""
+        if len(self._quebras) > 60:  # (telas que se redesenham, como a da mesa: os rótulos antigos saem da lista)
+            self._quebras = [(r, d) for r, d in self._quebras if self._existe(r)]
         self._quebras.append((rotulo, desconto))
         rotulo.configure(wraplength=max(120, self.largura_util - desconto))
+
+    @staticmethod
+    def _existe(widget: tk.Widget) -> bool:
+        try:
+            return bool(widget.winfo_exists())
+        except tk.TclError:
+            return False
 
     def ao_mudar_largura(self, funcao) -> None:
         """funcao(largura_util) é chamada quando a largura da coluna muda (para reorganizar a tela)."""
