@@ -369,3 +369,24 @@ inclusive para os registros antigos, e avisa.
   reputação final 0 é por construção, não mérito do modelo.
 - Os turnos 28 a 40 do roteiro longo são "Sigo em frente." repetido; as medidas de lugar são dadas
   separadas para os turnos 1 a 27.
+
+## 11. Depois da fase 1 (06 a 08/10/2026): o que entrou e o que isso faz com as medições
+
+A revisão entregue com o TCC (fase 1) é a **`30b508a930`**. Depois dela entraram o estilo Cyberpunk, a
+interface nova, os sons e a mesa com vários jogadores. O carimbo dos registros (`revisao`) passou a ser
+**`9d659a107b`**: o Cyberpunk mexeu em módulos do agente (sistemas, estado, personagem, cenários, controle,
+narrativa, análise e agente).
+
+- **Terror e Espada e Feitiçaria continuam iguais ao que foi medido.** `testes/equivalencia.py` guarda as
+  impressões (SHA-256) de tudo o que é determinístico nesses dois estilos na revisão `30b508a930`: léxico
+  (79 ações), política sobre 5.092 narrações gravadas, prompts e esquemas, os roteiros com os 6 modelos de
+  bancada (1.216 turnos), partidas longas (1.051), criação de personagem, partida salva, casos especiais
+  (1.003) e o replay dos registros da Rodada 12 (5.820 turnos). Resultado em 08/10: **IGUAL em todos os
+  grupos**. Ou seja: um registro carimbado `9d659a107b` nesses dois estilos vale como da revisão medida.
+- A interface, os sons e a mesa (`gm_estilistico/mesa.py`, `servidor_mesa.py`) ficam **fora** do carimbo:
+  não mudam o que o agente decide numa partida de um jogador. Com um jogador, a mesa manda ao modelo os
+  mesmos prompts que o Agente v2 (`testes/test_mesa.py`, 6 modelos de bancada + o simulado, 3 estilos).
+- **Nada disso foi medido com modelo real**: o Cyberpunk (`python rodada13.py --estilo cyberpunk --com-v1
+  --modelos llama3.2:3b`), a narração numa mesa com vários personagens, e — continua valendo a seção 10.4 —
+  as correções posteriores à Rodada 12 (Rodada 13).
+- 479 testes (471 executados aqui; 8 abrem a janela e rodam com `GM_TESTE_GUI=1`, e passaram sob Xvfb).

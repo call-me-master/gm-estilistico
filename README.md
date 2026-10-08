@@ -15,7 +15,12 @@ gm_estilistico/
 ├── controle.py       # Módulo de Controle — Agente v1 (Rodadas 1 a 11)
 ├── analise.py        # Módulo de Controle — léxico: lê a ação do jogador sem chamar modelo
 ├── agente.py         # Módulo de Controle — Agente v2 (formulário, política e laço de jogo)
+├── mesa.py           # Mesa (multijogador, protótipo): vários personagens, um por vez, sobre o Agente v2
 └── bancada.py        # modelos adversos SIMULADOS, para conferir as garantias sem GPU
+interface_grafica.py  # o jogo (Tkinter); tema.py, desenhos.py, pixelart.py, efeitos.py, componentes.py: a tela
+apresentacao.py       # o que a tela mostra (ficha, mudanças do turno), sem Tk: usado pela janela e pela página da mesa
+sons.py               # efeitos sonoros sintetizados (sem arquivos de áudio) e som ambiente por estilo
+servidor_mesa.py, pagina_da_mesa.py, qr.py   # a mesa na rede local: servidor, página do navegador e código QR
 main.py               # CLI para jogar/testar manualmente
 avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2)
 comparar_agentes.py             # tabelas por série (agente × rodada) a partir das pastas de resultados
@@ -140,7 +145,10 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 329 testes automatizados (`testes/`), todos passando —
+cobertos por 479 testes automatizados (`testes/`), todos passando — 8 deles
+abrem a janela do jogo e só rodam com `GM_TESTE_GUI=1` (ver `testes/test_interface.py`),
+3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
+os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
 incluindo uma reprodução de ponta a ponta do exemplo central do
 referencial teórico ("mastigar a pedra"): a reputação cai, a flag
 `julgado` é ativada, e a reação do lojista na interação seguinte reflete
@@ -307,11 +315,13 @@ A chamada ao modelo roda numa thread separada, então a janela não trava.
 
 Na criação de personagem, escolha o estilo. Ele decide a ficha, os testes de dados, os cenários e o prompt do Mestre (`gm_estilistico/sistemas.py`):
 
-| | Terror Cósmico | Espada e Feitiçaria |
-|---|---|---|
-| Ficha | Vida, Sanidade; Força/Agilidade/Intelecto (1–5, 9 pontos) | classe (Guerreiro, Ladino, Mago, Clérigo), PV; FOR/DES/CON/INT/SAB/CAR (8–15, compra por 27 pontos) |
-| Teste de ação | d100 ≤ atributo × 15 | d20 + modificador (+2 de proficiência da classe) ≥ 12; 20 natural = crítico, 1 = desastre |
-| Extra | teste de Sanidade (d100 ≤ Sanidade × 5) reduz a perda à metade | sem Sanidade |
+| | Terror Cósmico | Espada e Feitiçaria | Cyberpunk |
+|---|---|---|---|
+| Ficha | Vida, Sanidade; Força/Agilidade/Intelecto (1–5, 9 pontos) | classe (Guerreiro, Ladino, Mago, Clérigo), PV; FOR/DES/CON/INT/SAB/CAR (8–15, compra por 27 pontos) | papel (Mercenário, Hacker, Técnico, Intermediário), Vida; Corpo/Reflexos/Técnica/Atitude (2–8, 20 pontos) |
+| Teste de ação | d100 ≤ atributo × 15 | d20 + modificador (+2 de proficiência da classe) ≥ 12; 20 natural = crítico, 1 = desastre | d10 + atributo (+2 do papel) ≥ 12; 10 natural = crítico, 1 = desastre |
+| Extra | teste de Sanidade (d100 ≤ Sanidade × 5) reduz a perda à metade | sem Sanidade | sem Sanidade |
+
+O Cyberpunk entrou depois das Rodadas 12 e 13 e **não foi medido com um modelo real** (`python rodada13.py --estilo cyberpunk --com-v1 --modelos llama3.2:3b` mede). Para a entrada dele não mexer no que foi medido, `testes/equivalencia.py` guarda impressões de tudo o que é determinístico em Terror e em Espada e Feitiçaria na revisão avaliada; `python testes/equivalencia.py` diz se continua IGUAL.
 
 O **sistema** escolhe o atributo pelo verbo da ação ("ataco", "me escondo", "convenço"…), rola o dado e manda o resultado ao modelo, que só narra. Ações sem risco (olhar, conversar, pegar) não rolam. As rolagens aparecem no log como `[dados] …`.
 
@@ -345,7 +355,8 @@ Na tela de modelos, a opção online usa a API da Anthropic com a chave de você
 ### Efeitos e Modo leve
 
 - **Dado animado:** o sistema rola *antes* de chamar o modelo, então o dado gira enquanto a IA escreve. O teste de Sanidade aparece depois da narração.
-- **Voz do Mestre:** a narração aparece letra a letra, com "blips" sintetizados no timbre de vogais. A voz do Terror é mais grave. Clicar no texto ou enviar a próxima ação mostra o resto de uma vez. O som só funciona no Windows (`winsound`).
+- **Voz do Mestre:** a narração aparece letra a letra, com "blips" sintetizados no timbre de vogais, um timbre por estilo. Clicar no texto ou enviar a próxima ação mostra o resto de uma vez.
+- **Sons** (`sons.py`): 27 efeitos e um som ambiente por estilo, todos sintetizados pelo próprio programa (ficam em `~/GM-Estilistico/sons/`). Volume e liga/desliga em **Opções**. Só tocam no Windows (`winsound`); `python sons.py` toca todos, para conferir.
 - **Modo leve** (botão no topo, ou `--leve`): desliga as animações, a digitação e os sons. Ficam só o modelo, as regras e o texto. A preferência fica salva em `~/GM-Estilistico/config.json`.
 
 ### Crew (companheiros)
@@ -445,10 +456,48 @@ Ressalvas: o Ollama não tem senha — qualquer um na mesma rede consegue
 usá-lo enquanto `OLLAMA_HOST` estiver ativo, então use só em rede de
 confiança e apague a variável depois. Por padrão o Ollama atende um
 pedido por vez (`OLLAMA_NUM_PARALLEL`), então jogadores simultâneos
-esperam na fila. Hoje cada jogador tem a **própria** partida; uma
-partida compartilhada (mesma história, o host decidindo o cenário) exige
-um servidor de jogo no host com o Módulo de Memória e o de Controle — a
-arquitetura já separa essas peças, mas isso é trabalho futuro.
+esperam na fila. Com isso, cada jogador tem a **própria** partida; para
+todos jogarem a **mesma** história, use a Mesa (abaixo).
+
+## Mesa: vários jogadores na mesma história (protótipo)
+
+Na tela de título, escolha o estilo e clique em **Abrir uma mesa**. Até 4
+personagens jogam a mesma história, **um de cada vez**:
+
+- **no mesmo computador:** "Criar personagem neste computador" para cada
+  jogador; na vez de cada um, quem estiver no teclado escreve a ação;
+- **pela rede local:** "Abrir a mesa na rede" mostra um endereço
+  (ex.: `http://192.168.0.12:8765`), um código de 5 letras e um QR. Os
+  amigos abrem o endereço no navegador do celular ou de outro computador
+  **no mesmo Wi-Fi**, digitam o código e criam o personagem ali mesmo — não
+  instalam nada. O jogo e o modelo continuam no computador do anfitrião.
+  Na primeira vez, o Windows pergunta se o programa pode ser acessado pela
+  rede: permita em **redes privadas**. Não abra a porta no roteador (o
+  servidor é feito para a rede de casa: HTTP sem criptografia).
+
+O que é de cada personagem: ficha, inventário, fatos que ele declarou,
+reputação ("as pessoas julgam quem fez"), morte ou loucura. O que é da mesa:
+o lugar (o grupo anda junto), os companheiros recrutados, a etapa da Jornada
+do Herói e a memória. Morrer tira só aquele personagem da história; ela
+acaba quando chega ao fim ou quando não resta ninguém. Na vez de alguém da
+rede, o anfitrião pode jogar por ele ou **passar a vez**; "Falar com a mesa"
+manda uma mensagem fora do personagem (o modelo não lê). **Salvar** guarda a
+mesa inteira; ao carregar, quem jogava pela rede entra de novo e **assume**
+o personagem dele.
+
+```bash
+python interface_grafica.py --backend mock --partida-rapida --estilo terror --mesa 3   # mesa sorteada, sem modelo
+python servidor_mesa.py --estilo cyberpunk     # só a página da mesa, com o modelo simulado (http://localhost:8765)
+```
+
+Garantido por testes (`test_mesa.py`, `test_servidor_mesa.py`, `test_pagina_da_mesa.py`,
+`test_interface.py`): com **um** jogador, a mesa manda ao modelo os mesmos prompts e
+chega aos mesmos turnos que o Agente v2 (seis modelos de bancada e o simulado, nos
+três estilos); com vários, as regras valem por personagem; o texto de um jogador chega
+ao modelo numa linha só e com no máximo 400 caracteres, e a página nunca o trata como
+HTML. **Não medido:** a narração de um modelo de verdade com vários personagens na
+cena, celulares de verdade (a página foi conferida no Chromium) e o aviso do firewall
+do Windows.
 
 ## Gerar um .exe (Windows)
 

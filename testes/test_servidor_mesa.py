@@ -350,7 +350,8 @@ class TestHTTP(unittest.TestCase):
             with urllib.request.urlopen(pedido, timeout=10) as r:
                 return r.status, r.headers, r.read()
         except urllib.error.HTTPError as e:
-            return e.code, e.headers, e.read()
+            with e:  # (fecha a conexão da resposta de erro)
+                return e.code, e.headers, e.read()
 
     def test_pagina_e_politica_de_conteudo(self) -> None:
         status, cab, corpo = self.pedir("/")

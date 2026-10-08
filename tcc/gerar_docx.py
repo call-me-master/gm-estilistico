@@ -364,16 +364,21 @@ def montar_tex() -> str:
     saida = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "testes"], cwd=PROJETO,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
     achado = re.search(r"Ran (\d+) tests", saida.stderr)
-    if not achado or not saida.stderr.strip().splitlines()[-1].startswith("OK"):
+    # (a última linha do unittest é "OK..." ou "FAILED..."; avisos do Python podem vir depois dela)
+    final = next((l for l in reversed(saida.stderr.splitlines()) if l.startswith(("OK", "FAILED"))), "")
+    if not achado or not final.startswith("OK"):
         raise SystemExit("os testes do projeto não passaram: o TCC não é gerado com um número falso\n" + saida.stderr[-600:])
+    # conta só os testes que RODARAM: os da janela (opcionais) e os que pedem programas ausentes são pulados
+    pulados = re.search(r"skipped=(\d+)", final)
+    executados = int(achado.group(1)) - (int(pulados.group(1)) if pulados else 0)
     pasta = os.path.join(BASE, "partes")
     tex = "".join(open(os.path.join(pasta, nome), encoding="utf-8").read() for nome in sorted(os.listdir(pasta))
                   if nome.endswith(".tex"))
     if tex.count("NUMERODETESTES") != 1:
         raise SystemExit("a marca NUMERODETESTES deve aparecer uma vez nas partes")
-    tex = tex.replace("NUMERODETESTES", achado.group(1))
+    tex = tex.replace("NUMERODETESTES", str(executados))
     open(TEX, "w", encoding="utf-8").write(tex)
-    print(f"main.tex montado ({achado.group(1)} testes passando)")
+    print(f"main.tex montado ({executados} testes passando; {achado.group(1)} no total, os outros pulados)")
     return tex
 
 

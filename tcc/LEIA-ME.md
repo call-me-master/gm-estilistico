@@ -16,8 +16,9 @@ As pastas ao lado existem só para o texto poder ser **regenerado** quando um n�
 
     python tcc/gerar_docx.py        (a partir da pasta do projeto)
 
-O gerador roda os testes do projeto antes e escreve no texto o número de testes que passam
-naquele momento; se algum teste falhar, o .docx não é gerado.
+O gerador roda os testes do projeto antes e escreve no texto o número de testes que rodaram e
+passaram naquele momento (os pulados — a janela, o navegador, o OpenCV — não entram na conta);
+se algum teste falhar, o .docx não é gerado.
 
 **Atenção:** o que for editado à mão no Word se perde se o .docx for gerado de novo. Mudança
 que precise sobreviver a uma nova geração deve ser feita na parte correspondente em `partes/`.
