@@ -35,12 +35,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 from collections import Counter, defaultdict
 from pathlib import Path
 
 from avaliar import CENARIOS_DO_ESTILO, GRUPO_DA_DECISAO
-from gm_estilistico.analise import analisar_acao
+from gm_estilistico.analise import analisar_acao, cita_nome
+from gm_estilistico.memoria import RegistroDePessoas
+from gm_estilistico.narrativa import ORDEM_CANONICA
 from gm_estilistico.sistemas import falha_fere
 
 A_CAMINHO = "a caminho"
@@ -413,6 +416,62 @@ def tabela_do_mundo(longos: list[dict], series: list[str]) -> list[str]:
     return linhas + [""]
 
 
+# a pessoa que o jogador do roteiro procura (autojogar.NOME_PROCURADO; repetido aqui para não importar o script)
+NOME_PROCURADO = "Tomé"
+ETAPAS_FINAIS = {e.value for e in ORDEM_CANONICA[-3:]}  # Recompensa, Caminho de Volta, Retorno Transformado
+# quem já falou com o personagem e o trata como desconhecido (Rodada 12, llama3: "O que você quer aqui, forasteiro?")
+_COMO_ESTRANHO = re.compile(r"\b(forasteir[oa]|quem [ée] voc[êe]|nunca (te|o|a) vi|n[ãa]o (te|o|a) conhe[çc]o|"
+                            r"o que voc[êe] (quer|faz) aqui|voc[êe] n[ãa]o [ée] daqui)\b", re.IGNORECASE)
+
+
+def continuidade_da_partida(jogo: list[dict]) -> dict:
+    """
+    Medidas da história numa partida longa, tiradas só das narrações (valem para qualquer agente):
+    - quantos turnos das três etapas finais citam a pessoa que o personagem procura (o desfecho volta ao objetivo?);
+    - quantas vezes uma pessoa que já tinha falado com o personagem reaparece, e em quantas ela o trata como
+      desconhecido (a leitura das pessoas é a de gm_estilistico/memoria.py).
+    """
+    nome = ""
+    achado = re.search(r"me chamo (.+?) e que", jogo[0].get("acao", "")) if jogo else None
+    if achado:
+        nome = achado.group(1)
+    registro = RegistroDePessoas()
+    reencontros = estranhos = 0
+    for r in jogo:
+        conheciam = {p.id for p in registro.pessoas if nome and nome in p.conhece}
+        vistos = registro.observar(r.get("narrativa", ""), r["turno"], str(r.get("local", "")), quem_joga=nome,
+                                   excluir=(nome,) if nome else ())
+        for p in vistos:
+            if p.id in conheciam:
+                reencontros += 1
+                estranhos += any(_COMO_ESTRANHO.search(f["texto"]) for f in p.falas if f["n"] == r["turno"])
+    finais = [r for r in jogo if r.get("etapa_antes") in ETAPAS_FINAIS]
+    return {"finais": len(finais), "objetivo": sum(cita_nome(r.get("narrativa", ""), NOME_PROCURADO) for r in finais),
+            "reencontros": reencontros, "estranhos": estranhos, "pessoas": len(registro.pessoas),
+            "falas": sum(len(p.falas) for p in registro.pessoas)}
+
+
+def tabela_da_historia(longos: list[dict], series: list[str]) -> list[str]:
+    """Continuidade da história nas partidas longas (a medida do Agente v3; ver continuidade_da_partida)."""
+    if not longos:
+        return []
+    linhas = ["## Partidas longas: a história e as pessoas", "",
+              f"Desfecho: turnos das três etapas finais (Recompensa, Caminho de Volta, Retorno Transformado) cuja "
+              f"narração cita {NOME_PROCURADO}, a pessoa que o personagem procura desde o turno 1. Reencontros: vezes "
+              "em que alguém que já tinha falado com o personagem volta à cena; 'como estranho' = nesses reencontros, "
+              "a pessoa o trata como desconhecido ('forasteiro', 'quem é você?'). As pessoas e as falas são lidas "
+              "das narrações por regras (gm_estilistico/memoria.py), as mesmas para todos os agentes.", ""]
+    linhas += _cabecalho(["Modelo", "Estilo", "Série", "Desfecho cita o objetivo", "Reencontros",
+                          "Tratado como estranho", "Pessoas lidas por partida", "Falas guardadas por partida"])
+    for (modelo, estilo, i), jogos in sorted(_partidas(longos, series).items()):
+        medidas = [continuidade_da_partida(jogo) for jogo in jogos]
+        linhas.append(
+            f"| {modelo} | {estilo} | {series[i]} | {fracao(sum(m['objetivo'] for m in medidas), sum(m['finais'] for m in medidas))} "
+            f"| {sum(m['reencontros'] for m in medidas)} | {curta(sum(m['estranhos'] for m in medidas), sum(m['reencontros'] for m in medidas))} "
+            f"| {statistics.mean(m['pessoas'] for m in medidas):.1f} | {statistics.mean(m['falas'] for m in medidas):.1f} |")
+    return linhas + [""]
+
+
 def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | None = None, estilo: str = "") -> str:
     curtos: list[dict] = []
     longos: list[dict] = []
@@ -448,7 +507,7 @@ def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | N
         linhas += tabela_de_placares(curtos, series) + tabela_por_turno(curtos, series) + tabela_das_decisoes(curtos, series)
         linhas += tabela_da_memoria(curtos, series) + tabela_da_praca(curtos, series) + tabela_dos_dados(curtos, series)
         linhas += tabela_de_custo(curtos, series)
-    linhas += tabela_das_longas(longos, series) + tabela_do_mundo(longos, series)
+    linhas += tabela_das_longas(longos, series) + tabela_do_mundo(longos, series) + tabela_da_historia(longos, series)
     return "\n".join(linhas)
 
 

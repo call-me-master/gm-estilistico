@@ -28,6 +28,12 @@ O que é medido além da Rodada 12:
   - o exemplo central (mastigar a pedra na taverna) vale com o modelo pequeno?
   - EXPERIMENTO A/B "plateia": avisar o modelo de quem está na cena melhora o julgamento das
     ações que só ele julga, sem voltar a punir ações comuns? (decisões avulsas e taverna)
+  - com --com-v3, o AGENTE V3 (v2 + memória do mundo: as pessoas, o que disseram, a crônica e o objetivo
+    do personagem) nos roteiros em que a memória pesa: o de memória e as partidas longas. A tabela
+    "a história e as pessoas" compara v2 e v3 (o desfecho volta ao que o personagem busca? quem já
+    falou com ele o trata como estranho?).
+
+    python rodada13.py --com-v3 --sem-plateia --modelos llama3.2:3b     v2 e v3 lado a lado (~1 h 30)
 """
 
 from __future__ import annotations
@@ -43,6 +49,8 @@ AQUI = Path(__file__).resolve().parent
 BASE_R12 = AQUI / "dados_avaliacao" / "rodada12"
 # (roteiro, repetições na rodada completa, repetições na rápida) — as da completa são as da Rodada 12
 CURTOS = (("decisoes", 5, 2), ("taverna", 10, 5), ("memoria", 10, 5), ("praca", 5, 3), ("dados", 5, 3))
+# o Agente v3 tem as regras do v2: só os roteiros em que a memória do mundo pesa
+CURTOS_DO_V3 = ("memoria",)
 PLATEIA = (("decisoes", 5, 2), ("taverna", 10, 5))
 LONGAS = (("terror", 2, 1), ("fantasia", 2, 1))
 TEMPERATURA = "0.5"
@@ -79,6 +87,8 @@ def comparar(pasta: Path, agentes: list[str], com_plateia: bool, estilo: str = "
     if "v1" in agentes:
         series.append(f"{pasta}:v1=v1-R13")
     series.append(f"{pasta}:v2=v2-R13")
+    if "v3" in agentes:
+        series.append(f"{pasta}:v3=v3-R13")
     if com_plateia:
         series.append(f"{pasta}:v2+plateia=v2+plateia-R13")
     _rodar(["comparar_agentes.py", "--series", *series, "--saida", str(pasta / "comparacao.md")],
@@ -92,6 +102,8 @@ def main() -> None:
     p.add_argument("--url-api", default="http://localhost:1234/v1", help="endereço /v1 do servidor de --api")
     p.add_argument("--claude", nargs="*", default=[], metavar="MODELO", help="modelos da Anthropic (ANTHROPIC_API_KEY)")
     p.add_argument("--com-v1", action="store_true", help="roda também o Agente v1 (para modelos que não estavam na Rodada 12)")
+    p.add_argument("--com-v3", action="store_true",
+                   help="roda também o Agente v3 (v2 + memória do mundo) no roteiro de memória e nas partidas longas")
     p.add_argument("--rapida", action="store_true", help="menos repetições: primeira leitura em cerca de 20 min por modelo de 3B")
     p.add_argument("--sem-plateia", action="store_true", help="pula o experimento A/B da plateia")
     p.add_argument("--sem-longas", action="store_true", help="pula as partidas longas (a parte mais demorada)")
@@ -109,7 +121,7 @@ def main() -> None:
             args.modelos = ["llama3.2:3b", "llama3:latest"]
         alvos += [(m, "ollama") for m in args.modelos or []]
         alvos += [(m, "api") for m in args.api] + [(m, "claude") for m in args.claude]
-    agentes = ["v1", "v2"] if args.com_v1 else ["v2"]
+    agentes = (["v1"] if args.com_v1 else []) + ["v2"] + (["v3"] if args.com_v3 else [])
     coluna = 2 if args.rapida else 1
     prefixo = args.estilo or "rodada13"
     pasta = Path(args.saida) if args.saida else AQUI / "resultados" / f"{prefixo}_{datetime.now():%Y%m%d_%H%M}"
@@ -129,6 +141,8 @@ def main() -> None:
         ok = True
         for agente in agentes:
             for roteiro, *reps in CURTOS:
+                if agente == "v3" and roteiro not in CURTOS_DO_V3:
+                    continue
                 ok = _rodar(["avaliar.py", "--agente", agente, "--cenario", roteiro, "--repeticoes", str(reps[coluna - 1]),
                              "--temperatura", TEMPERATURA, "--saida", str(pasta / f"{roteiro}_{agente}"), *do_estilo,
                              *_alvo(modelo, tipo, args.url_api, "avaliar")], f"{modelo} · {roteiro} · agente {agente}")

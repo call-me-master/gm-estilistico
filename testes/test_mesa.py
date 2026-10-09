@@ -3,7 +3,7 @@ Mesa (multijogador) — gm_estilistico/mesa.py
 =============================================
 O que estes testes garantem:
 
-1. com UM jogador, a Mesa manda ao modelo os mesmos prompts e chega aos mesmos turnos que o Agente v2
+1. com UM jogador, a Mesa manda ao modelo os mesmos prompts e chega aos mesmos turnos que o Agente v3 (o do jogo)
    (os seis modelos de bancada e o simulado, nos três estilos, 40 turnos cada);
 2. com mais de um, cada regra do agente continua valendo POR PERSONAGEM: a ficha, o inventário, os fatos, a
    reputação e os intervalos de ferimento e de descanso são de quem agiu; o lugar, a jornada e a memória são
@@ -25,7 +25,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 import autojogar
-from gm_estilistico.agente import INSTRUCAO_ABERTURA_V2, AgenteV2
+from gm_estilistico.agente import INSTRUCAO_ABERTURA_V2
+from gm_estilistico.agente_v3 import AgenteV3
 from gm_estilistico.bancada import DEFEITOS, ModeloDeBancada
 from gm_estilistico.cenarios import CENARIOS_PADRAO
 from gm_estilistico.estado import Cenario, EstadoDoMundo
@@ -87,7 +88,7 @@ def pedido(mesa: Mesa, i: int = -1) -> str:
     return mesa.gerador.pedidos[i]["usuario"]
 
 
-# ============================================== um jogador = o Agente v2 ===
+# ============================================== um jogador = o Agente v3 ===
 
 class TestMesaDeUmJogadorIgualAoAgente(unittest.TestCase):
     def _comparar(self, estilo: str, fabrica) -> None:
@@ -97,7 +98,7 @@ class TestMesaDeUmJogadorIgualAoAgente(unittest.TestCase):
 
         g1 = Gravador(fabrica())
         estado = EstadoDoMundo(ficha=regras.criar(**d), inventario_jogador=list(d["itens"]))
-        sozinho = AgenteV2(g1, estado, rng=random.Random(5))
+        sozinho = AgenteV3(g1, estado, rng=random.Random(5))
         abertura1 = sozinho.iniciar_cenario(CENARIOS_PADRAO[estilo])
         turnos1 = [asdict(sozinho.processar_turno(a)) for a in roteiro]
 
@@ -199,6 +200,20 @@ class TestTextoDosJogadores(unittest.TestCase):
         self.assertIn("Ação: Abro a porta dos fundos. | Narração: Você abre a porta dos fundos", de_ana)  # o turno dela
         self.assertIn(f"Ação: [Bento Lobo] Observo a rua. | Narração: {CENAS[1]}", de_ana)
         self.assertIn("- Bento Lobo — Vida 13/13", de_ana)
+
+    def test_memoria_do_mundo_diz_quem_fez_o_que(self) -> None:
+        # a memória do mundo (Agente v3) é da mesa; o que cada personagem fez com alguém fica com o nome dele
+        mesa = mesa_de(F("O guarda do portão cruza os braços. 'Ninguém passa', diz o guarda."), F(CENAS[0]),
+                       F("Você empurra o guarda, que cambaleia e leva a mão à espada.", ato="agressao"),
+                       F(CENAS[1]))
+        mesa.jogar("j1", "Peço ao guarda para passar.")
+        mesa.jogar("j2", "Observo a rua.")
+        mesa.jogar("j1", "Empurro o guarda.")
+        mesa.jogar("j2", "Falo com o guarda.")
+        de_bento = pedido(mesa)
+        self.assertIn("- o guarda do portão — apareceu aqui (turnos 2 a 4); já falou com Ana.", de_bento)
+        self.assertIn("No turno 4, Ana agrediu esta pessoa (“Empurro o guarda.”).", de_bento)
+        self.assertNotIn("Ana Prado", [p.nome for p in mesa.agente.pessoas.pessoas])  # personagem não é NPC
 
     def test_o_mestre_nao_fala_pelo_personagem_de_outro_jogador(self) -> None:
         # mesa de 08/10/2026 (llama3): "Vocês se olham, e Sabra Ithe pergunta: 'Você ouviu isso também?'" — Sabra
@@ -337,7 +352,7 @@ class TestCadaPersonagemTemOQueESeu(unittest.TestCase):
         def cenas(n: int) -> list[dict]:
             return [F(feridas[i], vida="ferido") for i in range(n)]
 
-        sozinho = AgenteV2(Formulario(*cenas(5)), EstadoDoMundo(), rng=random.Random(7), dados=False)
+        sozinho = AgenteV3(Formulario(*cenas(5)), EstadoDoMundo(), rng=random.Random(7), dados=False)
         esperado = [aplicado(sozinho.processar_turno(a), "vida") for a in acoes]
         self.assertEqual(esperado, [[-2], [], [], [-2], []])
 

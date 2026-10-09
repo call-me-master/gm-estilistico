@@ -15,14 +15,17 @@ gm_estilistico/
 ├── controle.py       # Módulo de Controle — Agente v1 (Rodadas 1 a 11)
 ├── analise.py        # Módulo de Controle — léxico: lê a ação do jogador sem chamar modelo
 ├── agente.py         # Módulo de Controle — Agente v2 (formulário, política e laço de jogo)
-├── mesa.py           # Mesa (multijogador, protótipo): vários personagens, um por vez, sobre o Agente v2
+├── memoria.py        # Memória do mundo: as pessoas da história, o que disseram, o objetivo do personagem
+├── agente_v3.py      # Agente v3 = v2 + memória do mundo (o agente do jogo; o v2 é o das avaliações)
+├── mesa.py           # Mesa (multijogador, protótipo): vários personagens, um por vez, sobre o Agente v3
 └── bancada.py        # modelos adversos SIMULADOS, para conferir as garantias sem GPU
 interface_grafica.py  # o jogo (Tkinter); tema.py, desenhos.py, pixelart.py, efeitos.py, componentes.py: a tela
 apresentacao.py       # o que a tela mostra (ficha, mudanças do turno), sem Tk: usado pela janela e pela página da mesa
 sons.py               # efeitos sonoros sintetizados (sem arquivos de áudio) e som ambiente por estilo
 servidor_mesa.py, pagina_da_mesa.py, qr.py   # a mesa na rede local: servidor, página do navegador e código QR
 main.py               # CLI para jogar/testar manualmente
-avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2)
+avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2|v3)
+replay_v3.py                    # o que a memória do mundo poria no prompt das partidas longas gravadas
 comparar_agentes.py             # tabelas por série (agente × rodada) a partir das pastas de resultados
 analisar_registros.py           # replay das regras do v2 sobre registros já gravados
 garantias.py                    # as doze garantias com os modelos de bancada
@@ -145,7 +148,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 487 testes automatizados (`testes/`), todos passando — 8 deles
+cobertos por 511 testes automatizados (`testes/`), todos passando — 8 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -377,6 +380,30 @@ python avaliar.py --cenario dados --modelos llama3:latest llama3.2:3b --repetico
 
 São 5 ações arriscadas com um Guerreiro fixo. A semente depende só da repetição, então os dois modelos enfrentam as mesmas rolagens. O resumo mostra a coerência entre narração e dado por heurística. Os casos ambíguos ficam no `turnos_*.jsonl` (campos `testes`, `narrativa` e `coerente_com_dado`) para revisão manual.
 
+## Agente v3: memória do mundo (09/10/2026, não medido com modelo real)
+
+O v2 lembra o que o **jogador** declarou, mas o que o **Mestre** criou (quem apareceu, o que disse, o que o
+personagem fez com essa pessoa) só voltava ao prompt enquanto estava nos 3 últimos turnos. Nas partidas longas da
+Rodada 12, o velho que disse no turno 10 onde o irmão tinha sido visto diz no 20 que "não sabe se é o mesmo
+homem"; o capitão que falou com o personagem no 28 o chama de "forasteiro" no 36; e o desfecho quase nunca volta
+ao que o personagem busca (1 de 26 turnos finais no llama3).
+
+O Agente v3 tem as regras do v2 e acrescenta ao prompt, sem chamar outro modelo:
+
+- **Pessoas que o personagem já encontrou** — lidas das narrações (`gm_estilistico/memoria.py`): quem é, onde
+  apareceu, o que disse (a fala ligada ao assunto da ação e a última), o que o personagem fez com ela (ofendeu,
+  agrediu, lutou, gesto admirável) e se já falou com ele;
+- **o que já aconteceu** — o caminho do personagem e os fatos marcantes que saíram da janela de 3 turnos;
+- **o objetivo** que o jogador declarou ("procuro meu irmão, Tomé"): a Jornada conduz o confronto, a recompensa
+  e o desfecho até ele.
+
+O jogo (janela, `main.py` e Mesa) usa o v3; as avaliações continuam no v2, o agente medido (`--agente v2` na
+janela para jogar com ele). Em "Mostrar o que as regras fizeram no turno", a janela diz quem a memória lembrou
+ao Mestre. Para medir: `python rodada13.py --com-v3 --sem-plateia --modelos llama3.2:3b` (v2 e v3 lado a lado:
+roteiro de memória e partidas longas; tabela "a história e as pessoas"). `python replay_v3.py` mostra o que o v3
+poria no prompt das partidas longas gravadas. Detalhes, números e limites: `dados_avaliacao/DIAGNOSTICO_agente_v2.md`,
+seção 12.
+
 ## Memória de longo prazo
 
 - O estado guarda **todos** os turnos da partida (com o local de cada um).
@@ -500,7 +527,7 @@ python servidor_mesa.py --estilo cyberpunk     # só a página da mesa, com o mo
 
 Garantido por testes (`test_mesa.py`, `test_servidor_mesa.py`, `test_pagina_da_mesa.py`,
 `test_interface.py`): com **um** jogador, a mesa manda ao modelo os mesmos prompts e
-chega aos mesmos turnos que o Agente v2 (seis modelos de bancada e o simulado, nos
+chega aos mesmos turnos que o Agente v3, o do jogo (seis modelos de bancada e o simulado, nos
 três estilos); com vários, as regras valem por personagem; o texto de um jogador chega
 ao modelo numa linha só e com no máximo 400 caracteres, e a página nunca o trata como
 HTML. **Não medido:** a narração de um modelo de verdade com vários personagens na

@@ -42,7 +42,7 @@ DADO = {"terror": "d100", "fantasia": "d20", "cyberpunk": "d10"}
 
 
 def _args(**kw) -> argparse.Namespace:
-    base = dict(backend="mock", modelo_api="x", url_api="x", agente="v2", lora=False, modelo_ollama=None,
+    base = dict(backend="mock", modelo_api="x", url_api="x", agente="v3", lora=False, modelo_ollama=None,
                 servidor_ia=None, configurar=False, contexto=None, tokens_max=500, partida_rapida=False, leve=False,
                 estilo=None)
     base.update(kw)

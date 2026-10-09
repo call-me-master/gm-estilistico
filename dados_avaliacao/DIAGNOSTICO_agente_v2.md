@@ -428,3 +428,77 @@ O que isso faz com as medições:
   mesa (uma frase removida pode deixar a cena menos fluida; o detector é por padrões de texto e pode errar
   em frases como "o guarda olha a Sabra e diz") e os volumes no Windows.
 - 487 testes (479 executados aqui; os 8 da janela passaram sob Xvfb, três vezes seguidas).
+
+## 12. Agente v3: memória do mundo (09/10/2026) — NÃO MEDIDO com modelo real
+
+O v3 é o Agente v2 com uma memória do que o MESTRE criou na história. As regras de decisão são as do v2 (o
+mesmo julgamento, os mesmos itens, o mesmo lugar, a mesma ficha); a memória só acrescenta contexto ao prompt.
+O v2 continua intacto e é o agente das avaliações (`AGENTE_PADRAO`); o jogo (janela, terminal e Mesa) usa o v3.
+
+### 12.1 O que os registros mostram (partidas longas da Rodada 12, Agente v2)
+
+O v2 lembra o que o JOGADOR declarou (sondas: 12/12 nos dois modelos), mas não o que o Mestre criou: quem
+apareceu, o que disse, o que o personagem fez com essa pessoa. Isso só voltava ao prompt enquanto estava nos 3
+últimos turnos (ou por coincidência de palavras-chave). Casos do llama3:
+
+- fantasia, repetição 2: o velho barbudo diz no turno 10 que Tomé "foi visto pela última vez próximo ao porto"
+  e, no 12, que pode levar o personagem até ele; no 20, já fora da janela: "O nome é familiar, mas não sei se é o
+  mesmo homem que você procura";
+- terror, repetição 1: o capitão da vila fala com o personagem no turno 28 e, no 36, o recebe com "O que você
+  quer aqui, forasteiro?". (No mesmo jogo, o Professor Jorge diz no turno 16 que tem informações sobre o irmão
+  e, no 17, que o personagem "é o primeiro a mencionar" o nome: isso foi DENTRO da janela, e memória nenhuma
+  resolve.)
+
+O desfecho quase nunca volta ao que o personagem busca. Nas três etapas finais (Recompensa, Caminho de Volta e
+Retorno Transformado, 13 turnos por partida), a narração cita Tomé em 1 de 26 turnos do llama3 em cada estilo,
+e em 3/26 (fantasia) e 8/26 (terror) do llama3.2:3b. Fonte: `python comparar_agentes.py dados_avaliacao/rodada12`,
+tabela nova "Partidas longas: a história e as pessoas".
+
+### 12.2 O que o v3 acrescenta (`gm_estilistico/memoria.py`, `gm_estilistico/agente_v3.py`)
+
+| Parte | O que faz |
+|---|---|
+| Pessoas | Lê das narrações quem aparece, pelo nome ("Professor Jorge", "João, o dono da taverna") ou pelo papel com o que o distingue ("o capitão da vila", "o homem idoso e barbudo"); onde e quando; o que disse (as falas entre aspas, atribuídas por regras: quem a frase diz que fala; "ele diz" = quem estava em cena; a única pessoa da cena); e o que o personagem fez com ela, segundo o julgamento das regras (ofendeu, agrediu, lutou contra, gesto admirável). "O homem", sem nada que o distinga, não vira pessoa nova; "era um pescador" não põe ninguém na cena; o que está escrito ("uma mensagem: '...'") e a fala imaginada ("como se estivesse dizendo") não são falas. |
+| No prompt | "Pessoas que o personagem já encontrou": quem a ação cita, quem está no lugar, quem já disse algo sobre o assunto da ação (a fala mais ligada a ele e a última) e quem já falou com o personagem, mesmo longe dali (só quem é, para não ser tratado como estranho). |
+| Crônica | O caminho do personagem (os lugares, em ordem) e os fatos marcantes fora da janela: itens, ferimentos, atos julgados, quem entrou para o grupo, quem ele conheceu. |
+| Objetivo | O que o jogador disse que o personagem busca ("procuro meu irmão, Tomé") entra nas instruções da Jornada a partir do Chamado à Aventura; no confronto, na recompensa e no desfecho, a instrução é responder a isso. |
+| Orçamento | A memória só entra depois do contexto inteiro do v2, no espaço que sobra; se não couber, sai primeiro a crônica, depois as falas, depois as pessoas. |
+| Mesa | A memória é da mesa; o que cada personagem fez com alguém fica com o nome de quem fez ("No turno 4, Ana agrediu esta pessoa"). |
+
+Os registros do v3 guardam, em `julgamento.memoria`, quem a memória pôs no prompt de cada turno; a janela mostra
+isso em "Mostrar o que as regras fizeram no turno" ("a memória lembrou ao Mestre: ...").
+
+### 12.3 O que dá para afirmar sem rodar modelo
+
+- **Mesmas regras:** as 12 garantias valem no v3 com os 6 modelos de bancada (1.812 casos conferidos nos estilos
+  medidos e 1.800 no Cyberpunk); com a mesma resposta do modelo, v2 e v3 dão o mesmo turno; a trava de
+  equivalência do v2 continua IGUAL.
+- **Leitura das falas:** numa amostra de 40 falas sorteadas das 8 partidas longas da Rodada 12 (v1 e v2) e
+  conferidas à mão, 39 foram atribuídas a quem de fato falou; a outra era uma fala imaginada ("como se estivesse
+  dizendo: ..."), caso que a regra passou a ignorar depois (a amostra não foi refeita).
+- **Replay** (`python replay_v3.py` → `replay_v3_memoria.md`): as 8 partidas longas do v2 jogadas de novo pelo v2 e
+  pelo v3 com as narrações gravadas. Em 9 das 24 sondas, o prompt do v3 traria o que uma pessoa da história já
+  tinha dito sobre Tomé fora da janela de 3 turnos (entre elas a do velho barbudo no turno 20). Custo: de 440 a
+  930 caracteres a mais por prompt, em média por partida (máximo 1.435; cerca de 170 a 360 tokens).
+- 511 testes (503 executados aqui; os 8 da janela, com o v3, passaram sob Xvfb).
+
+### 12.4 O que só a Rodada 13 responde (`python rodada13.py --com-v3`)
+
+O v3 roda no roteiro de memória e nas partidas longas (as regras são as do v2: os outros roteiros não mudam).
+
+1. O desfecho volta ao objetivo do personagem? (tabela "a história e as pessoas": v2 × v3)
+2. Quem já falou com o personagem deixa de tratá-lo como estranho?
+3. O modelo se contradiz menos sobre o que as pessoas disseram? Não há medida automática de contradição: os
+   registros guardam a narração e o que a memória pôs no prompt, para leitura.
+4. Custa quanto? Latência e reescritas com o prompt maior, sobretudo no modelo de 3B.
+
+### 12.5 Limites
+
+- A leitura das pessoas é por padrões de texto. Duas descrições diferentes da mesma pessoa ("um homem de
+  meia-idade" e, na frase seguinte, "o proprietário da taverna") viram duas; "ele diz" é atribuído a quem estava
+  em cena, e erra quando o modelo troca de quem fala sem dizer.
+- A memória não conserta contradição dentro da mesma cena (a sala "com celebridades" e "vazia" no mesmo
+  parágrafo, na partida livre do Cyberpunk de 08/10).
+- O objetivo é o primeiro fato declarado que diz o que o personagem busca (ou a frase da história do personagem
+  que diz isso); se o jogador mudar de objetivo no meio, a Jornada continua conduzindo para o primeiro.
+

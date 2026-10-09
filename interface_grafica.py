@@ -73,7 +73,11 @@ from componentes import AreaRolavel, EntradaComHistorico, Marcador
 from gm_estilistico import instalador
 from gm_estilistico import personagem as pers
 from gm_estilistico import selecao_modelo as sel
-from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente
+from gm_estilistico.agente import AGENTES, criar_agente
+
+# O jogo usa o Agente v3 (o v2 com a memória do mundo: as pessoas que o personagem encontrou, o que disseram, a
+# crônica e o objetivo dele). As avaliações continuam no v2, o agente medido (AGENTE_PADRAO em agente.py).
+AGENTE_DO_JOGO = "v3"
 from gm_estilistico.cenarios import EscolhaDeCenario
 from gm_estilistico.controle import LoopDeJogo
 from gm_estilistico.estado import (
@@ -2469,8 +2473,9 @@ def main() -> None:
                         help="com --backend api: nome do modelo no servidor compatível com a API da OpenAI")
     parser.add_argument("--url-api", default="http://localhost:1234/v1",
                         help="com --backend api: endereço /v1 do servidor (a chave, se houver, vai em GM_API_KEY)")
-    parser.add_argument("--agente", choices=sorted(AGENTES), default=AGENTE_PADRAO,
-                        help="v2 = formulário + regras (padrão); v1 = agente das Rodadas 1 a 11")
+    parser.add_argument("--agente", choices=sorted(AGENTES), default=AGENTE_DO_JOGO,
+                        help="v3 = v2 + memória do mundo (padrão do jogo); v2 = o agente medido nas Rodadas 12 e 13; "
+                             "v1 = agente das Rodadas 1 a 11")
     parser.add_argument("--lora", action="store_true",
                         help="troca para o modelo ajustado (LoRA) do estilo, se instalado (Fase 2)")
     parser.add_argument("--modelo-ollama", default=None, help="pula a tela de escolha e usa este modelo")

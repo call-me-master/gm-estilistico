@@ -140,4 +140,7 @@ def linhas_do_sistema(turno) -> list[str]:
     consertos = [CONSERTOS[c] for c in getattr(turno, "consertos", []) if c in CONSERTOS]
     if consertos:
         linhas.append("a regra completou a cena: " + "; ".join(consertos))
+    memoria = (getattr(turno, "julgamento", None) or {}).get("memoria") or {}
+    if memoria.get("pessoas"):  # (Agente v3) quem a memória do mundo lembrou ao Mestre neste turno
+        linhas.append("a memória lembrou ao Mestre: " + ", ".join(memoria["pessoas"]))
     return linhas

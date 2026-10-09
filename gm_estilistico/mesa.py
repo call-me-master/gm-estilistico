@@ -1,22 +1,24 @@
 """
 Mesa (multijogador) — PROTÓTIPO
 ================================
-Vários personagens na mesma história, um de cada vez. O Agente v2 foi construído e medido para UM
-personagem, e a Mesa não muda nenhuma regra dele: antes de cada turno ela põe no estado do mundo a ficha,
-o inventário, os fatos e a reputação de quem vai agir; depois do turno, recolhe o que é só dele.
+Vários personagens na mesma história, um de cada vez. O agente (o v3: o Agente v2 com a memória do mundo; ver
+agente_v3.py) foi construído e medido para UM personagem, e a Mesa não muda nenhuma regra dele: antes de cada
+turno ela põe no estado do mundo a ficha, o inventário, os fatos e a reputação de quem vai agir; depois do
+turno, recolhe o que é só dele.
 
 De cada personagem: a ficha (Vida, Sanidade, atributos), o inventário, os fatos que ele declarou, a
 reputação (as pessoas julgam quem fez), a morte ou a loucura, os turnos hostis seguidos e os intervalos das
 regras de ferimento e de descanso, contados nos turnos DELE.
 
 Da mesa: o lugar, os objetos da cena, os companheiros recrutados, a etapa da Jornada do Herói e a memória
-(curta e longa).
+(curta e longa, e a memória do mundo: as pessoas da história e o que disseram; o que cada personagem fez com
+elas fica marcado com o nome de quem fez).
 
 A memória guarda cada narração como foi escrita (em segunda pessoa, para quem agiu) e de quem era a vez. No
 prompt de outro jogador o turno entra em terceira pessoa: "você" vira o nome de quem agiu. Em português a
 conjugação é a mesma ("você abre a porta" / "Rin abre a porta"), então a troca é só de uma palavra.
 
-Com um jogador só, a Mesa monta os mesmos prompts e chega aos mesmos turnos que o Agente v2 (conferido em
+Com um jogador só, a Mesa monta os mesmos prompts e chega aos mesmos turnos que o Agente v3 (conferido em
 testes/test_mesa.py). Com mais de um, o comportamento das REGRAS está coberto por testes com modelos
 roteirizados; a qualidade da narração de um modelo de verdade numa mesa NÃO foi medida.
 
@@ -34,7 +36,8 @@ import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .agente import INSTRUCAO_ABERTURA_V2, AgenteV2, frases_com_falas
+from .agente import INSTRUCAO_ABERTURA_V2, frases_com_falas
+from .agente_v3 import AgenteV3
 from .controle import Turno
 from .estado import (
     Cenario,
@@ -189,12 +192,16 @@ INSTRUCAO_DE_ABERTURA_DA_MESA = ("Mesa com mais de um jogador: {todos} chegam ju
 _ANTES_DO_GRUPO = "\nObjetos no local que podem ser pegos:"
 
 
-class AgenteDaMesa(AgenteV2):
-    """O Agente v2 com um protagonista por vez: só muda o que o modelo LÊ sobre os outros personagens."""
+class AgenteDaMesa(AgenteV3):
+    """O agente do jogo com um protagonista por vez: só muda o que o modelo LÊ sobre os outros personagens."""
 
     def __init__(self, *args, mesa: "Mesa", **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.mesa = mesa
+
+    def _nao_sao_npcs(self) -> tuple[str, ...]:
+        """Os personagens dos jogadores não entram na memória como gente da história."""
+        return super()._nao_sao_npcs() + tuple(j.ficha.nome for j in self.mesa.jogadores)
 
     def _outros(self) -> list[Jogador]:
         ativo = self.mesa.da_vez
@@ -210,7 +217,7 @@ class AgenteDaMesa(AgenteV2):
 
     def _contexto(self, consulta: str, orcamento: int) -> str:
         """
-        O contexto do Agente v2, do ponto de vista de quem age: os turnos dos outros em terceira pessoa, só os
+        O contexto do agente, do ponto de vista de quem age: os turnos dos outros em terceira pessoa, só os
         atos DELE no que se comenta, e os outros personagens numa linha cada.
         """
         e, ativo = self.estado, self.mesa.da_vez
@@ -249,7 +256,7 @@ class AgenteDaMesa(AgenteV2):
         return [j.ficha.nome for j in self._outros() if any(fala_por(f, j.ficha.nome) for f in frases_com_falas(narrativa))]
 
     def _consertar_texto(self, narrativa: str, anteriores: list[str]) -> tuple[str, list[str]]:
-        """Além dos consertos do Agente v2: a frase em que o Mestre fala por outro jogador sai da cena."""
+        """Além dos consertos do agente: a frase em que o Mestre fala por outro jogador sai da cena."""
         narrativa, consertos = super()._consertar_texto(narrativa, anteriores)
         outros = self._outros()
         if not outros:
@@ -684,6 +691,8 @@ class Mesa:
             if self.estado is None:
                 raise ErroDaMesa("a história ainda não começou")
             dados = asdict(self.estado)
+            if not dados.get("memoria_do_mundo"):
+                dados.pop("memoria_do_mundo", None)  # (como em EstadoDoMundo.salvar)
             dados["mesa"] = {"versao": 1, "vez": self._vez.id if self._vez else None, "seq": self._seq,
                              "fim": self.fim, "jogadores": [j.como_dict() for j in self.jogadores]}
         destino = Path(caminho)

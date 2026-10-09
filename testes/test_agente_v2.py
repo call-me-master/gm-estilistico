@@ -713,8 +713,10 @@ class TestCompatibilidade(unittest.TestCase):
         self.assertIs(type(criar_agente("v1", Formulario(), EstadoDoMundo())), LoopDeJogo)
         self.assertIsInstance(criar_agente("v2", Formulario(), EstadoDoMundo()), AgenteV2)
         self.assertIsInstance(criar_agente(gerador=Formulario(), estado=EstadoDoMundo()), AgenteV2)
+        self.assertEqual(criar_agente(gerador=Formulario(), estado=EstadoDoMundo()).versao, "v2")  # o medido
+        self.assertEqual(criar_agente("v3", Formulario(), EstadoDoMundo()).versao, "v3")  # v2 + memória do mundo
         with self.assertRaises(ValueError):
-            criar_agente("v3", Formulario(), EstadoDoMundo())
+            criar_agente("v4", Formulario(), EstadoDoMundo())
 
     def test_partida_salva_no_v2_carrega(self) -> None:
         a = agente(F("Você entra na loja.", local_atual="loja"), F("Os fregueses olham para você com nojo.", ato="estranho"))

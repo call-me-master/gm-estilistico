@@ -7,7 +7,8 @@ Uso:
     python main.py --ollama                     # modelo local via Ollama (llama3.2 por padrão)
     python main.py --ollama --modelo-ollama mistral   # outro modelo já baixado no Ollama
     python main.py --openai nome-do-modelo --url-api http://localhost:1234/v1   # LM Studio, llama.cpp, serviços online
-    python main.py --ollama --agente v1         # o agente das Rodadas 1 a 11 (o padrão é o v2)
+    python main.py --ollama --agente v2         # o agente medido nas Rodadas 12 e 13 (o padrão do jogo é o v3)
+    python main.py --ollama --agente v1         # o agente das Rodadas 1 a 11
 
 Experimente reproduzir o exemplo central do referencial teórico:
     > Eu mastigo a pedra.
@@ -21,7 +22,7 @@ import json
 import time
 from pathlib import Path
 
-from gm_estilistico.agente import AGENTE_PADRAO, AGENTES, criar_agente
+from gm_estilistico.agente import AGENTES, criar_agente
 from gm_estilistico.estado import EstadoDoMundo
 from gm_estilistico.geracao import BackendClaude, BackendMock, BackendOllama, BackendOpenAI, ErroDeBackend
 from gm_estilistico.narrativa import GrafoDaJornada
@@ -51,8 +52,9 @@ def main() -> None:
     parser.add_argument("--openai", default=None, metavar="MODELO",
                         help="usa um modelo num servidor compatível com a API da OpenAI (chave em GM_API_KEY, se houver)")
     parser.add_argument("--url-api", default="http://localhost:1234/v1", help="endereço /v1 do servidor de --openai")
-    parser.add_argument("--agente", choices=sorted(AGENTES), default=AGENTE_PADRAO,
-                        help="v2 = formulário + regras (padrão); v1 = agente das Rodadas 1 a 11")
+    parser.add_argument("--agente", choices=sorted(AGENTES), default="v3",
+                        help="v3 = v2 + memória do mundo (padrão do jogo); v2 = o agente medido nas Rodadas 12 e 13; "
+                             "v1 = agente das Rodadas 1 a 11")
     parser.add_argument("--salvar-em", default=None, help="caminho para salvar o estado ao sair")
     parser.add_argument("--carregar-de", default=None, help="caminho de um estado salvo anteriormente")
     parser.add_argument(

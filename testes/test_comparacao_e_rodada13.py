@@ -86,21 +86,42 @@ class TestRegistros(unittest.TestCase):
         self.assertEqual({r["agente"] for r in self._rodar(agente="v2", plateia=True)}, {"v2+plateia"})
 
 
+class TestContinuidadeDaHistoria(unittest.TestCase):
+    def test_desfecho_e_reencontros(self) -> None:
+        from comparar_agentes import continuidade_da_partida
+
+        def turno(n, etapa, narrativa, acao="Sigo em frente.", local="cais"):
+            return {"turno": n, "etapa_antes": etapa, "narrativa": narrativa, "acao": acao, "local": local}
+
+        jogo = [turno(1, "Mundo Comum", "O capitão da vila olha para você. 'Bem-vinda', diz ele.",
+                      acao="Digo a quem estiver por perto que me chamo Lia e que procuro meu irmão, Tomé, desaparecido."),
+                turno(2, "Recompensa", "No farol, você encontra o diário de Tomé."),
+                turno(3, "Caminho de Volta", "O capitão da vila te encara. 'Quem é você, forasteira?', pergunta ele."),
+                turno(4, "Retorno Transformado", "Você volta para casa com as respostas.")]
+        m = continuidade_da_partida(jogo)
+        self.assertEqual((m["objetivo"], m["finais"]), (1, 3))  # só o turno 2 cita Tomé
+        self.assertEqual((m["estranhos"], m["reencontros"]), (1, 1))  # o capitão já tinha falado com ela
+
+
 class TestRodada13(unittest.TestCase):
     def test_a_rodada_inteira_roda_com_o_modelo_de_teste(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:
             saida = Path(pasta) / "r13"
             # PYTHONIOENCODING=cp1252: a saída capturada como no Windows (onde, em 08/10, o avaliar.py morreu
             # ao imprimir "→" e a rodada contou o modelo como ausente)
-            r = subprocess.run([sys.executable, str(RAIZ / "rodada13.py"), "--mock", "--rapida", "--saida", str(saida)],
+            r = subprocess.run([sys.executable, str(RAIZ / "rodada13.py"), "--mock", "--rapida", "--com-v3",
+                                "--saida", str(saida)],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=RAIZ,
                                env={**os.environ, "PYTHONIOENCODING": "cp1252"})
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             pastas = sorted(p.name for p in saida.iterdir() if p.is_dir())
-            self.assertEqual(pastas, ["dados_v2", "decisoes_v2", "decisoes_v2p", "longa_fantasia_v2", "longa_terror_v2",
-                                      "memoria_v2", "praca_v2", "taverna_v2", "taverna_v2p"])
+            self.assertEqual(pastas, ["dados_v2", "decisoes_v2", "decisoes_v2p", "longa_fantasia_v2", "longa_fantasia_v3",
+                                      "longa_terror_v2", "longa_terror_v3", "memoria_v2", "memoria_v3", "praca_v2",
+                                      "taverna_v2", "taverna_v2p"])
             tabela = (saida / "comparacao.md").read_text(encoding="utf-8")
             self.assertIn("v2-R13", tabela)
+            self.assertIn("v3-R13", tabela)  # o Agente v3 nas partidas longas e no roteiro de memória
+            self.assertIn("## Partidas longas: a história e as pessoas", tabela)
             self.assertIn("v2+plateia-R13", tabela)
             self.assertIn(revisao_do_agente(), tabela)  # a tabela diz com que versão do código foi medida
             longa = [json.loads(l) for l in next((saida / "longa_terror_v2").glob("*.jsonl")).read_text(encoding="utf-8").splitlines()]

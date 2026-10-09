@@ -295,6 +295,9 @@ class EstadoDoMundo:
     jornada: dict = field(default_factory=dict)  # etapa da Jornada do Herói (ver narrativa.py)
     limitar_reputacao: bool = True  # False só na avaliação "antes das regras de cena"
     fatos_jogador: list[dict] = field(default_factory=list)  # [{"n": turno, "texto": fala do jogador}]
+    # Agente v3: o que as narrações mostraram (pessoas, o que disseram, a crônica). Ver memoria.py e agente_v3.py.
+    # O v1 e o v2 não leem nem escrevem aqui.
+    memoria_do_mundo: dict = field(default_factory=dict)
 
     # ---------- mutadores ----------
 
@@ -565,9 +568,10 @@ class EstadoDoMundo:
     def salvar(self, caminho: str | Path) -> None:
         destino = Path(caminho)
         destino.parent.mkdir(parents=True, exist_ok=True)  # cria a pasta se não existir
-        destino.write_text(
-            json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8"
-        )
+        dados = asdict(self)
+        if not dados["memoria_do_mundo"]:
+            del dados["memoria_do_mundo"]  # (v1 e v2: o arquivo fica igual ao de antes do Agente v3)
+        destino.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
 
     @classmethod
     def carregar(cls, caminho: str | Path) -> "EstadoDoMundo":
@@ -590,4 +594,6 @@ class EstadoDoMundo:
         estado.crew = [Companheiro(**c) for c in dados.get("crew", [])]
         estado.jornada = dados.get("jornada", {})
         estado.fatos_jogador = dados.get("fatos_jogador", [])
+        memoria = dados.get("memoria_do_mundo")
+        estado.memoria_do_mundo = memoria if isinstance(memoria, dict) else {}
         return estado
