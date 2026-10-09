@@ -327,6 +327,22 @@ class TestInterface(unittest.TestCase):
         self.esperar(lambda: som._laco is None, o_que="o ambiente desligado nas opções")
         app.alternar_ambiente()
         self.esperar(lambda: laco_de("cyberpunk"), o_que="o ambiente religado")
+        # volumes em %: as barras das opções aplicam 1/4 s depois que o jogador para de mexer, e ficam no config.json
+        app.alternar_opcoes()
+        self.girar(0.2)
+        self.assertEqual((app.barra_volume_efeitos.get(), app.barra_volume_ambiente.get()), (100, 100))
+        self.assertEqual((som.volume_efeitos, som.volume_ambiente), (100, 100))  # (abrir o painel não muda nada)
+        laco = som._laco
+        tocador.tocados.clear()
+        som._ocupado_ate = 0.0
+        app.barra_volume_efeitos.set(30)
+        app.barra_volume_ambiente.set(40)
+        self.esperar(lambda: (som.volume_efeitos, som.volume_ambiente) == (30, 40), o_que="os volumes novos")
+        self.esperar(lambda: laco_de("cyberpunk") and som._laco is not laco, o_que="o laço no volume novo")
+        self.assertEqual((app.config["volume_efeitos"], app.config["volume_ambiente"]), (30, 40))
+        self.assertTrue(any(n.startswith("escolha") and n.endswith("_v30.wav") for n in tocador.tocados),
+                        tocador.tocados)  # a amostra do volume novo
+        app.alternar_opcoes()
         processo = som._laco
         app.fechar()  # fechar a janela encerra o processo do som ambiente
         self.assertIsNotNone(processo.poll())
@@ -526,7 +542,7 @@ class TestInterface(unittest.TestCase):
 
         self.abrir_a_historia_da_mesa()
         anfitriao, bento = app.mesa.jogadores
-        self.assertTrue(app.botao_conversa.winfo_ismapped())  # com a rede aberta, o anfitrião pode conversar
+        self.assertTrue(app.campo_conversa.winfo_ismapped())  # com a rede aberta, o anfitrião pode conversar
         self.jogar_na_mesa("Olho ao redor com atenção.")
         self.assertIn("Vini joga pela rede", app.rotulo_da_vez.cget("text"))
         # o anfitrião estava escrevendo quando a ação do amigo chegou: o rascunho dele volta depois
@@ -542,11 +558,23 @@ class TestInterface(unittest.TestCase):
         # conversa nos dois sentidos
         self.assertEqual(pedir("/api/conversa", {"texto": "boa!"}, token)[0], 200)
         self.esperar(lambda: "Vini: boa!" in self.texto_do_log(), o_que="a conversa do amigo no registro")
+        self.assertTrue(app.campo_conversa.winfo_ismapped())  # com a rede aberta, a conversa tem campo próprio
         app.entrada.delete(0, "end")
-        app.entrada.insert(0, "vamos pela porta dos fundos?")
-        app.falar_com_a_mesa()
-        self.girar(0.2)
-        self.assertEqual(app.entrada.get(), "")
+        app.entrada.insert(0, "minha ação")
+        app.campo_conversa.insert(0, "vamos pela porta dos fundos?")
+        app.mesa.ocupada = True  # (como se o Mestre estivesse escrevendo: a conversa não espera)
+        try:
+            app.campo_conversa.focus_force()
+            self.girar(0.05)
+            app.campo_conversa.event_generate("<Return>")
+            self.girar(0.2)
+        finally:
+            app.mesa.ocupada = False
+            app._atualizar()  # (o que o fim do turno de verdade faz)
+        self.assertEqual(app.campo_conversa.get(), "")
+        # a ação não foi enviada nem apagada (enquanto o Mestre escreve, o campo mostra o aviso e guarda o rascunho)
+        self.assertEqual(app.entrada.get(), "minha ação")
+        app.entrada.delete(0, "end")
         eventos = pedir("/api/estado?desde=0", token=token)[1]["eventos"]
         self.assertIn(("Anfitrião", "vamos pela porta dos fundos?"),
                       [(e.get("autor"), e.get("texto")) for e in eventos if e["tipo"] == "conversa"])

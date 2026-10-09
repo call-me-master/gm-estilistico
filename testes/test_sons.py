@@ -143,12 +143,26 @@ class TestArquivos(ComPasta):
                 dados = w.readframes(w.getnframes())
             return max(abs(int.from_bytes(dados[i:i + 2], "little", signed=True)) for i in range(0, len(dados), 2))
 
-        self.assertEqual(self.som.nivel, len(sons.VOLUMES) - 1)  # começa no alto
+        self.assertEqual((self.som.volume_efeitos, self.som.volume_ambiente), (100, 100))  # começa no máximo
         alto = pico(self.som._preparar("etapa")[0][0])
-        self.assertEqual(self.som.mudar_volume(), 0)  # dá a volta: baixo
-        baixo = pico(self.som._preparar("etapa")[0][0])
-        self.assertAlmostEqual(baixo / alto, sons.VOLUMES[0] / sons.VOLUMES[-1], delta=0.02)
-        self.assertEqual(len(sons.NOMES_DOS_VOLUMES), len(sons.VOLUMES))
+        self.assertEqual(self.som.definir_volumes(efeitos=50), (50, 100))  # o ambiente fica como estava
+        caminho = self.som._preparar("etapa")[0][0]
+        self.assertTrue(caminho.name.endswith("_v50.wav"), caminho.name)  # cada volume é um arquivo
+        self.assertAlmostEqual(pico(caminho) / alto, 0.25, delta=0.01)  # 50% percebido = amplitude 0,25
+        self.assertEqual(self.som.definir_volumes(efeitos=0), (0, 100))
+        self.assertFalse(self.som.tocar("clique"))  # 0% = mudo: nem toca
+        self.assertEqual(self.som.definir_volumes(efeitos=100), (100, 100))
+        self.assertTrue(self.som.tocar("clique"))
+
+    def test_porcentagens(self) -> None:
+        for valor, esperado in ((0, 0), (47, 50), (100, 100), (130, 100), (-5, 0), ("70", 70), (None, 100),
+                                ("alto", 100), (float("nan"), 100)):
+            self.assertEqual(sons.arredondar_volume(valor), esperado, repr(valor))
+        for volume, fator in ((0, 0.0), (10, 0.01), (50, 0.25), (100, 1.0)):
+            self.assertAlmostEqual(sons.amplitude(volume), fator)
+        # os três níveis de antes migram para o volume de som mais próximo
+        for antigo, novo in zip((0.45, 0.7, 1.0), sons.VOLUMES_ANTIGOS):
+            self.assertLess(abs(sons.amplitude(novo) - antigo), 0.06)
 
     def test_arquivo_do_ambiente(self) -> None:
         caminho = self.som.arquivo_do_ambiente("cyberpunk")
@@ -220,7 +234,7 @@ class TestAmbiente(ComPasta):
         self.som.definir_ambiente("cyberpunk")
         self.assertTrue(esperar(lambda: self._vivo() and self.som._laco is not primeiro))
         self.assertIsNotNone(primeiro.poll())  # o laço antigo terminou
-        self.assertTrue((self.pasta / f"ambiente_cyberpunk_n{self.som.nivel}.wav").exists())
+        self.assertTrue((self.pasta / "ambiente_cyberpunk_v100.wav").exists())
         segundo = self.som._laco
         self.som.definir_ambiente(None)
         self.assertIsNone(self.som._laco)
@@ -244,7 +258,7 @@ class TestAmbiente(ComPasta):
         self.som.aguardar()
         gerados = sorted(p.name for p in self.pasta.glob("ambiente_*.wav"))
         self.assertLessEqual(len(gerados), 2, gerados)
-        self.assertIn(f"ambiente_terror_n{self.som.nivel}.wav", gerados)
+        self.assertIn("ambiente_terror_v100.wav", gerados)
         self.som.encerrar()
         self.assertIsNone(self.som._laco)
 
@@ -252,9 +266,33 @@ class TestAmbiente(ComPasta):
         self.som.definir_ambiente("geral")
         self.assertTrue(esperar(self._vivo))
         antigo = self.som._laco
-        self.som.mudar_volume()
+        self.som.definir_volumes(ambiente=40)
         self.assertTrue(esperar(lambda: self._vivo() and self.som._laco is not antigo))
+        self.assertIsNotNone(antigo.poll())  # o laço no volume antigo terminou
         self.assertEqual(self.som._estilo_do_laco, "geral")
+        self.assertTrue((self.pasta / "ambiente_geral_v40.wav").exists())
+        segundo = self.som._laco
+        self.som.definir_volumes(efeitos=20)  # o volume dos efeitos não mexe no laço
+        self.assertIs(self.som._laco, segundo)
+
+    def test_ambiente_no_zero_para_e_volta_no_tema_certo(self) -> None:
+        self.som.definir_ambiente("geral")
+        self.assertTrue(esperar(self._vivo))
+        laco = self.som._laco
+        self.som.definir_volumes(ambiente=0)
+        self.assertIsNone(self.som._laco)
+        self.assertIsNotNone(laco.poll())
+        self.som.definir_ambiente("terror")  # o jogo troca de tema enquanto o ambiente está no zero: nada toca...
+        time.sleep(0.2)
+        self.assertIsNone(self.som._laco)
+        self.som.definir_volumes(ambiente=60)  # ...e, quando o volume volta, toca o tema de agora
+        self.assertTrue(esperar(self._vivo))
+        self.assertEqual(self.som._estilo_do_laco, "terror")
+        self.assertTrue((self.pasta / "ambiente_terror_v60.wav").exists())
+        self.som.definir_ambiente(None)  # (desligado pelo jogo: mudar o volume não o religa)
+        self.som.definir_volumes(ambiente=80)
+        time.sleep(0.2)
+        self.assertIsNone(self.som._laco)
 
     def test_encerrar_para_tudo(self) -> None:
         self.som.definir_ambiente("fantasia")
@@ -335,7 +373,7 @@ class TestProcessoAuxiliar(unittest.TestCase):
                 som.encerrar()
                 self.assertTrue(esperar(lambda: processo.poll() is not None))
             linhas = diario.read_text(encoding="utf-8").splitlines()
-            self.assertTrue(linhas[0].endswith(f"ambiente_terror_n{som.nivel}.wav|15"), linhas)  # arquivo + laço sem esperar
+            self.assertTrue(linhas[0].endswith("ambiente_terror_v100.wav|15"), linhas)  # arquivo + laço sem esperar
             self.assertEqual(linhas[-1], "None|16")  # parou o som ao sair
             self.assertEqual(processo.returncode, 0)
 

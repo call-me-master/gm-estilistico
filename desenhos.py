@@ -230,6 +230,10 @@ def desenhar_ficha(p, largura: int, altura: int, dados: dict | None, t=None) -> 
             p.texto(x + 86, y, str(valor), t.ouro, 10, True, ancora="ne")
             _segmentos(p, x + 96, y + 3, util - 96, valor, 8, t)
             y += 20
+        for implante in dados.get("implantes", []):  # o implante do papel
+            p.texto(x, y + 2, "IMPLANTE", t.ouro, 8, True)
+            p.texto(x + 66, y, _encurtar(implante, 24), t.texto, 10)
+            y += 20
     else:  # bolinhas de 1 a 5
         for rotulo, valor in atributos:
             p.texto(x, y, rotulo, t.texto, 10)

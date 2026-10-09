@@ -181,7 +181,8 @@ class TestCriacaoDePersonagem(unittest.TestCase):
         self.assertEqual(f.vida_max, 8 + 7)
         self.assertEqual(f.nome_da_classe, "Mercenário")
         self.assertEqual(f.resumo(), "Rin Takeda (invasora de redes), Mercenário — Vida 15/15, Corpo 7, Reflexos 6, "
-                                     "Técnica 3, Atitude 4")
+                                     "Técnica 3, Atitude 4; implante: braço cibernético reforçado (força de máquina "
+                                     "no braço esquerdo)")  # (o implante do papel: partida livre de 08/10/2026)
 
     def test_problemas_da_criacao(self) -> None:
         regras = REGRAS[CYBERPUNK]
@@ -204,7 +205,8 @@ class TestCriacaoDePersonagem(unittest.TestCase):
         regras = REGRAS[CYBERPUNK]
         self.assertEqual(regras.rotulo_da_classe, "papel")
         self.assertEqual(regras.descricao_da_classe("hacker"), "Hacker: invade redes, câmeras e trancas eletrônicas; "
-                         "frágil. Vida 5 + Corpo. Bônus do papel (+2) em testes de TEC/REF.")
+                         "frágil. Vida 5 + Corpo. Bônus do papel (+2) em testes de TEC/REF. Implante: interface "
+                         "neural (porta na nuca que liga o deck direto no cérebro).")
         self.assertEqual(regras.derivados(regras.iniciais("hacker"), "hacker"), "Vida máx.: 8  Bônus do papel: Técnica, Reflexos")
         self.assertEqual(regras.valor_exibido(7), "7")
         # os textos dos dois estilos anteriores são os que a interface já mostrava
@@ -418,6 +420,25 @@ class TestAgenteNoCyberpunk(unittest.TestCase):
         # e as regras de narração são as mesmas dos outros estilos
         self.assertEqual(PROMPT_V2_CYBERPUNK.split("\n", 1)[1], PROMPT_V2_FANTASIA.split("\n", 1)[1])
         self.assertIn("Personagem: Rin Takeda (invasora de redes), Hacker — Vida 8/8", pedido["usuario"])
+        # o implante do papel está na ficha que o modelo lê
+        self.assertIn("implante: interface neural (porta na nuca", pedido["usuario"])
+
+    def test_o_implante_do_papel_responde_a_pergunta(self) -> None:
+        # partida livre de 08/10/2026 (llama3, Iara Voss, Intermediário): "eu possuo algum implante cybernético ?"
+        # e "eu quero saber se eu possuo algum implante cibernético no meu corpo" — o Mestre desconversou duas vezes
+        for papel, implante in (("intermediario", "comunicador subvocal (fala por rádio sem abrir a boca)"),
+                                ("mercenario", "braço cibernético reforçado (força de máquina no braço esquerdo)"),
+                                ("hacker", "interface neural"), ("tecnico", "dedos-ferramenta")):
+            with self.subTest(papel=papel):
+                a = agente(papel=papel)
+                for pergunta in ("eu possuo algum implante cybernético ?",
+                                 "eu quero saber se eu possuo algum implante cibernético no meu corpo"):
+                    t = a.processar_turno(pergunta)
+                    self.assertTrue(t.narrativa_gerada.startswith("Você confere o próprio corpo: " + implante),
+                                    t.narrativa_gerada)
+                self.assertIn("No corpo: " + implante.split(" (")[0], a.processar_turno("olho meu inventário").narrativa_gerada)
+                self.assertEqual(a.gerador.pedidos, [])  # a ficha respondeu, sem o modelo
+        self.assertIn("Implante: comunicador subvocal", REGRAS[CYBERPUNK].descricao_da_classe("intermediario"))
 
     def test_o_exemplo_central_no_bar(self) -> None:
         a = agente(F(CENAS[2]), F("Você morde o chip. O plástico estala entre os dentes."), F(CENAS[3], local_atual="loja"))

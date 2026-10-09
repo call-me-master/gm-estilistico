@@ -35,6 +35,7 @@ from .sistemas import (
     SIGLAS_FANTASIA,
     TERROR,
     classe_ou_papel,
+    implantes,
     modificador,
     pv_maximos,
     vida_do_papel,
@@ -137,8 +138,9 @@ class FichaPersonagem:
         # (a história entra em linha própria no prompt; ver EstadoDoMundo.resumo_para_prompt)
         if self.sistema == CYBERPUNK:
             attrs = ", ".join(f"{NOMES_CYBERPUNK[a]} {self.atributos[a]}" for a in ATRIBUTOS_CYBERPUNK if a in self.atributos)
+            corpo = "; ".join(f"{nome} ({uso})" for nome, uso in implantes(self.sistema, self.classe))
             return (f"{self.nome}{conceito}, {self.nome_da_classe or 'forasteiro'} — "
-                    f"Vida {self.vida}/{self.vida_max}, {attrs}")
+                    f"Vida {self.vida}/{self.vida_max}, {attrs}" + (f"; implante: {corpo}" if corpo else ""))
         if self.sistema == FANTASIA:
             attrs = ", ".join(
                 f"{NOMES_FANTASIA[a]} {self.atributos[a]} ({modificador(self.atributos[a]):+d})"

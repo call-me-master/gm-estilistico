@@ -39,6 +39,7 @@ from gm_estilistico.mesa import (
     ErroDaMesa,
     Mesa,
     em_terceira_pessoa,
+    fala_por,
     limpar_texto,
     turno_visto_por,
 )
@@ -198,6 +199,33 @@ class TestTextoDosJogadores(unittest.TestCase):
         self.assertIn("Ação: Abro a porta dos fundos. | Narração: Você abre a porta dos fundos", de_ana)  # o turno dela
         self.assertIn(f"Ação: [Bento Lobo] Observo a rua. | Narração: {CENAS[1]}", de_ana)
         self.assertIn("- Bento Lobo — Vida 13/13", de_ana)
+
+    def test_o_mestre_nao_fala_pelo_personagem_de_outro_jogador(self) -> None:
+        # mesa de 08/10/2026 (llama3): "Vocês se olham, e Sabra Ithe pergunta: 'Você ouviu isso também?'" — Sabra
+        # era de outro jogador. A frase sai da cena; se sem ela a cena fica vazia, o Mestre reescreve.
+        for frase, fala in (("Vocês se olham, e Ana Prado pergunta: 'Você ouviu isso também?'", True),
+                            ("Ana, ao seu lado, diz que é melhor voltar.", True),
+                            ("— Ouviu isso? — pergunta Ana, nervosa.", True),
+                            ("Você pergunta a Ana se ela ouviu o barulho.", False),
+                            ("O guarda se vira para Ana e diz: 'Vocês dois, parados.'", False),
+                            ("Ana observa enquanto você diz ao guarda que vai entrar.", False),
+                            ("Ana está ao seu lado, com a mão no cabo da faca.", False)):
+            with self.subTest(frase=frase):
+                self.assertEqual(fala_por(frase, "Ana Prado"), fala)
+        mesa = mesa_de(F(CENAS[0]),
+                       F(CENAS[1] + " Vocês se olham, e Ana Prado pergunta: 'Você ouviu isso também?'"),
+                       F(CENAS[3]),
+                       F("Ana Prado pergunta: 'E agora, Bento?'"),  # sem a fala não sobra cena: reescrita...
+                       F(CENAS[2]))  # ...com a correção
+        mesa.jogar("j1", "Observo o salão.")
+        turno = mesa.jogar("j2", "Escuto a chuva.")
+        self.assertEqual((turno.narrativa_gerada, turno.regenerado), (CENAS[1], False))
+        self.assertIn("grupo", turno.consertos)
+        mesa.jogar("j1", "Sento perto da lareira.")
+        turno = mesa.jogar("j2", "Espero.")
+        self.assertEqual((turno.narrativa_gerada, turno.regenerado), (CENAS[2], True))
+        self.assertIn("CORREÇÃO: Ana Prado é personagem de outro jogador: não escreva falas nem decisões desse personagem.", pedido(mesa))
+        self.assertEqual(len(mesa.gerador.pedidos), 6)  # (a abertura, quatro turnos e uma reescrita)
 
     def test_abertura_para_o_grupo(self) -> None:
         mesa = mesa_de(nomes=("Ana Prado", "Bento Lobo", "Caio Reis"))

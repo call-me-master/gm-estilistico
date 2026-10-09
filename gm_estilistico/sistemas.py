@@ -110,6 +110,21 @@ PAPEIS = {
 }
 
 
+# O implante que cada papel traz no corpo (só narrativa: não muda os dados). Partida livre de 08/10/2026 (llama3):
+# "eu possuo algum implante cibernético?" — a ficha não dizia nada, e o Mestre desconversou. (nome, o que faz)
+IMPLANTES_DO_PAPEL = {
+    "mercenario": (("braço cibernético reforçado", "força de máquina no braço esquerdo"),),
+    "hacker": (("interface neural", "porta na nuca que liga o deck direto no cérebro"),),
+    "tecnico": (("dedos-ferramenta", "chave, alicate e soldador embutidos nos dedos"),),
+    "intermediario": (("comunicador subvocal", "fala por rádio sem abrir a boca"),),
+}
+
+
+def implantes(sistema: str, papel: str) -> tuple[tuple[str, str], ...]:
+    """Os implantes de um personagem: só o Cyberpunk tem, e vêm do papel."""
+    return IMPLANTES_DO_PAPEL.get(papel, ()) if sistema == CYBERPUNK else ()
+
+
 def vida_do_papel(papel: str, corpo: int) -> int:
     p = PAPEIS.get(papel) or PAPEIS["mercenario"]
     return max(1, p.pv_base + corpo)

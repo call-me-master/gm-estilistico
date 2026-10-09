@@ -84,7 +84,7 @@ from .geracao import (
     recuperar_json_parcial,
 )
 from .narrativa import ORDEM_CANONICA, TURNOS_ATE_CONDUZIR, EtapaJornada, etapa_de_horror, objetivo_da_etapa
-from .sistemas import CYBERPUNK, FANTASIA, Teste, dano_do_teste, teste_de_sanidade
+from .sistemas import CYBERPUNK, FANTASIA, Teste, dano_do_teste, implantes, teste_de_sanidade
 
 # =============================================================== política ===
 
@@ -902,6 +902,15 @@ def atitude_do_lugar(reputacao: int) -> str:
     return "hostilizado: as pessoas não o querem ali e recusam ajuda"
 
 
+# o que a ficha responde quando o jogador pergunta se tem (ver AgenteV2._resposta_de_posse)
+_PALAVRAS_DE_IMPLANTE = {"implante", "implantes", "cromo", "protese", "proteses", "cyberware"}
+_CATEGORIAS_DE_POSSE = (  # (como o jogador pergunta, o que conta no inventário, a resposta quando não há)
+    ({"arma", "armas"}, {"faca", "revolver", "pistola", "espingarda", "rifle", "fuzil", "espada", "machado", "arco",
+                         "adaga", "punhal", "cajado", "besta", "lamina", "clava", "martelo", "lanca", "porrete"},
+     "nenhuma arma"),
+    ({"municao", "balas", "bala", "flechas"}, {"balas", "bala", "municao", "flechas", "pente"}, "nenhuma munição"),
+)
+
 # ================================================================= agente ===
 
 class AgenteV2(LoopDeJogo):
@@ -1081,6 +1090,11 @@ class AgenteV2(LoopDeJogo):
                           f"local_atual o nome do novo lugar (diferente de '{atual}').")
         elif analise.parada:
             linhas.append("Esta ação não tira o personagem do lugar: local_atual continua igual ao Local atual.")
+        if analise.pergunta_sobre_si and not analise.letal:
+            # partida livre de 08/10/2026: "eu possuo algum implante cibernético?" e o Mestre mudou de assunto
+            linhas.append("A ação é uma PERGUNTA do jogador sobre o próprio personagem. Responda a ela de forma "
+                          "direta na narração (diga sim ou não e o que ele percebe), com base na ficha, no inventário "
+                          "e na história do personagem; não mude de assunto.")
         if pedidos:
             citar = " e ".join(f"'{n}'" for n in nomes)
             linhas.append("A ação fala de algo que o jogador JÁ declarou: " + " ".join(f"\"{f['texto']}\"" for f in pedidos)
@@ -1132,12 +1146,51 @@ class AgenteV2(LoopDeJogo):
         self.estado.historico_turnos[-1]["etapa"] = self.jornada.etapa_atual.value
         return narrativa
 
-    def _responder_consulta(self, entrada: str, tipo: str) -> Turno:
+    def _texto_do_inventario(self) -> str:
+        e, f = self.estado, self.estado.ficha
+        texto = ("Você confere o que carrega: " + ", ".join(e.inventario_jogador) + "."
+                 if e.inventario_jogador else "Você confere os bolsos: não carrega nada.")
+        corpo = implantes(f.sistema, f.classe)
+        if corpo:  # (Cyberpunk: o implante do papel também é seu)
+            texto += " No corpo: " + "; ".join(nome for nome, _ in corpo) + "."
+        return texto
+
+    def _resposta_de_posse(self, objeto: str) -> str | None:
+        """
+        "Eu tenho algum implante?", "quais armas eu carrego?": o que a ficha sabe responder. None quando ela não
+        registra a coisa perguntada (dinheiro, roupas, uma ideia): aí o modelo responde, com a ordem de responder.
+        """
+        e, f = self.estado, self.estado.ficha
+        alvo = normalizar_texto(objeto)
+        palavras = set(alvo.split())
+        if not alvo or palavras <= {"coisa", "coisas", "item", "itens", "comigo", "nada", "algo"}:
+            return self._texto_do_inventario()
+        if palavras & _PALAVRAS_DE_IMPLANTE or "cibern" in alvo or "cybern" in alvo:
+            corpo = implantes(f.sistema, f.classe)
+            if corpo:
+                return "Você confere o próprio corpo: " + "; ".join(f"{nome} ({uso})" for nome, uso in corpo) + "."
+            return "Você confere o próprio corpo: nenhum implante. Tudo em você é de carne e osso."
+        achado = item_do_inventario(objeto, e.inventario_jogador) or e.encontrar_item(objeto)
+        if achado:
+            return f"Sim: você carrega {achado}."
+        for categoria, lexico, nenhuma in _CATEGORIAS_DE_POSSE:
+            if palavras & categoria:
+                tem = [i for i in e.inventario_jogador if set(normalizar_texto(i).split()) & lexico]
+                if tem:
+                    return "Você confere o que carrega: " + ", ".join(tem) + "."
+                resto = (" Você carrega: " + ", ".join(e.inventario_jogador) + ".") if e.inventario_jogador else ""
+                return f"Você confere o que carrega: {nenhuma}.{resto}"
+        return None
+
+    def _responder_consulta(self, entrada: str, tipo: str, objeto: str = "") -> Turno | None:
         """'olho meu inventário', 'checar vida': a ficha responde, sem modelo (e sem inventar balas)."""
         e, f = self.estado, self.estado.ficha
-        if tipo == "inventario":
-            texto = ("Você confere o que carrega: " + ", ".join(e.inventario_jogador) + "."
-                     if e.inventario_jogador else "Você confere os bolsos: não carrega nada.")
+        if tipo == "posse":
+            texto = self._resposta_de_posse(objeto)
+            if texto is None:
+                return None
+        elif tipo == "inventario":
+            texto = self._texto_do_inventario()
         else:
             sanidade = f" · Sanidade {f.sanidade}/{f.sanidade_max}" if f.tem_sanidade else ""
             texto = (f"[ficha] {f.nome}: Vida {f.vida}/{f.vida_max}{sanidade} · Local: {e.localizacao_atual} · "
@@ -1358,7 +1411,9 @@ class AgenteV2(LoopDeJogo):
                          etapa_da_jornada=self.jornada.etapa_atual.value)
         analise = analisar_acao(entrada_jogador, self.estilo)
         if analise.consulta and not analise.letal:
-            return self._responder_consulta(entrada_jogador, analise.consulta)
+            resposta = self._responder_consulta(entrada_jogador, analise.consulta, analise.objeto_consultado)
+            if resposta is not None:
+                return resposta
 
         e = self.estado
         testes = list(testes_prontos) if testes_prontos is not None else self.rolar_teste(entrada_jogador)

@@ -18,6 +18,7 @@ from gm_estilistico.sistemas import (
     NOMES_TERROR,
     SIGLAS_FANTASIA,
     Teste,
+    implantes,
 )
 
 # O que o Agente v2 arrumou no turno sem pedir outra resposta ao modelo (ver gm_estilistico/agente.py).
@@ -27,6 +28,7 @@ CONSERTOS = {
     "local": "atualizou o lugar",
     "item": "pôs no inventário o que você pegou",
     "morte": "encerrou a história do personagem",
+    "grupo": "tirou da cena a fala que o Mestre deu ao personagem de outro jogador",
 }
 
 MENSAGENS_FIM = {
@@ -72,7 +74,7 @@ def dados_da_ficha(estado: EstadoDoMundo, grupo: list[dict] | None = None, titul
         formato=formato, atributos=atributos, reputacao=estado.reputacao_social,
         atitude=atitude_curta(estado.reputacao_social), julgado=bool(estado.flags_jogador.get("julgado")),
         local=estado.localizacao_atual, inventario=list(estado.inventario_jogador), crew=crew,
-        titulo_do_grupo=titulo_do_grupo,
+        titulo_do_grupo=titulo_do_grupo, implantes=[nome for nome, _ in implantes(f.sistema, f.classe)],
     )
 
 

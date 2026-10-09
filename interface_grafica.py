@@ -173,8 +173,10 @@ class AppGM:
         self.som = sons.Som()
         self.som.ligado = bool(self.config.get("som", True))
         self.som.ambiente_ligado = bool(self.config.get("ambiente", True))
-        if self.config.get("volume") in range(len(sons.VOLUMES)):
-            self.som.nivel = self.config["volume"]
+        efeitos, ambiente = self.config.get("volume_efeitos"), self.config.get("volume_ambiente")
+        if efeitos is None and ambiente is None and self.config.get("volume") in range(len(sons.VOLUMES_ANTIGOS)):
+            efeitos = ambiente = sons.VOLUMES_ANTIGOS[self.config["volume"]]  # (config.json dos três níveis de antes)
+        self.som.definir_volumes(efeitos, ambiente)
         self._fila_escrita: list[tuple[object, str, bool]] = []
         self._digitando = None  # [texto, posição, tag] da narração sendo "falada"
         self._dado_canvas = None
@@ -563,11 +565,23 @@ class AppGM:
         self.botao_mesa.pack(side="right")
         self.botao_passar = self._botao(self.barra_da_mesa, "Passar a vez", self.passar_a_vez, fixo=True)
         self.botao_passar.pack(side="right", padx=(0, 6))
-        self.botao_conversa = self._botao(self.barra_da_mesa, "Falar com a mesa", self.falar_com_a_mesa, fixo=True)
         self.rotulo_da_vez = self._pintar(tk.Label(self.barra_da_mesa, text="", font=self.f["mono_negrito"], anchor="w"),
                                           bg="fundo", fg="acento")
         self.rotulo_da_vez.pack(side="left", fill="x", expand=True)
         self._barra_da_mesa_visivel = False
+        # (mesa na rede) a conversa tem campo próprio, sempre livre: a mesa de 08/10 mandou ao Mestre, como ação,
+        # o que era conversa ("tá aí?"), e com o campo único não dava para conversar enquanto o Mestre escrevia
+        self.linha_da_conversa = self._pintar(tk.Frame(self.rodape), bg="fundo")
+        self._pintar(tk.Label(self.linha_da_conversa, text="Conversa da mesa (o Mestre não lê):", font=self.f["pequena"],
+                              anchor="w"), bg="fundo", fg="frio").pack(side="left", padx=(0, 8))
+        self.botao_conversa = self._botao(self.linha_da_conversa, "Falar", self.falar_com_a_mesa, fixo=True)
+        self.botao_conversa.pack(side="right")
+        self.campo_conversa = self._pintar(
+            tk.Entry(self.linha_da_conversa, font=self.f["mono"], relief="flat", highlightthickness=1),
+            bg="painel", fg="texto", insertbackground="texto", highlightbackground="frio", highlightcolor="frio")
+        self.campo_conversa.pack(side="left", fill="x", expand=True, ipady=3, padx=(0, 8))
+        self.campo_conversa.bind("<Return>", lambda _e: self.falar_com_a_mesa())
+        self._conversa_visivel = False
         self.linha_da_acao = self._pintar(tk.Frame(self.rodape), bg="fundo")
         self.linha_da_acao.pack(fill="x", side="bottom")
         self.botao_enviar = self._botao(self.linha_da_acao, "Enviar", self.enviar, principal=True, fixo=True)
@@ -833,8 +847,39 @@ class AppGM:
               ativo=com_som)
         linha("Som ambiente do estilo", ligado[self.som.ambiente_ligado], lambda: refazer(self.alternar_ambiente),
               ativo=com_som and self.som.ligado)
-        linha("Volume", sons.NOMES_DOS_VOLUMES[self.som.nivel], lambda: refazer(self.mudar_volume),
-              ativo=com_som and self.som.ligado)
+        def volume(texto: str, valor: int, aplicar, ativo: bool) -> tk.Scale:
+            """Barra de 0 a 100% (de 10 em 10). Aplica 1/4 s depois que o jogador para de mexer nela."""
+            quadro = tk.Frame(painel, bg=t.painel)
+            quadro.pack(fill="x", pady=2)
+            cor = t.texto if ativo else t.fraco
+            self._rotulo(quadro, texto, fg=cor).pack(side="left")
+            mostrador = self._rotulo(quadro, f"{valor}%", fg=cor)
+            mostrador.configure(width=5, anchor="e")
+            mostrador.pack(side="right")
+            espera: list[str] = []
+
+            def mudou(v) -> None:
+                numero = sons.arredondar_volume(v)
+                mostrador.configure(text=f"{numero}%")
+                for pendente in espera:
+                    self.root.after_cancel(pendente)
+                espera[:] = [self.root.after(250, lambda: aplicar(numero))]
+
+            barra = tk.Scale(quadro, from_=0, to=100, resolution=sons.PASSO_DO_VOLUME, orient="horizontal",
+                             showvalue=False, length=150, width=12, sliderlength=16, sliderrelief="flat", bd=0,
+                             highlightthickness=0, bg=t.ouro if ativo else t.fraco, troughcolor=t.borda,
+                             activebackground=t.texto,
+                             state="normal" if ativo else "disabled")
+            barra.set(valor)
+            barra.configure(command=mudou)  # (depois do set: abrir o painel não conta como mudança)
+            barra.pack(side="right", padx=(18, 4))
+            return barra
+
+        self.barra_volume_efeitos = volume("Volume dos efeitos e da voz", self.som.volume_efeitos,
+                                           lambda v: self.mudar_volume(efeitos=v), com_som and self.som.ligado)
+        self.barra_volume_ambiente = volume("Volume do som ambiente", self.som.volume_ambiente,
+                                            lambda v: self.mudar_volume(ambiente=v),
+                                            com_som and self.som.ligado and self.som.ambiente_ligado)
         linha("Mostrar o que as regras fizeram no turno", ligado[self.detalhes], lambda: refazer(self.alternar_detalhes))
         quadro = tk.Frame(painel, bg=t.painel)
         quadro.pack(fill="x", pady=2)
@@ -880,10 +925,17 @@ class AppGM:
         gravar_config(self.config)
         self._ajustar_ambiente()
 
-    def mudar_volume(self) -> None:
-        self.config["volume"] = self.som.mudar_volume()
+    def mudar_volume(self, efeitos=None, ambiente=None) -> None:
+        """Volumes em % (as barras das opções). O laço de ambiente recomeça no volume novo; o efeito toca de amostra."""
+        antes = (self.som.volume_efeitos, self.som.volume_ambiente)
+        agora = self.som.definir_volumes(efeitos, ambiente)
+        if agora == antes:
+            return
+        self.config["volume_efeitos"], self.config["volume_ambiente"] = agora
+        self.config.pop("volume", None)  # (a chave dos três níveis de antes)
         gravar_config(self.config)
-        self._som("escolha")
+        if agora[0] != antes[0]:
+            self._som("escolha")
 
     def alternar_detalhes(self) -> None:
         self.detalhes = not self.detalhes
@@ -1084,6 +1136,9 @@ class AppGM:
             else:
                 self.barra_da_mesa.pack_forget()
         if mesa is None:
+            if self._conversa_visivel:
+                self._conversa_visivel = False
+                self.linha_da_conversa.pack_forget()
             return
         j = mesa.da_vez
         if mesa.fim:
@@ -1100,11 +1155,13 @@ class AppGM:
         self.botao_passar.configure(state="normal" if pode_digitar and len(mesa.vivos) > 1 else "disabled")
         self.botao_mesa.configure(state="disabled" if self.ocupado else "normal")
         com_rede = self.rede is not None
-        if com_rede != bool(self.botao_conversa.winfo_manager()):
+        if com_rede != self._conversa_visivel:
+            self._conversa_visivel = com_rede
             if com_rede:
-                self.botao_conversa.pack(side="right", padx=(0, 6), before=self.rotulo_da_vez)
+                # embaixo da ação (como na página): "Vez de..." → a ação → a conversa
+                self.linha_da_conversa.pack(fill="x", side="bottom", pady=(8, 0), before=self.linha_da_acao)
             else:
-                self.botao_conversa.pack_forget()
+                self.linha_da_conversa.pack_forget()
 
     # ============================================================ início
 
@@ -2151,13 +2208,16 @@ class AppGM:
             self._escrever(f"[mesa] {str(recusa)[:1].upper()}{str(recusa)[1:]}.", "erro")
 
     def falar_com_a_mesa(self) -> None:
-        """Manda o que está escrito como conversa (fora do personagem): todos leem, o modelo não."""
+        """
+        Manda o campo da conversa (fora do personagem): todos leem, o modelo não. Vale a qualquer hora, inclusive
+        enquanto o Mestre escreve.
+        """
         mesa = self.mesa_em_jogo
-        texto = self.entrada.get().strip()
-        if mesa is None or not texto or self._esperando:
+        texto = self.campo_conversa.get().strip()
+        if mesa is None or not texto:
             return
         mesa.conversar("Anfitrião", texto)
-        self.entrada.delete(0, "end")
+        self.campo_conversa.delete(0, "end")
 
     # ================================================ salvar / carregar
 

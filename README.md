@@ -145,7 +145,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 479 testes automatizados (`testes/`), todos passando — 8 deles
+cobertos por 487 testes automatizados (`testes/`), todos passando — 8 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -321,6 +321,10 @@ Na criação de personagem, escolha o estilo. Ele decide a ficha, os testes de d
 | Teste de ação | d100 ≤ atributo × 15 | d20 + modificador (+2 de proficiência da classe) ≥ 12; 20 natural = crítico, 1 = desastre | d10 + atributo (+2 do papel) ≥ 12; 10 natural = crítico, 1 = desastre |
 | Extra | teste de Sanidade (d100 ≤ Sanidade × 5) reduz a perda à metade | sem Sanidade | sem Sanidade |
 
+Cada papel do Cyberpunk traz um **implante** (só narrativo: não muda os dados) — Mercenário: braço cibernético reforçado; Hacker: interface neural; Técnico: dedos-ferramenta; Intermediário: comunicador subvocal. Ele está na ficha, no prompt e na descrição do papel.
+
+**Perguntas sobre o próprio personagem.** "Eu tenho algum implante?", "eu carrego uma faca?", "quais armas eu tenho?", "o que eu tenho?" são respondidas pela **ficha**, sem o modelo (como "olho meu inventário"). O que a ficha não registra ("tenho algum dinheiro?", "eu sei ler runas?") vai ao modelo com a instrução de responder à pergunta direto, sem mudar de assunto. Pergunta seguida de ação ("tenho um isqueiro? acendo a lamparina") é ação, julgada pelas regras. Origem: partida livre de 08/10/2026 (Cyberpunk, llama3), em que o Mestre desconversou duas vezes. **Não medido** com modelo real.
+
 O Cyberpunk entrou depois das Rodadas 12 e 13 e **não foi medido com um modelo real** (`python rodada13.py --estilo cyberpunk --com-v1 --modelos llama3.2:3b` mede). Para a entrada dele não mexer no que foi medido, `testes/equivalencia.py` guarda impressões de tudo o que é determinístico em Terror e em Espada e Feitiçaria na revisão avaliada; `python testes/equivalencia.py` diz se continua IGUAL.
 
 O **sistema** escolhe o atributo pelo verbo da ação ("ataco", "me escondo", "convenço"…), rola o dado e manda o resultado ao modelo, que só narra. Ações sem risco (olhar, conversar, pegar) não rolam. As rolagens aparecem no log como `[dados] …`.
@@ -356,7 +360,7 @@ Na tela de modelos, a opção online usa a API da Anthropic com a chave de você
 
 - **Dado animado:** o sistema rola *antes* de chamar o modelo, então o dado gira enquanto a IA escreve. O teste de Sanidade aparece depois da narração.
 - **Voz do Mestre:** a narração aparece letra a letra, com "blips" sintetizados no timbre de vogais, um timbre por estilo. Clicar no texto ou enviar a próxima ação mostra o resto de uma vez.
-- **Sons** (`sons.py`): 27 efeitos e um som ambiente por estilo, todos sintetizados pelo próprio programa (ficam em `~/GM-Estilistico/sons/`). Volume e liga/desliga em **Opções**. Só tocam no Windows (`winsound`); `python sons.py` toca todos, para conferir.
+- **Sons** (`sons.py`): 27 efeitos e um som ambiente por estilo, todos sintetizados pelo próprio programa (ficam em `~/GM-Estilistico/sons/`). Em **Opções**: liga/desliga e duas barras de volume em % (efeitos e voz; som ambiente), de 10 em 10, onde 0% é mudo. A porcentagem é de volume percebido (amplitude = (v/100)²: 50% ≈ −12 dB). Só tocam no Windows (`winsound`); `python sons.py` toca todos, e o mesmo efeito em 100%, 60%, 30% e 10%, para conferir.
 - **Modo leve** (botão no topo, ou `--leve`): desliga as animações, a digitação e os sons. Ficam só o modelo, as regras e o texto. A preferência fica salva em `~/GM-Estilistico/config.json`.
 
 ### Crew (companheiros)
@@ -480,8 +484,12 @@ reputação ("as pessoas julgam quem fez"), morte ou loucura. O que é da mesa:
 o lugar (o grupo anda junto), os companheiros recrutados, a etapa da Jornada
 do Herói e a memória. Morrer tira só aquele personagem da história; ela
 acaba quando chega ao fim ou quando não resta ninguém. Na vez de alguém da
-rede, o anfitrião pode jogar por ele ou **passar a vez**; "Falar com a mesa"
-manda uma mensagem fora do personagem (o modelo não lê). **Salvar** guarda a
+rede, o anfitrião pode jogar por ele ou **passar a vez**. A **conversa da mesa**
+(fora do personagem; o modelo não lê) tem campo próprio, separado da ação: na
+janela, a linha "Conversa da mesa" abaixo da ação, que funciona mesmo enquanto
+o Mestre escreve; na página, a caixa de baixo. Se o Mestre puser uma fala na
+boca do personagem de outro jogador, a frase sai da cena (ou a cena é
+reescrita com a correção). **Salvar** guarda a
 mesa inteira; ao carregar, quem jogava pela rede entra de novo e **assume**
 o personagem dele.
 

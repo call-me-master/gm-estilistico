@@ -390,3 +390,41 @@ narrativa, análise e agente).
   --modelos llama3.2:3b`), a narração numa mesa com vários personagens, e — continua valendo a seção 10.4 —
   as correções posteriores à Rodada 12 (Rodada 13).
 - 479 testes (471 executados aqui; 8 abrem a janela e rodam com `GM_TESTE_GUI=1`, e passaram sob Xvfb).
+
+### 11.1 Depois dos testes de 08/10/2026 (partida livre no Cyberpunk e a primeira mesa pela rede, llama3)
+
+O que os testes mostraram (capturas de tela, não registros medidos):
+
+- **Cyberpunk:** "eu possuo algum implante cibernético?" e "eu quero saber se eu possuo algum implante
+  cibernético no meu corpo" — o Mestre mudou de assunto nas duas (falou da irmã, de um relógio piscando, de
+  um zumbido no ouvido). A ficha não dizia nada sobre implantes, e a pergunta ia ao modelo como uma ação.
+- **Mesa:** o "tá aí?" de um jogador foi ao Mestre como ação (o campo da ação e o da conversa se
+  confundiam); o anfitrião não conseguia conversar enquanto o Mestre escrevia (o botão "Falar com a mesa"
+  usava o mesmo campo da ação, desligado nessa hora); e o Mestre pôs uma fala na boca do personagem de outro
+  jogador ("Sabra Ithe pergunta: 'Você ouviu isso também?'").
+
+O que mudou (revisão **`517336911a`**):
+
+- **Perguntas sobre o próprio personagem** (`analise.pergunta_de_posse`, `AgenteV2._resposta_de_posse`):
+  "eu tenho/possuo/carrego X?", "quais armas eu tenho?", "o que eu tenho?" viram consulta à ficha,
+  respondida sem o modelo — implantes, itens do inventário, armas e munição. O que a ficha não registra
+  ("tenho algum dinheiro?", "eu sei ler runas?") vai ao modelo com a instrução de responder direto, sem mudar
+  de assunto. Não contam: afirmações ("eu tenho uma ideia."), obrigação ("tenho que fugir?"), ação em forma
+  de pergunta ("posso abrir a porta?", "levo o mapa ao capitão?") e pergunta seguida de ação ("tenho um
+  isqueiro? acendo a lamparina") — essas seguem as regras de sempre.
+- **Implantes:** cada papel do Cyberpunk traz um (só narrativo; não muda dados): na ficha do prompt, na
+  descrição do papel, no desenho da ficha e na resposta à pergunta.
+- **Mesa:** a frase em que o Mestre dá uma fala ao personagem de outro jogador sai da cena; se sem ela a cena
+  fica vazia, ela é reescrita com a correção. A conversa tem campo próprio na janela (abaixo da ação, livre
+  enquanto o Mestre escreve) e rótulos claros na página ("vai para o Mestre" × "o Mestre não lê").
+- **Volume** em porcentagem (efeitos e voz; ambiente), de 10 em 10, com curva de volume percebido.
+
+O que isso faz com as medições:
+
+- A regra das perguntas vale nos três estilos. Nenhuma ação dos roteiros medidos é desse tipo:
+  `testes/equivalencia.py` continua **IGUAL em todos os grupos** (09/10), e as garantias com os 6 modelos de
+  bancada (`garantias.py`) saíram idênticas à tabela gravada.
+- **Não medido com modelo real:** as respostas às perguntas, os implantes na narração, a regra da fala na
+  mesa (uma frase removida pode deixar a cena menos fluida; o detector é por padrões de texto e pode errar
+  em frases como "o guarda olha a Sabra e diz") e os volumes no Windows.
+- 487 testes (479 executados aqui; os 8 da janela passaram sob Xvfb, três vezes seguidas).

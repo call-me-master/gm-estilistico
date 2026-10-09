@@ -34,7 +34,7 @@ import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .agente import INSTRUCAO_ABERTURA_V2, AgenteV2
+from .agente import INSTRUCAO_ABERTURA_V2, AgenteV2, frases_com_falas
 from .controle import Turno
 from .estado import (
     Cenario,
@@ -97,6 +97,35 @@ def linha_do_grupo(ficha: FichaPersonagem, inventario: list[str]) -> str:
     sanidade = f", Sanidade {ficha.sanidade}/{ficha.sanidade_max}" if ficha.tem_sanidade else ""
     carrega = f"; carrega: {', '.join(inventario[:ITENS_NA_LINHA_DO_GRUPO])}" if inventario else ""
     return f"{ficha.nome}{conceito}{classe} — {vida} {ficha.vida}/{ficha.vida_max}{sanidade}{carrega}"
+
+
+# Mesa de 08/10/2026 (llama3, Espada e Feitiçaria): "Vocês se olham, e Sabra Ithe pergunta: 'Você ouviu isso
+# também?'" — o Mestre pôs uma fala na boca do personagem de OUTRO jogador, mesmo com a instrução de não fazer isso.
+_VERBOS_DE_FALA = (r"(pergunta|perguntou|perguntam|diz|disse|dizem|disseram|responde|respondeu|respondem|grita|gritou"
+                   r"|gritam|sussurra|sussurrou|sussurram|murmura|murmurou|murmuram|fala|falou|falam|exclama|exclamou"
+                   r"|comenta|comentou|comentam|pede|pediu|pedem|avisa|avisou|avisam|insiste|insistiu|retruca|retrucou"
+                   r"|concorda|concordou|concordam|sugere|sugeriu|sugerem|propõe|propoe|propôs|anuncia|anunciou|anunciam)")
+# a palavra antes do nome diz que ele é com quem se fala, não quem fala ("o guarda se vira para Sabra e diz...")
+_PREPOSICOES = frozenset({"para", "pra", "à", "ao", "com", "de", "do", "da", "por", "pela", "pelo", "sobre", "contra",
+                          "entre", "até", "ante", "perante"})
+
+
+def fala_por(frase: str, nome: str) -> bool:
+    """
+    A frase dá uma fala a este personagem? "Sabra pergunta: ...", "Sabra, a mercenária, diz que...", "— Ouviu? —
+    pergunta Sabra". Não conta quando quem fala é "você" ("Sabra observa enquanto você diz...") nem quando ela
+    é só a destinatária ("você pergunta a Sabra...", "o guarda se vira para Sabra e diz...").
+    """
+    n = re.escape(primeiro_nome(nome))
+    for achado in re.finditer(rf"\b{n}\b((?:[\s,]+[^\s,.!?:;]+){{0,6}}?)[\s,]+{_VERBOS_DE_FALA}\b", frase, re.IGNORECASE):
+        antes = [p.strip(",;:—-").casefold() for p in frase[:achado.start()].split()[-2:]]
+        if antes[-1:] and (antes[-1] in _PREPOSICOES or (antes[-1] in ("a", "o") and antes[:1] and antes[0] in _PREPOSICOES)):
+            continue
+        meio = achado.group(1).split()
+        if meio[-1:] and meio[-1].casefold() in ("você", "vocês"):
+            continue
+        return True
+    return bool(re.search(rf"\b{_VERBOS_DE_FALA}\s+{n}\b", frase, re.IGNORECASE))
 
 
 def lista_de_nomes(nomes: list[str]) -> str:
@@ -215,6 +244,39 @@ class AgenteDaMesa(AgenteV2):
     def _gerar(self, entrada: str, instrucoes: list[str], com_aliado: bool = False):
         extra = self._instrucao_da_mesa(entrada)
         return super()._gerar(entrada, instrucoes + [extra] if extra else instrucoes, com_aliado)
+
+    def _quem_fala_por_outro(self, narrativa: str) -> list[str]:
+        return [j.ficha.nome for j in self._outros() if any(fala_por(f, j.ficha.nome) for f in frases_com_falas(narrativa))]
+
+    def _consertar_texto(self, narrativa: str, anteriores: list[str]) -> tuple[str, list[str]]:
+        """Além dos consertos do Agente v2: a frase em que o Mestre fala por outro jogador sai da cena."""
+        narrativa, consertos = super()._consertar_texto(narrativa, anteriores)
+        outros = self._outros()
+        if not outros:
+            return narrativa, consertos
+        frases = frases_com_falas(narrativa)
+        ficam = [f for f in frases if not any(fala_por(f, j.ficha.nome) for j in outros)]
+        if len(ficam) < len(frases) and len(" ".join(ficam)) >= 40:
+            return " ".join(ficam), consertos + ["grupo"]
+        return narrativa, consertos
+
+    def _motivos_de_reescrita(self, narrativa, analise, teste_acao, ausentes, nomes, anteriores) -> list[str]:
+        motivos = super()._motivos_de_reescrita(narrativa, analise, teste_acao, ausentes, nomes, anteriores)
+        if self._quem_fala_por_outro(narrativa):  # (só sobra quando tirar a frase deixaria a cena vazia)
+            motivos.append("outro_jogador")
+        return motivos
+
+    def _correcoes(self, motivos, teste_acao, ausentes, nomes) -> list[str]:
+        linhas = super()._correcoes(motivos, teste_acao, ausentes, nomes)
+        if "outro_jogador" in motivos and self.mesa.da_vez is not None:
+            nomes_dos_outros = [j.ficha.nome for j in self._outros()]
+            quem = (f"{nomes_dos_outros[0]} é personagem de outro jogador: não escreva falas nem decisões desse "
+                    "personagem" if len(nomes_dos_outros) == 1 else
+                    f"{lista_de_nomes(nomes_dos_outros)} são personagens de outros jogadores: não escreva falas nem "
+                    "decisões desses personagens")
+            linhas.append(f"CORREÇÃO: {quem}. Narre só o que acontece com {self.mesa.da_vez.ficha.nome} e o que o "
+                          "mundo faz.")
+        return linhas
 
 
 # =================================================================== mesa ===

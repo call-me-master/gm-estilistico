@@ -43,10 +43,31 @@ from pathlib import Path
 
 TAXA = 22050  # efeitos e voz
 TAXA_DO_AMBIENTE = 11025  # os laços são longos e sem agudos importantes: metade da taxa, metade do arquivo
-VERSAO = "3"  # muda quando a síntese muda: o cache antigo deixa de ser usado
+VERSAO = "4"  # muda quando a síntese ou os nomes dos arquivos mudam: o cache antigo deixa de ser usado
 DURACAO_DO_AMBIENTE = 12.0  # segundos; as ondas dos laços fecham ciclos inteiros neste tempo
-VOLUMES = (0.45, 0.7, 1.0)  # baixo, médio, alto
-NOMES_DOS_VOLUMES = ("baixo", "médio", "alto")
+# Volume em porcentagem, de 10 em 10 (cada volume é um arquivo no cache: o winsound não tem controle de volume).
+# Antes eram três níveis num botão; nos testes de 08/10/2026 pediram para escolher a porcentagem.
+# A porcentagem é de volume PERCEBIDO: a amplitude é (v/100)² (o ouvido percebe a intensidade em escala quase
+# logarítmica; com amplitude linear, de 100% a 50% quase não se ouve diferença). 50% ≈ -12 dB, 10% = -40 dB.
+PASSO_DO_VOLUME = 10
+# config.json com "volume" 0, 1 ou 2: os três níveis de antes (amplitudes 0,45, 0,7 e 1,0) no volume mais próximo
+VOLUMES_ANTIGOS = (70, 80, 100)
+
+
+def arredondar_volume(valor) -> int:
+    """0 a 100, de 10 em 10 (o que vier fora disso é trazido para dentro; o que nem é número vira 100)."""
+    try:
+        numero = float(valor)
+        return int(max(0, min(100, round(numero / PASSO_DO_VOLUME) * PASSO_DO_VOLUME)))
+    except (TypeError, ValueError, OverflowError):  # (None, texto, NaN, infinito)
+        return 100
+
+
+def amplitude(volume: int) -> float:
+    """O fator que multiplica as amostras para o volume em % (curva de volume percebido; veja acima)."""
+    return (arredondar_volume(volume) / 100) ** 2
+
+
 ESTILOS = ("geral", "terror", "fantasia", "cyberpunk")
 
 # ============================================================== síntese ===
@@ -418,7 +439,8 @@ class Som:
     def __init__(self, pasta: Path | None = None, tocador=None, comando_do_laco=comando_do_ambiente) -> None:
         self.ligado = True
         self.ambiente_ligado = True
-        self.nivel = len(VOLUMES) - 1  # índice em VOLUMES
+        self.volume_efeitos = 100  # % — efeitos e a voz do Mestre
+        self.volume_ambiente = 100  # % — o laço de som ambiente
         self.estilo = "geral"  # muda o timbre da abertura
         self._pasta = pasta
         self._tocador = tocador if tocador is not None else TocadorWinsound()
@@ -431,6 +453,7 @@ class Som:
         self._prioridade = -1
         self._laco: subprocess.Popen | None = None
         self._estilo_do_laco: str | None = None
+        self._estilo_pedido: str | None = None
         self._pedido_de_laco = 0
         atexit.register(self.encerrar)
 
@@ -445,23 +468,27 @@ class Som:
             self._pasta = pasta_do_cache()
         return self._pasta
 
-    @property
-    def volume(self) -> float:
-        return VOLUMES[self.nivel]
-
-    def mudar_volume(self, passo: int = 1) -> int:
-        """Próximo nível (dá a volta). O laço de ambiente recomeça no volume novo."""
-        self.nivel = (self.nivel + passo) % len(VOLUMES)
-        if self._estilo_do_laco:
-            estilo, self._estilo_do_laco = self._estilo_do_laco, None
-            self.definir_ambiente(estilo)
-        return self.nivel
+    def definir_volumes(self, efeitos=None, ambiente=None) -> tuple[int, int]:
+        """
+        Volumes em % (de 10 em 10; 0 = mudo). O laço de ambiente recomeça no volume novo. Devolve (efeitos, ambiente).
+        """
+        if efeitos is not None:
+            self.volume_efeitos = arredondar_volume(efeitos)
+        if ambiente is not None:
+            novo = arredondar_volume(ambiente)
+            if novo != self.volume_ambiente:
+                self.volume_ambiente = novo
+                pedido = self._estilo_pedido
+                self.definir_ambiente(None)  # para o laço no volume antigo...
+                self.definir_ambiente(pedido)  # ...e o recomeça no novo (no zero, fica parado)
+        return self.volume_efeitos, self.volume_ambiente
 
     # ---------------------------------------------------------- arquivos ---
     def _preparar(self, nome: str) -> list[tuple[Path, float]]:
         """[(arquivo, duração)] do som pedido, gerando o que faltar. Lista vazia = som que não existe."""
         estilo = self.estilo if nome == "abertura" else ""
-        chave = (f"{nome}@{estilo}", self.nivel)
+        volume = self.volume_efeitos
+        chave = (f"{nome}@{estilo}", volume)
         with self._trava:
             if chave in self._arquivos:
                 return self._arquivos[chave]
@@ -477,19 +504,20 @@ class Som:
             arquivos = []
             for i, amostras in enumerate(conjuntos):
                 sufixo = f"_{estilo}" if estilo else ""
-                caminho = self.pasta / f"{nome}{sufixo}_{i}_n{self.nivel}.wav"
+                caminho = self.pasta / f"{nome}{sufixo}_{i}_v{volume}.wav"
                 duracao = len(amostras) / TAXA
                 if not caminho.exists():
-                    gravar_wav(caminho, amostras, TAXA, self.volume)
+                    gravar_wav(caminho, amostras, TAXA, amplitude(volume))
                 arquivos.append((caminho, duracao))
             self._arquivos[chave] = arquivos
             return arquivos
 
     def arquivo_do_ambiente(self, estilo: str) -> Path:
-        caminho = self.pasta / f"ambiente_{estilo}_n{self.nivel}.wav"
+        volume = self.volume_ambiente or 100  # (mudo não toca; o arquivo, se pedido, sai no volume cheio)
+        caminho = self.pasta / f"ambiente_{estilo}_v{volume}.wav"
         with self._trava:
             if not caminho.exists():
-                gravar_wav(caminho, ambiente(estilo), TAXA_DO_AMBIENTE, self.volume)
+                gravar_wav(caminho, ambiente(estilo), TAXA_DO_AMBIENTE, amplitude(volume))
         return caminho
 
     def preparar(self, nomes) -> None:
@@ -521,7 +549,7 @@ class Som:
         Toca o som, a menos que um som MAIS importante ainda esteja tocando (a voz não corta um ferimento).
         Devolve True se tocou. Nunca levanta erro: sem placa de som, o jogo segue em silêncio.
         """
-        if not (self.ligado and self.disponivel):
+        if not (self.ligado and self.disponivel) or self.volume_efeitos <= 0:
             return False
         prioridade = 0 if nome.startswith("voz_") else PRIORIDADES.get(nome)
         if prioridade is None:
@@ -547,7 +575,9 @@ class Som:
         Liga o laço do estilo (ou troca de laço, ou desliga com None). O laço é gerado e lançado fora da thread
         que chama; se outro pedido chegar no meio, vale o último.
         """
-        if estilo is not None and not (self.ligado and self.ambiente_ligado and self.disponivel):
+        self._estilo_pedido = estilo  # (o que o jogo pediu: volta a valer quando o volume sai do zero)
+        if estilo is not None and (not (self.ligado and self.ambiente_ligado and self.disponivel)
+                                   or self.volume_ambiente <= 0):
             estilo = None
         if estilo == self._estilo_do_laco:
             return
@@ -598,7 +628,7 @@ class Som:
     def encerrar(self) -> None:
         """Ao fechar o jogo: para o laço de ambiente e o som em curso."""
         self._pedido_de_laco += 1
-        self._estilo_do_laco = None
+        self._estilo_do_laco = self._estilo_pedido = None
         self._parar_laco()
         try:
             if self.disponivel:
@@ -699,6 +729,15 @@ def conferir() -> None:
             print("  tocando…", end="", flush=True)
             som.tocar(nome)
             time.sleep(duracao + 0.25)
+        print()
+    if som.disponivel:
+        print("  volumes: o mesmo efeito em 100%, 60%, 30% e 10%…", end="", flush=True)
+        for volume in (100, 60, 30, 10):
+            som.definir_volumes(efeitos=volume)
+            som._ocupado_ate = 0.0
+            som.tocar("sucesso")
+            time.sleep(max(d for _, d in som._preparar("sucesso")) + 0.4)
+        som.definir_volumes(efeitos=100)
         print()
     for estilo in ESTILOS:
         inicio = time.perf_counter()

@@ -145,6 +145,9 @@ textarea { resize: none; }
 #rodape textarea, #rodape input { margin-top: 0; flex: 1; min-width: 0; }
 #rodape .fina input { font-size: 14px; font-family: var(--sans); padding: 7px 10px; }
 #rodape .fina .botao { padding: 7px 10px; font-size: 13px; }
+#rodape .legenda { max-width: 1080px; margin: 0 auto 3px; font-size: 11px; color: var(--fraco); }
+#rodape .legenda.da-conversa { margin-top: 8px; color: var(--frio); }
+#rodape #conversa { border-color: var(--frio); }
 #acao { max-height: 120px; }
 
 @media (max-width: 899px) {
@@ -206,14 +209,18 @@ textarea { resize: none; }
   </div>
 
   <footer id="rodape" hidden>
-    <div class="linha" id="linha-acao">
-      <textarea id="acao" rows="1" maxlength="400" placeholder="O que o seu personagem faz?" aria-label="Ação do personagem"></textarea>
-      <button id="b-agir" class="botao principal" type="button">Agir</button>
+    <div id="bloco-acao">
+      <p class="legenda">Ação do seu personagem — vai para o Mestre, que narra o resultado</p>
+      <div class="linha" id="linha-acao">
+        <textarea id="acao" rows="1" maxlength="400" placeholder="O que o seu personagem faz?" aria-label="Ação do personagem"></textarea>
+        <button id="b-passar" class="botao" type="button">Passar</button>
+        <button id="b-agir" class="botao principal" type="button">Agir</button>
+      </div>
     </div>
+    <p class="legenda da-conversa">Conversa da mesa — fora do personagem: todos leem, o Mestre não</p>
     <div class="linha fina">
-      <input id="conversa" maxlength="300" placeholder="Conversa da mesa (fora do personagem)" aria-label="Conversa da mesa">
+      <input id="conversa" maxlength="300" placeholder="Fale com os outros jogadores" aria-label="Conversa da mesa">
       <button id="b-falar" class="botao" type="button">Falar</button>
-      <button id="b-passar" class="botao" type="button">Passar a vez</button>
     </div>
   </footer>
 </div>
@@ -524,12 +531,12 @@ function atualizarRodape() {
   const comPersonagem = !!(eu && eu.pid);
   const minha = !!(eu && eu.minha_vez);
   const emJogo = quadro.fase === "jogo" && !quadro.fim;
-  $("linha-acao").hidden = !comPersonagem;
-  $("b-passar").hidden = !comPersonagem;
+  $("bloco-acao").hidden = !comPersonagem;
   $("acao").disabled = !minha;
   $("b-agir").disabled = !minha;
   $("b-passar").disabled = !minha || (quadro.jogadores || []).filter((j) => !j.fim).length < 2;
-  $("acao").placeholder = minha ? "O que o seu personagem faz?" :
+  const quem = eu && eu.ficha ? eu.ficha.nome.split(" ")[0] : "o seu personagem";
+  $("acao").placeholder = minha ? "O que " + quem + " faz? (o Mestre narra; para falar com a mesa, use a conversa)" :
     (!emJogo ? "A história não está em andamento" : (quadro.ocupada ? "O Mestre escreve…" : "Vez de " + quadro.nome_da_vez + "…"));
 }
 
@@ -767,6 +774,11 @@ function desenharFicha(f) {
     attrs.appendChild(caixa);
   });
   painel.appendChild(attrs);
+  (f.implantes || []).forEach((implante) => {
+    const linha = el("p", "fraco", "Implante: ");
+    linha.appendChild(el("b", "", implante));
+    painel.appendChild(linha);
+  });
 
   painel.appendChild(el("h3", "", "COMO AS PESSOAS O VEEM"));
   painel.appendChild(el("p", "", f.atitude));

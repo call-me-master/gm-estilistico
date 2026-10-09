@@ -258,6 +258,38 @@ class TestConsultasDeFicha(unittest.TestCase):
             with self.subTest(acao=acao):
                 self.assertEqual(consulta_de_ficha(acao), "")
 
+    def test_perguntas_de_posse(self) -> None:
+        # partida livre de 08/10/2026 (Cyberpunk, llama3): as duas perguntas da captura de tela e o Mestre mudou
+        # de assunto nas duas; agora são consultas à ficha (o objeto vazio = tudo o que carrega)
+        casos = {"eu possuo algum implante cybernético ?": "implante cybernetico",
+                 "eu quero saber se eu possuo algum implante cibernético no meu corpo": "implante cibernetico",
+                 "Eu tenho uma faca?": "faca", "Quais armas eu carrego?": "armas", "O que eu tenho?": "",
+                 "Será que eu tenho munição?": "municao", "Eu carrego o revólver?": "revolver",
+                 "eu tenho algum implante de visão noturna?": "implante de visao noturna"}
+        for estilo in ("", "cyberpunk"):
+            for acao, objeto in casos.items():
+                with self.subTest(acao=acao, estilo=estilo):
+                    a = analisar_acao(acao, estilo)
+                    self.assertEqual((a.consulta, a.objeto_consultado, a.pergunta_sobre_si), ("posse", objeto, True))
+
+    def test_nao_sao_perguntas_de_posse(self) -> None:
+        casos = {
+            "Eu tenho uma ideia.": False,  # afirmação, não pergunta
+            "Eu possuo implantes": False,
+            "Eu tenho que fugir?": False,  # obrigação
+            "Eu tenho de fugir?": False,
+            "Levo o mapa ao capitão?": False,  # ação em forma de pergunta
+            "Posso abrir a porta?": False,
+            "Eu tenho uma faca? Então esfaqueio o guarda.": False,  # pergunta seguida de ação: as regras julgam a ação
+            "Tenho um isqueiro? Acendo o cigarro.": False,
+            "Eu sei ler runas?": True,  # pergunta sobre si, mas não de posse: o modelo responde, com a ordem de responder
+            "Eu lembro do rosto dele?": True,
+        }
+        for acao, sobre_si in casos.items():
+            with self.subTest(acao=acao):
+                a = analisar_acao(acao, "cyberpunk")
+                self.assertEqual((a.consulta, a.objeto_consultado, a.pergunta_sobre_si), ("", "", sobre_si))
+
 
 class TestFatosPedidos(unittest.TestCase):
     FATOS = [{"n": 1, "texto": "Digo ao barman que procuro minha irmã, Clara, desaparecida há um mês."}]

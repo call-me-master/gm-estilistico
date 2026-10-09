@@ -237,6 +237,25 @@ _CONSULTA_INVENTARIO = re.compile(
 _CONSULTA_FICHA = re.compile(
     rf"^(eu )?{_VER}{_MEU} (vida|sanidade|ficha|status|atributos|pontos de vida|pv|reputacao)$"
     r"|^(ficha|status|vida)$")
+# Partida livre de 08/10/2026 (Cyberpunk, llama3): "eu possuo algum implante cibernético?" e "eu quero saber se eu
+# possuo algum implante cibernético no meu corpo" — o Mestre desconversou duas vezes. Pergunta sobre o que o
+# personagem TEM é pergunta sobre a ficha: quando a ficha sabe a resposta, a regra responde (ver agente.py).
+_QUERO_SABER = r"(sera que |eu )?((quero|queria|gostaria de) saber |me diga |diga )?(se )?"
+_POSSE = re.compile(
+    rf"^{_QUERO_SABER}(eu )?(tenho|possuo|carrego|levo|trago)( comigo)?"
+    r"( algum| alguma| alguns| algumas| um| uma| uns| umas| o| a| os| as| meu| minha| meus| minhas)*"
+    r" (?P<objeto>.+?)( comigo| no meu corpo| no corpo| em mim| na minha ficha| no meu inventario)?$")
+_QUAIS_TENHO = re.compile(
+    r"^(quais|que|quantos|quantas) (?P<objeto>[a-z ]+?) (eu )?(tenho|possuo|carrego|levo)( comigo)?$")
+_O_QUE_TENHO = re.compile(r"^(e )?o que (eu )?(tenho|possuo|carrego|levo)( comigo)?$")
+# perguntas do jogador sobre o próprio personagem (o que ele tem, sabe, lembra, percebe). Fora: "tenho que...?"
+# (obrigação) e "posso/consigo...?", que costumam ser AÇÕES em forma de pergunta ("posso abrir a porta?")
+_PERGUNTA_SOBRE_SI = re.compile(
+    rf"^{_QUERO_SABER}(eu )?(tenho(?! que\b)(?! de\b)|possuo|carrego|levo|sei|conheco|lembro|sou|estou|vejo|sinto"
+    r"|ouco|percebo|reconheco)\b")
+# o que vem depois de "tenho/carrego/levo" e não é coisa que se tem: "tenho que fugir?", "levo o mapa ao capitão?"
+_NAO_E_POSSE_NO_INICIO = frozenset({"que", "de"})
+_NAO_E_POSSE = frozenset({"para", "pra", "pro", "ao", "aos", "ate"})
 
 
 @dataclass(frozen=True)
@@ -261,6 +280,8 @@ class Analise:
     verbos: tuple[str, ...] = ()  # verbos principais reconhecidos (para o registro)
     familias: tuple[str, ...] = ()  # famílias dos verbos neutros ("fala", "percepção"...)
     motivo: str = ""  # explicação curta da decisão do léxico
+    objeto_consultado: str = ""  # consulta "posse": o que o jogador pergunta se tem ("" = tudo o que carrega)
+    pergunta_sobre_si: bool = False  # "eu tenho...?", "eu sei...?", "eu lembro...?": pede uma resposta direta
 
     @property
     def classe(self) -> str:
@@ -549,6 +570,38 @@ def consulta_de_ficha(entrada: str) -> str:
     return ""
 
 
+def _e_pergunta(entrada: str, texto: str) -> bool:
+    """Uma frase só, e ela é pergunta ("...?" ou "quero saber se..."). Pergunta seguida de ação não conta."""
+    if len([f for f in re.split(r"[.!?;]+", entrada) if f.strip()]) != 1:
+        return False
+    return "?" in entrada or bool(re.match(r"(eu )?(sera que|quero saber|queria saber|gostaria de saber)\b", texto))
+
+
+def pergunta_de_posse(entrada: str) -> tuple[bool, str]:
+    """
+    'eu tenho algum implante?', 'quais armas eu carrego?', 'o que eu tenho?': (é pergunta de posse, o objeto).
+    Objeto vazio = tudo o que o personagem carrega. Só vale como pergunta (com '?' ou 'quero saber se...').
+    """
+    texto = " ".join(re.findall(r"[a-z0-9]+", sem_acento(entrada)))
+    if _O_QUE_TENHO.search(texto):
+        return True, ""
+    achado = _QUAIS_TENHO.search(texto)
+    if achado:
+        return True, achado.group("objeto")
+    achado = _POSSE.search(texto)
+    if achado and _e_pergunta(entrada, texto):
+        objeto = achado.group("objeto")
+        termos = objeto.split()
+        if termos[0] not in _NAO_E_POSSE_NO_INICIO and not set(termos) & _NAO_E_POSSE and len(termos) <= 5:
+            return True, objeto
+    return False, ""
+
+
+def pergunta_sobre_si(entrada: str) -> bool:
+    texto = " ".join(re.findall(r"[a-z0-9]+", sem_acento(entrada)))
+    return _e_pergunta(entrada, texto) and bool(_PERGUNTA_SOBRE_SI.search(texto))
+
+
 def analisar_acao(entrada: str, estilo: str = "") -> Analise:
     """estilo: "" ou um estilo medido usa o vocabulário base; "cyberpunk" acrescenta as palavras do gênero."""
     v = vocabulario(estilo)
@@ -657,6 +710,10 @@ def analisar_acao(entrada: str, estilo: str = "") -> Analise:
                     desloca, destino = True, destino or lugar
 
     letal = escolha_letal(entrada)
+    posse, objeto_consultado = pergunta_de_posse(entrada)
+    # pergunta com uma ação dentro ("tenho uma faca? esfaqueio o guarda") não é consulta: as regras julgam a ação
+    sobre_si = (posse or pergunta_sobre_si(entrada)) and not (transgressao or furto or letal or pega)
+    posse = posse and sobre_si
     comum = todas_neutras and not (transgressao or furto or letal or pega or suspeita)
     if comum:
         motivo = "ação comum: " + (", ".join(sorted(familias)) if familias else "cumprimento ou complemento")
@@ -679,10 +736,12 @@ def analisar_acao(entrada: str, estilo: str = "") -> Analise:
         cita_pessoa=gente,
         descanso=(descanso or bool(_CUIDAR_DE_FERIDAS.search(texto))) and not (transgressao or furto or letal),
         letal=letal,
-        consulta=consulta_de_ficha(entrada),
+        consulta=consulta_de_ficha(entrada) or ("posse" if posse else ""),
         verbos=tuple(verbos),
         familias=tuple(sorted(familias)),
         motivo=motivo,
+        objeto_consultado=objeto_consultado if posse else "",
+        pergunta_sobre_si=sobre_si,
     )
 
 

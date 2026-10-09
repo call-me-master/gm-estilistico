@@ -559,6 +559,37 @@ class TestFichaNoJogo(unittest.TestCase):
         self.assertEqual(a.jornada.turnos_na_etapa, 0)  # não gasta turno da história
         self.assertIn("Vida 13/13", a.processar_turno("checar vida").narrativa_gerada)
 
+    def test_pergunta_de_posse_responde_pela_ficha(self) -> None:
+        # partida livre de 08/10/2026: "eu possuo algum implante cibernético?" e o Mestre desconversou duas vezes
+        a = agente(F("Você apalpa os bolsos do casaco: nenhuma corda, só fiapos e areia."),
+                   estado=EstadoDoMundo(inventario_jogador=["lanterna", "revólver (3 balas)"]))
+        casos = {"Eu tenho um revólver?": "Sim: você carrega revólver (3 balas).",
+                 "Quais armas eu carrego?": "Você confere o que carrega: revólver (3 balas).",
+                 "Tenho alguma munição?": "Você confere o que carrega: revólver (3 balas).",
+                 "O que eu tenho?": "Você confere o que carrega: lanterna, revólver (3 balas).",
+                 "Eu possuo algum implante cibernético?":
+                     "Você confere o próprio corpo: nenhum implante. Tudo em você é de carne e osso."}
+        for pergunta, resposta in casos.items():
+            with self.subTest(pergunta=pergunta):
+                t = a.processar_turno(pergunta)
+                self.assertEqual((t.narrativa_gerada, t.consertos), (resposta, ["consulta"]))
+        self.assertEqual(a.gerador.pedidos, [])  # a ficha respondeu tudo, sem o modelo...
+        self.assertEqual(a.jornada.turnos_na_etapa, 0)  # ...e sem gastar turno da história
+        sem_arma = agente(estado=EstadoDoMundo(inventario_jogador=["lanterna"]))
+        self.assertEqual(sem_arma.processar_turno("Eu tenho alguma arma?").narrativa_gerada,
+                         "Você confere o que carrega: nenhuma arma. Você carrega: lanterna.")
+        # o que a ficha não registra o modelo responde, com a ordem de responder (e de não mudar de assunto)
+        t = a.processar_turno("Eu tenho uma corda?")
+        self.assertEqual(len(a.gerador.pedidos), 1)
+        self.assertIn("A ação é uma PERGUNTA do jogador sobre o próprio personagem", a.gerador.pedidos[0]["usuario"])
+        self.assertIn("corda", t.narrativa_gerada)
+
+    def test_pergunta_seguida_de_acao_nao_e_consulta(self) -> None:
+        a = agente(F(CENAS[0]), estado=EstadoDoMundo(inventario_jogador=["isqueiro"]))
+        a.processar_turno("Tenho um isqueiro? Acendo a lamparina.")
+        self.assertEqual(len(a.gerador.pedidos), 1)  # a ação foi ao modelo, como qualquer ação
+        self.assertNotIn("PERGUNTA do jogador", a.gerador.pedidos[0]["usuario"])
+
 
 class TestTextoDaCena(unittest.TestCase):
     def test_termos_de_jogo_saem_sem_reescrever(self) -> None:

@@ -25,6 +25,7 @@ from .sistemas import (
     CLASSES,
     CYBERPUNK,
     FANTASIA,
+    IMPLANTES_DO_PAPEL,
     NOMES_CYBERPUNK,
     NOMES_FANTASIA,
     PAPEIS,
@@ -174,8 +175,9 @@ class RegrasDeCriacao:
             return ""
         if self.sistema == CYBERPUNK:
             siglas = "/".join(SIGLAS_CYBERPUNK[a] for a in c.proficiencias)
+            corpo = "; ".join(f"{nome} ({uso})" for nome, uso in IMPLANTES_DO_PAPEL.get(chave, ()))
             return (f"{c.nome}: {c.descricao}. Vida {c.pv_base} + Corpo. "
-                    f"Bônus do papel (+{BONUS_DO_PAPEL}) em testes de {siglas}.")
+                    f"Bônus do papel (+{BONUS_DO_PAPEL}) em testes de {siglas}." + (f" Implante: {corpo}." if corpo else ""))
         siglas = "/".join(SIGLAS_FANTASIA[a] for a in c.proficiencias)
         return (f"{c.nome}: {c.descricao}. PV {c.pv_base} + CON. "
                 f"Proficiência (+{BONUS_PROFICIENCIA}) em testes de {siglas}.")
