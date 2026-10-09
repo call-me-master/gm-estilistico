@@ -7,6 +7,9 @@ da cena acompanham o estado, a janela se reorganiza quando encolhe e a partida s
 
 Não roda por padrão (abre uma janela e leva uns 20 segundos). Para rodar:
 
+    Windows (PowerShell, o terminal do VS Code), duas linhas:
+                     $env:GM_TESTE_GUI = "1"
+                     python -m unittest discover -s testes -p "test_interface.py" -v
     Windows (cmd):   set GM_TESTE_GUI=1 && python -m unittest discover -s testes -p "test_interface.py" -v
     Linux:           GM_TESTE_GUI=1 xvfb-run -a python -m unittest discover -s testes -p "test_interface.py" -v
 
@@ -78,10 +81,25 @@ class TestInterface(unittest.TestCase):
     # ----------------------------------------------------------------- apoio ---
     def abrir(self, **kw):
         self.app = self.ig.AppGM(self.root, _args(**kw))
-        self.root.geometry("1280x760+0+0")
+        self.tamanho("1280x760")
         self.app.iniciar()
         self.girar(0.3)
         return self.app
+
+    def tamanho(self, geometria: str) -> None:
+        """
+        Muda o tamanho da janela. No Windows o jogo abre MAXIMIZADO (root.state("zoomed")), e uma janela
+        maximizada ignora o novo tamanho: no Windows do Erick (08/10), os testes que encolhem a janela
+        falharam porque ela continuou do tamanho da tela. Antes, a janela volta ao estado normal.
+        """
+        try:
+            if self.root.state() == "zoomed":
+                self.root.state("normal")
+                self.root.update()
+        except tk.TclError:
+            pass  # (no Linux não existe "zoomed": a janela já está no estado normal)
+        self.root.geometry(f"{geometria}+0+0")
+        self.root.update()
 
     def girar(self, segundos: float) -> None:
         fim = time.monotonic() + segundos
@@ -185,7 +203,7 @@ class TestInterface(unittest.TestCase):
                                                ("1024x600", True, False), ("900x700", False, True),
                                                ("1600x900", True, True)):
             with self.subTest(tamanho=tamanho):
-                self.root.geometry(f"{tamanho}+0+0")
+                self.tamanho(tamanho)
                 self.esperar(lambda: app._arranjo == (com_ficha, com_faixa), 3, f"o arranjo para {tamanho}")
                 self.girar(0.15)
                 self.assertEqual(bool(app.painel.winfo_ismapped()), com_ficha)
@@ -205,7 +223,7 @@ class TestInterface(unittest.TestCase):
 
     def test_telas_de_preparacao_cabem_numa_janela_pequena(self) -> None:
         app = self.abrir()
-        self.root.geometry("800x500+0+0")
+        self.tamanho("800x500")
         self.girar(0.3)
         app.escolher_estilo("fantasia")
         self.clicar("Criar personagem")
@@ -417,11 +435,11 @@ class TestInterface(unittest.TestCase):
         self.assertIn(f"{primeiro.ficha.nome} passa a vez.", self.texto_do_log())
 
         # janela estreita: a linha da mesa continua na tela
-        self.root.geometry("800x500+0+0")
+        self.tamanho("800x500")
         self.esperar(lambda: app._arranjo == (False, False), 3, "o arranjo estreito")
         self.assertTrue(app.rotulo_da_vez.winfo_ismapped())
         self.assertTrue(app.botao_passar.winfo_ismapped())
-        self.root.geometry("1280x760+0+0")
+        self.tamanho("1280x760")
         self.esperar(lambda: app._arranjo == (True, True), 3, "o arranjo largo")
 
         # salvar a mesa, sair e voltar
