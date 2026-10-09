@@ -107,7 +107,8 @@ def _instalar_por_winget(progresso: Progresso) -> bool:
         "--accept-package-agreements", "--accept-source-agreements",
     ]
     try:
-        r = subprocess.run(comando, capture_output=True, text=True, timeout=1800, **_sem_janela())
+        r = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                           **_sem_janela())
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0 or localizar_ollama() is not None

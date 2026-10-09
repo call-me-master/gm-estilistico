@@ -119,7 +119,9 @@ def main() -> None:
     print(f"{'Medição do estilo ' + args.estilo if args.estilo else 'Rodada 13'} -> {pasta}\nModelos: {', '.join(m for m, _ in alvos)} · agentes: {', '.join(agentes)} · "
           f"{'RÁPIDA' if args.rapida else 'completa (repetições da Rodada 12)'}", flush=True)
     inicio = time.perf_counter()
-    _rodar(["garantias.py", "--saida", str(pasta / "garantias.md")], "garantias com modelos simulados (segundos, sem GPU)")
+    falhas = []  # o que não rodou: a rodada termina com código de erro (quem chamou fica sabendo)
+    if not _rodar(["garantias.py", "--saida", str(pasta / "garantias.md")], "garantias com modelos simulados (segundos, sem GPU)"):
+        falhas.append("garantias")
 
     ausentes = []
     for modelo, tipo in alvos:
@@ -158,7 +160,12 @@ def main() -> None:
     if ausentes:
         print("Modelos que não rodaram: " + ", ".join(ausentes))
     print(f"Compacte a pasta {pasta} inteira e envie.")
+    if ausentes or falhas:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
+    from gm_estilistico.terminal import saida_em_utf8
+
+    saida_em_utf8()  # (no Windows, a saída capturada por outro programa quebraria em "→")
     main()

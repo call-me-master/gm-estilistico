@@ -361,8 +361,10 @@ def resumo(tex: str, refs):
 # ------------------------------------------------------------------ main ---
 def montar_tex() -> str:
     """Junta as partes e troca NUMERODETESTES pelo número de testes que passam agora."""
+    # (PYTHONIOENCODING: no Windows, um print de teste com "→" quebraria na saída capturada; ver gm_estilistico/terminal.py)
     saida = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "testes"], cwd=PROJETO,
-                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     achado = re.search(r"Ran (\d+) tests", saida.stderr)
     # (a última linha do unittest é "OK..." ou "FAILED..."; avisos do Python podem vir depois dela)
     final = next((l for l in reversed(saida.stderr.splitlines()) if l.startswith(("OK", "FAILED"))), "")
@@ -480,4 +482,9 @@ def main():
 
 
 if __name__ == "__main__":
+    for _fluxo in (sys.stdout, sys.stderr):  # saída em UTF-8 mesmo capturada (ver gm_estilistico/terminal.py)
+        try:
+            _fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     main()

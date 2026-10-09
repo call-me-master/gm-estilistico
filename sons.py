@@ -355,7 +355,8 @@ def gravar_wav(caminho: Path, amostras: list[float], taxa: int = TAXA, volume: f
     """Grava mono, 16 bits. Devolve a duração em segundos. Amostras fora de [-1, 1] são limitadas."""
     quadros = b"".join(struct.pack("<h", int(max(-1.0, min(1.0, a * volume)) * 32000)) for a in amostras)
     temporario = caminho.with_suffix(".tmp")
-    with wave.open(str(temporario), "wb") as w:
+    # o arquivo é aberto antes do wave: se a pasta sumiu (o jogo fechou no meio), o erro sai limpo
+    with open(temporario, "wb") as arquivo, wave.open(arquivo, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(taxa)
@@ -424,7 +425,8 @@ class Som:
         self._comando_do_laco = comando_do_laco
         self._arquivos: dict[tuple[str, int], list[tuple[Path, float]]] = {}
         self._rng = random.Random()
-        self._trava = threading.Lock()
+        self._trava = threading.RLock()  # (reentrante: o laço segura a vez enquanto gera o arquivo)
+        self._trabalhos: list[threading.Thread] = []  # o que está sendo gerado em segundo plano
         self._ocupado_ate = 0.0
         self._prioridade = -1
         self._laco: subprocess.Popen | None = None
@@ -499,7 +501,19 @@ class Som:
                 except Exception:
                     pass
 
-        threading.Thread(target=trabalho, daemon=True).start()
+        self._em_segundo_plano(trabalho)
+
+    def _em_segundo_plano(self, trabalho) -> None:
+        self._trabalhos = [t for t in self._trabalhos if t.is_alive()]
+        fio = threading.Thread(target=trabalho, daemon=True)
+        self._trabalhos.append(fio)
+        fio.start()
+
+    def aguardar(self, limite: float = 10.0) -> None:
+        """Espera o que está sendo gerado em segundo plano terminar (os testes, antes de apagar a pasta)."""
+        fim = time.monotonic() + limite
+        for fio in list(self._trabalhos):
+            fio.join(max(0.0, fim - time.monotonic()))
 
     # ------------------------------------------------------------- tocar ---
     def tocar(self, nome: str) -> bool:
@@ -546,7 +560,10 @@ class Som:
 
         def trabalho() -> None:
             try:
-                caminho = self.arquivo_do_ambiente(estilo)
+                with self._trava:  # um laço gerado por vez...
+                    if pedido != self._pedido_de_laco:
+                        return  # ...e quem ficou para trás enquanto esperava a vez nem gera o arquivo
+                    caminho = self.arquivo_do_ambiente(estilo)
                 if pedido != self._pedido_de_laco:
                     return  # o jogador já trocou de estilo ou desligou
                 opcoes = {"creationflags": 0x08000000} if os.name == "nt" else {}  # sem janela de console
@@ -559,7 +576,7 @@ class Som:
             except Exception:
                 self.ambiente_ligado = False  # sem processo auxiliar, sem ambiente (os efeitos continuam)
 
-        threading.Thread(target=trabalho, daemon=True).start()
+        self._em_segundo_plano(trabalho)
 
     @staticmethod
     def _encerrar_processo(processo: subprocess.Popen) -> None:
@@ -704,4 +721,7 @@ def conferir() -> None:
 if __name__ == "__main__":
     if "--tocar-ambiente" in sys.argv:
         raise SystemExit(principal_do_ambiente(sys.argv))
+    from gm_estilistico.terminal import saida_em_utf8
+
+    saida_em_utf8()
     conferir()

@@ -64,6 +64,7 @@ class ComPasta(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.som.encerrar()
+        self.som.aguardar()  # (um arquivo ainda sendo gerado na pasta que vai ser apagada)
         self._tmp.cleanup()
 
 
@@ -238,6 +239,12 @@ class TestAmbiente(ComPasta):
         self.assertTrue(esperar(self._vivo))
         time.sleep(0.5)
         self.assertEqual(self.som._estilo_do_laco, "terror")
+        # Windows, 08/10: cada pedido ultrapassado gerava o seu arquivo antes de desistir, e o laço do último
+        # chegou depois de 5 s. Agora quem ficou para trás nem gera (no máximo o 1º, que já estava gerando).
+        self.som.aguardar()
+        gerados = sorted(p.name for p in self.pasta.glob("ambiente_*.wav"))
+        self.assertLessEqual(len(gerados), 2, gerados)
+        self.assertIn(f"ambiente_terror_n{self.som.nivel}.wav", gerados)
         self.som.encerrar()
         self.assertIsNone(self.som._laco)
 

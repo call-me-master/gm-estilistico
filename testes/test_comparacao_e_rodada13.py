@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -89,8 +90,11 @@ class TestRodada13(unittest.TestCase):
     def test_a_rodada_inteira_roda_com_o_modelo_de_teste(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:
             saida = Path(pasta) / "r13"
+            # PYTHONIOENCODING=cp1252: a saída capturada como no Windows (onde, em 08/10, o avaliar.py morreu
+            # ao imprimir "→" e a rodada contou o modelo como ausente)
             r = subprocess.run([sys.executable, str(RAIZ / "rodada13.py"), "--mock", "--rapida", "--saida", str(saida)],
-                               capture_output=True, text=True, cwd=RAIZ)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=RAIZ,
+                               env={**os.environ, "PYTHONIOENCODING": "cp1252"})
             self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
             pastas = sorted(p.name for p in saida.iterdir() if p.is_dir())
             self.assertEqual(pastas, ["dados_v2", "decisoes_v2", "decisoes_v2p", "longa_fantasia_v2", "longa_terror_v2",

@@ -77,4 +77,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    for _fluxo in (sys.stdout, sys.stderr):  # saída em UTF-8 mesmo capturada (ver gm_estilistico/terminal.py)
+        try:
+            _fluxo.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
     main()

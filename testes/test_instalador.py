@@ -62,6 +62,7 @@ class TestInstalador(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.servidor.shutdown()
+        cls.servidor.server_close()  # (sem isto, a porta fica aberta até o fim e o Python reclama ao sair)
 
     def setUp(self) -> None:
         _OllamaFalso.modelos = ["llama3.2:3b"]

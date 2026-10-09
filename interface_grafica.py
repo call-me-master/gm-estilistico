@@ -2442,4 +2442,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    from gm_estilistico.terminal import saida_em_utf8
+
+    saida_em_utf8()  # (no Windows, a saída capturada por outro programa quebraria em "→")
     main()

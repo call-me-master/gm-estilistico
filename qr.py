@@ -260,4 +260,7 @@ def em_texto(pontos: list[list[bool]], margem: int = 2) -> str:
 if __name__ == "__main__":
     import sys
 
+    from gm_estilistico.terminal import saida_em_utf8
+
+    saida_em_utf8()  # (os blocos do desenho não existem na página de código do Windows)
     print(em_texto(matriz(sys.argv[1] if len(sys.argv) > 1 else "http://192.168.0.12:8765/?c=ABCDE")))

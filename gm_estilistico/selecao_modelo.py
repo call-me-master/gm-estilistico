@@ -161,7 +161,7 @@ def detectar_gpu() -> InfoGPU | None:
     if sys.platform == "win32":  # evita piscar uma janela de console no .exe
         extras["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
-        saida = subprocess.run(comando, capture_output=True, text=True, timeout=5, **extras).stdout
+        saida = subprocess.run(comando, capture_output=True, text=True, errors="replace", timeout=5, **extras).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     return interpretar_nvidia_smi(saida)
