@@ -25,7 +25,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .agente import frases_com_falas, narrativa_afirma_posse
+from .agente import frases_com_falas
 from .estado import normalizar_texto, palavras_chave
 from .memoria import falas
 
@@ -269,13 +269,72 @@ _CONSUMIVEIS = frozenset(
     "comida racao racoes agua cantil granada granadas explosivo explosivos dinamite seringa estimulante injecao "
     "pilula pilulas comprimido comprimidos droga drogas bebida garrafa cigarro cigarros vela velas tocha oleo "
     "pergaminho pente carregador municao flecha flechas virote virotes erva ervas antidoto veneno".split())
-# a narração diz que o item se foi
-_PERDE_NA_NARRACAO = re.compile(
-    r"\b(perde|perdeu|perdendo|cai|caiu|escorrega|escorregou|escapa|escapou|quebra|quebrou|parte|partiu|arrebenta|"
-    r"arrebentou|rompe|rompeu|despedaca|estilhaca|derrete|toma|tomou|arranca|arrancou|rouba|roubou|confisca|"
-    r"confiscou|leva|levou|derruba|derrubou|some|sumiu|acaba|acabou|esvazia|esvaziou|esgota|esgotou|gasta|gastou|"
-    r"consome|consumiu|entrega|entregou|joga|jogou|arremessa|arremessou|lanca|lancou|larga|largou|solta|soltou|"
-    r"afunda|afundou|explode|explodiu|queima|queimou)\b")
+# o que a narração conta que aconteceu com o item, frase por frase (o último acontecimento vale)
+_PERDE_DE_QUALQUER_JEITO = re.compile(  # quem quer que faça: o item se foi
+    r"\b(perde|perdeu|perdendo|cai|caiu|cair|escorrega|escorregou|escapa|escapou|quebra|quebrou|parte|partiu|"
+    r"arrebenta|arrebentou|rompe|rompeu|despedaca|despedacou|estilhaca|estilhacou|derrete|derreteu|some|sumiu|"
+    r"acaba|acabou|esvazia|esvaziou|esgota|esgotou|gasta|gastou|consome|consumiu|entrega|entregou|joga|jogou|"
+    r"arremessa|arremessou|lanca|lancou|larga|largou|solta|soltou|afunda|afundou|explode|explodiu|descarta|"
+    r"descartou)\b")
+_PERDE_PARA_OUTRO = re.compile(  # se quem faz não é "você": alguém tomou o item
+    r"\b(toma|tomou|arranca|arrancou|rouba|roubou|confisca|confiscou|leva|levou|pega|pegou|agarra|agarrou|tira|"
+    r"tirou|apanha|apanhou|recolhe|recolheu)\b")
+_VERBOS_DE_POSSE = re.compile(
+    r"\b(pega|pegou|segura|segurou|guarda|guardou|empunha|carrega|agarra|agarrou|aperta|mantem|leva|tem|recupera|"
+    r"recuperou|apanha|apanhou|ergue|levanta)\b")
+_NA_MAO = re.compile(r"\b(na|em) sua mao\b|\b(nas|em) suas maos\b|\bconsigo\b")
+_POSSE_SEM_SUJEITO = re.compile(r"\b(segura|guarda|empunha|carrega|mantem|aperta)\b")
+_ARTIGOS = frozenset("o a os as um uma do da dos das no na nos nas ao aos pelo pela".split())
+_ENTRE_VOCE_E_O_VERBO = frozenset("o a os as lhe lhes ainda entao ja logo tambem so enfim".split())
+_SUJEITOS = frozenset("que ele ela eles elas alguem".split())
+
+
+def _voce_faz(texto: str, inicio: int) -> bool:
+    """
+    O verbo que começa em `inicio` tem "você" como sujeito, logo antes ("você toma", "você o leva", "você ainda o
+    segura")? Em "um garoto esbarra em você e rouba o chip", quem rouba é o garoto.
+    """
+    antes = texto[:inicio].split()
+    for k in (1, 2, 3):
+        if len(antes) >= k and antes[-k] == "voce" and all(p in _ENTRE_VOCE_E_O_VERBO for p in antes[len(antes) - k + 1:]):
+            return True
+    return False
+
+
+def _com_voce(texto: str) -> list[int]:
+    """Onde a frase põe o item com o personagem: "você segura o cabo", "na sua mão" ("você vê o guarda" não)."""
+    posicoes = [m.start() for m in _NA_MAO.finditer(texto)]
+    for m in _VERBOS_DE_POSSE.finditer(texto):
+        antes = texto[:m.start()].split()
+        if antes[-1:] and antes[-1] in _ARTIGOS and antes[-2:-1] != ["voce"]:
+            continue  # "o guarda", "a carga": substantivo, não verbo
+        if _voce_faz(texto, m.start()):
+            posicoes.append(m.start())
+    if texto.startswith("voce "):  # "Você enrola o cabo no pescoço dele, aperta e então segura o cabo com força"
+        posicoes += [m.start() for m in _POSSE_SEM_SUJEITO.finditer(texto)
+                     if not (set(texto[:m.start()].split()[-1:]) & (_SUJEITOS | _ARTIGOS))]
+    return posicoes
+
+
+def destino_na_narracao(item: str, narrativa: str) -> str:
+    """
+    O que a narração conta do item, na ordem em que conta: "com_voce" (termina na mão do personagem: "você segura
+    o cabo de fibra"), "perdido" (caiu, quebrou, foi entregue, alguém o tomou) ou "" (não diz). As falas não contam.
+    Praça da Rodada 14b: "Alguém pega a adaga que você caiu e a entrega ao guarda" é perda, embora tenha "você".
+    """
+    chaves = _chaves_do_item(item)
+    destino = ""
+    sem_falas = re.sub(r"'[^']*'|\"[^\"]*\"|“[^”]*”", " ", narrativa)
+    for frase in re.split(r"[.!?;\n]+", sem_falas):
+        texto = normalizar_texto(frase)
+        if not chaves & set(texto.split()):
+            continue
+        eventos = [(i, "com_voce") for i in _com_voce(texto)]
+        eventos += [(m.start(), "perdido") for m in _PERDE_DE_QUALQUER_JEITO.finditer(texto)]
+        eventos += [(m.start(), "perdido") for m in _PERDE_PARA_OUTRO.finditer(texto) if not _voce_faz(texto, m.start())]
+        if eventos:
+            destino = max(eventos)[1]
+    return destino
 
 
 _LIGACOES_DO_ITEM = frozenset("de do da dos das com e o a os as um uma em no na para sem".split())
@@ -289,22 +348,19 @@ def _chaves_do_item(item: str) -> set[str]:
 
 def perda_justificada(item: str, entrada: str, narrativa: str) -> bool:
     """
-    O item pode sair do inventário neste turno? Só se a ação o dá, larga, joga ou destrói, ou o gasta (quando é
-    coisa que se gasta), ou se a narração diz que ele se foi — e a narração não o mostra ainda com o personagem.
-    Usar o cabo de fibra para enforcar alguém não gasta o cabo.
+    O item pode sair do inventário neste turno? Se a narração termina com ele na mão do personagem, não; se ela
+    conta que ele se foi (caiu, quebrou, foi entregue, alguém o tomou), sim; se não diz, vale a ação: dar, largar,
+    jogar ou destruir o item, ou gastar o que se gasta. Usar o cabo de fibra para enforcar alguém não gasta o cabo.
     """
-    if narrativa_afirma_posse(narrativa, item):
-        return False
+    destino = destino_na_narracao(item, narrativa)
+    if destino:
+        return destino == "perdido"
     chaves = _chaves_do_item(item)
     acao = normalizar_texto(entrada)
     if chaves & set(acao.split()):
         if _PERDE_NA_ACAO.search(acao):
             return True
         if chaves & _CONSUMIVEIS and _GASTA_NA_ACAO.search(acao):
-            return True
-    for frase in re.split(r"[.!?;\n]+", narrativa):
-        texto = normalizar_texto(frase)
-        if chaves & set(texto.split()) and _PERDE_NA_NARRACAO.search(texto):
             return True
     return False
 

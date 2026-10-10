@@ -154,7 +154,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 579 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 582 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -422,7 +422,7 @@ turnos finais com o v3 e em 13 de 52 com o v2 (diferença não significativa), c
 Mas quem o personagem deixou para trás passou a reaparecer onde ele chega (43 vezes, contra 17 no v2): é o que o
 Agente v4 corrige (seção seguinte; DIAGNÓSTICO, seção 13).
 
-## Agente v4: o Mestre de mesa (10/10/2026; primeira leitura na Rodada 14 rápida)
+## Agente v4: o Mestre de mesa (10/10/2026; medido nas Rodadas 14 e 14b)
 
 O v3 com o que, nas 320 narrações das partidas longas da Rodada 13, separava a narração do modelo da de um Mestre
 de RPG numa mesa de verdade (`gm_estilistico/agente_v4.py`). As regras de decisão continuam as do v2.
@@ -455,17 +455,31 @@ Depois da mesa de 10/10/2026 (llama3:latest, Cyberpunk, dois jogadores; DIAGNÓS
 - **Não redescreve o ambiente** (prompt + regra): a frase que só rediz, com outras palavras, uma frase dos turnos
   anteriores sai (0,9% das frases nas 25 partidas longas gravadas).
 
+Depois das Rodadas 14 e 14b (DIAGNÓSTICO, seção 16; não medido com modelo real):
+
+- **Não pune quem só pega o que veio buscar** (regra): nas 16 partidas longas das Rodadas 13, 14 e 14b, as 7
+  punições do jogador cooperativo foram todas do modelo em "Pego o que vim buscar."; pegar o que não é de ninguém da
+  cena agora só custa reputação se a narração mostrar a reação de quem assiste.
+- **O destino do item é o que a narração conta por último** (regra): "você segura o cabo" o mantém; "alguém pega a
+  adaga e a entrega ao guarda" o tira (na Rodada 14b, a regra anterior o mantinha).
+
 O jogo (janela, `main.py` e Mesa) usa o v4; as avaliações continuam no v2, o agente medido (`--agente v3` ou
 `--agente v2` na janela para jogar com os outros). Para medir: `rodada14.bat` (ou `python rodada14.py`): o v4 em
 todos os roteiros, comparado com o v2 e o v3 da Rodada 13, com a tabela nova "a condução" (fala do personagem,
 nome do personagem, gente fora do lugar, frases repetidas de longe, a cena andando). `python replay_v4.py` mostra
 o que o v4 faria com as narrações gravadas. Detalhes e limites: DIAGNÓSTICO, seção 13.
 
-**Rodada 14 rápida** (llama3.2:3b, uma partida longa por estilo; `dados_avaliacao/rodada14_rapida/`): as regras do
-v2 continuaram valendo; com o jogador só repetindo "Sigo em frente.", algo novo aconteceu em 18 de 24 turnos (19 de
-48 no v3), e as cenas terminaram pedindo a reação do jogador em 22 de 80 (11 de 160 no v3). As pessoas continuaram
-reaparecendo fora do lugar (9 por partida, contra 10,8 no v3 e 4,3 no v2). Com uma partida por estilo, são indícios:
-falta a rodada completa (`rodada14.bat`). DIAGNÓSTICO, seção 14.
+**Rodada 14** (completa, llama3.2:3b, revisão 1da79b6a8b; `dados_avaliacao/rodada14/`): as regras do v2
+continuaram valendo; com o jogador só repetindo "Sigo em frente.", algo novo aconteceu em 40 de 48 turnos (19/48 no
+v3, 28/48 no v2); as cenas terminaram pedindo a reação do jogador em 49 de 160 (11/160 no v3); o nome do personagem
+fora das falas sumiu (0/160); as pessoas fora do lugar voltaram ao nível do v2 (21, contra 43 no v3 e 17 no v2).
+
+**Rodada 14b** (a mesma rodada depois dos consertos da mesa de 10/10, revisão 5ca8b6a588; `dados_avaliacao/rodada14b/`):
+as regras continuaram valendo e o ataque do roteiro passou a acontecer nas 4 partidas (2 de 4 paravam antes na 14);
+menos cenas terminando em pergunta (26 contra 49; p = 0,0035) e mais reescritas (51 contra 29; p = 0,0065; 0,6 s a
+mais por turno), por terceira pessoa e cópia da narração anterior, sem causa identificada. Detalhes e as leituras
+sem significância (pessoas que viajam com o personagem, punições, desfecho): DIAGNÓSTICO, seção 16. A primeira
+leitura, com uma partida por estilo, está em `dados_avaliacao/rodada14_rapida/` (seção 14).
 
 ## Memória de longo prazo
 

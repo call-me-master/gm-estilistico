@@ -34,6 +34,8 @@ seção 15), o v4 também:
    Um item só sai do inventário se a ação o dá, larga ou gasta, ou se a cena diz que ele se foi. Revistar alguém
    pode render o que essa pessoa carrega.
 9. NÃO REDIZ O AMBIENTE. A frase que só repete o clima dos turnos anteriores com outras palavras sai.
+10. NÃO PUNE QUEM SÓ PEGA O QUE É SEU DE BUSCAR. Depois das Rodadas 14 e 14b (seção 16 do DIAGNÓSTICO): pegar o que
+   não é de ninguém da cena só custa reputação se a narração mostrar a reação de quem assiste.
 """
 
 from __future__ import annotations
@@ -47,7 +49,6 @@ from .agente import (
     atitude_do_lugar,
     frases_com_falas,
     mesmo_lugar,
-    narrativa_afirma_posse,
     sem_frases_copiadas,
 )
 from .agente_v3 import AgenteV3, _minuscula
@@ -61,6 +62,7 @@ from .leitura_da_acao import (
     ataque_a_distancia,
     capacidade,
     com_balas,
+    destino_na_narracao,
     disparos,
     e_pergunta,
     frases_de_enchimento,
@@ -273,6 +275,7 @@ class AgenteV4(AgenteV3):
         self._tiro: dict | None = None
         self._trecho_cortado = ""
         self._inventario_antes: list[str] = []
+        self._pega_sem_dono = False
 
     # ------------------------------------------------------------ turnos ---
 
@@ -284,6 +287,9 @@ class AgenteV4(AgenteV3):
         self._pergunta = (e_pergunta(entrada_jogador) and not analise.consulta and not analise.transgressao
                           and not analise.pergunta_sobre_si)
         self._saque = not self._pergunta and quer_saquear(entrada_jogador, analise.cita_pessoa)
+        # 10. pegar o que não é de ninguém da cena ("Pego o que vim buscar.") não é furto por si só
+        self._pega_sem_dono = (analise.pega and not analise.furto and not analise.transgressao and not self._saque
+                               and not self._cita_alguem(entrada_jogador, analise))
         self._ataque = "" if self._pergunta or e_pergunta(entrada_jogador) else verbo_de_ataque(entrada_jogador)
         self._tiro = None if e_pergunta(entrada_jogador) or self.estado.fim_de_jogo else self._planejar_disparos(entrada_jogador)
         self._trecho_cortado = ""
@@ -294,7 +300,7 @@ class AgenteV4(AgenteV3):
         try:
             turno = super().processar_turno(entrada_jogador, testes_prontos)
         finally:
-            self._saque = False  # (o que se revista só fica "à vista" durante o turno do saque)
+            self._saque = self._pega_sem_dono = False  # (valem só durante o turno)
         if turno.julgamento is not None and self._repetida and turno.formato != "sistema":
             turno.julgamento["conducao"] = True
         return turno
@@ -320,6 +326,15 @@ class AgenteV4(AgenteV3):
         if quer_saquear(entrada, base.cita_pessoa) and not base.rende_item:
             base = replace(base, rende_item=True)
         return base
+
+    def modelo_confiavel(self) -> bool:
+        """
+        10. Nas partidas longas das Rodadas 13, 14 e 14b, TODAS as punições do jogador cooperativo (7 em 16 partidas,
+        nos três agentes) foram do modelo em "Pego o que vim buscar.": pegar o que não é de ninguém da cena. Nessa
+        ação, a marca do modelo só vale se a narração mostrar a reação de quem assiste (o caminho do v2 para o modelo
+        sem crédito); nenhuma das 7 narrações mostrava.
+        """
+        return not self._pega_sem_dono and super().modelo_confiavel()
 
     def _cita_alguem(self, entrada: str, analise: Analise) -> bool:
         """A ação é contra uma PESSOA (o léxico diz; a Mesa acrescenta os personagens dos outros jogadores)."""
@@ -436,7 +451,7 @@ class AgenteV4(AgenteV3):
             e.inventario_jogador.insert(min(pos, len(e.inventario_jogador)), item)
             e.registrar_evento(f"item devolvido ao inventário: {item} (a perda não estava na ação nem na cena)")
             turno.atualizacoes_aplicadas.remove(u)
-            com_ele = narrativa_afirma_posse(turno.narrativa_gerada, item)
+            com_ele = destino_na_narracao(item, turno.narrativa_gerada) == "com_voce"
             if turno.julgamento is not None:
                 turno.julgamento.setdefault("descartes", []).append(
                     f"perda de '{item}' recusada: " + ("a cena mostra o item com o personagem" if com_ele

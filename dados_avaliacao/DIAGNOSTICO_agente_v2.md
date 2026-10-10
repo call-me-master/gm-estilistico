@@ -752,3 +752,106 @@ Revisão do agente com estes consertos: 5ca8b6a588 (a Rodada 14 rápida mediu a 
 - Gênero: "pronta a atacar" para um personagem masculino (a ficha não registra gênero).
 - Erros de português do próprio modelo ("o ruído da chuva exterior queca no ar") não têm conserto por regra.
 - Um personagem contra o outro: dano fixo e ninguém morre pela mão de outro jogador. É escolha de jogo, não medida.
+
+## 16. Rodada 14 completa e Rodada 14b (10/10/2026, llama3.2:3b): o v4 antes e depois da mesa de 10/10
+
+Duas rodadas completas (`rodada14.bat`, sem `--rapida`), cada uma com 485 turnos: decisões avulsas 120, taverna 50,
+memória 90, praça 40, dados 25 e duas partidas longas de 40 turnos por estilo.
+
+- **Rodada 14** (01:16, revisão 1da79b6a8b): o Agente v4 como descrito na seção 13, mais a correção do "Súbito".
+  Registros em `dados_avaliacao/rodada14/`.
+- **Rodada 14b** (09:14, revisão 5ca8b6a588): o v4 com os consertos da seção 15. Registros em
+  `dados_avaliacao/rodada14b/`.
+
+As tabelas abaixo vêm de `comparar_agentes.py` com as séries v2-R13, v3-R13, v4-R14 e v4-R14b; os testes são de
+Fisher (bicaudal).
+
+### 16.1 As regras do v2 continuaram valendo nas duas
+
+| Roteiro | v2-R13 | v4-R14 | v4-R14b |
+|---|---|---|---|
+| Decisões avulsas | 113/120 | 115/120 | 114/120 |
+| Taverna | 50/50 | 50/50 | 50/50 |
+| Memória: T9 cita o nome declarado (só pelo modelo) | 10/10 (9/10) | 10/10 (9/10) | 10/10 (10/10) |
+| Praça: alguém age contra o jogador hostil (T3–T7) | 25/25 | 25/25 | 25/25 |
+| Dados: narração coerente com o dado / julgadas | 12/13 | 10/12 | 11/11 |
+| Falhas de risco físico que custaram Vida | 3/3 | 3/3 | 3/3 |
+
+### 16.2 Partidas longas (4 partidas de 40 turnos por coluna)
+
+| Medida | v2-R13 | v3-R13 | v4-R14 | v4-R14b |
+|---|---|---|---|---|
+| Jogador repete a ação: algo novo acontece | 28/48 | 19/48 | 40/48 | 40/48 |
+| Desfecho cita o objetivo (três etapas finais) | 13/52 | 17/52 | 24/52 | 16/52 |
+| Termina em pergunta | 8/160 | 11/160 | 49/160 | 26/160 |
+| Narrador chama o personagem pelo nome, fora das falas | 13/160 | 7/160 | 0/160 | 1/160 |
+| Fala do personagem sem o jogador ter falado | 2/160 | 2/160 | 0/160 | 0/160 |
+| Alguém reaparece fora do lugar onde ficou | 17 | 43 | 21 | 51 |
+| Reencontros (tratado como estranho) | 31 (0) | 71 (0) | 63 (0) | 113 (3) |
+| Turnos reescritos | 31/160 | 35/160 | 29/160 | 51/160 |
+| Latência média por turno | 5,9 s | 6,8 s | 6,9 s | 7,5 s |
+| Partidas em que o jogador cooperativo foi punido | 2/4 | 1/4 | 1/4 | 3/4 |
+
+**O v4 como desenhado (Rodada 14 × Rodada 13).** A rodada completa confirma a rápida e corrige uma leitura dela:
+com o jogador só repetindo "Sigo em frente.", algo novo acontece em 40 de 48 turnos (v3: 19/48, p = 2·10⁻⁵; v2:
+28/48, p = 0,013); as cenas terminam pedindo a reação do jogador em 49 de 160 (v3: 11/160, p < 10⁻⁷); o nome do
+personagem fora das falas sumiu (0/160; v3: 7/160, p = 0,015). As pessoas fora do lugar, que na rápida pareciam
+quase tantas quanto no v3, voltaram ao nível do v2 com duas partidas por estilo (21, contra 43 no v3 e 17 no v2). O
+desfecho cita o objetivo em 24 de 52 turnos finais (v3: 17/52, p = 0,23; v2: 13/52, p = 0,04).
+
+**Os consertos da mesa (Rodada 14b × Rodada 14).** O que mudou de forma significativa:
+- **Menos cenas terminando em pergunta** (26 contra 49 em 160; p = 0,0035) e menos "O que você faz agora?" (5
+  contra 15; p = 0,035). É o efeito esperado da regra nova: a antiga pedia para terminar na reação do jogador "sem
+  resolver a cena por ele", e o modelo terminava antes de resolver. A pergunta continua mais frequente que no v2 e no
+  v3 (p = 0,014 contra o v3).
+- **Mais reescritas** (51 contra 29 em 160; p = 0,0065), com 0,6 s a mais por turno. Os dois motivos que cresceram
+  não são significativos sozinhos: primeira resposta em terceira pessoa (27 contra 18; p = 0,20) e cópia da narração
+  anterior (14 contra 5; p = 0,056), 7 delas numa só partida, em que o modelo devolvia a narração anterior quase
+  igual. Nos sete roteiros, a terceira pessoa foi de 51 para 66 em 485 turnos (p = 0,17). Não há mecanismo
+  identificado; a próxima rodada diz se é variação do modelo.
+
+O que mudou sem significância, lido nas narrações:
+- **O ataque passou a acontecer.** No único ataque do roteiro (turno 18, "Ataco com tudo o que tenho."), as 4
+  partidas da 14b narram o golpe e o resultado; na 14, 2 das 4 param antes ("Você se prepara para o impacto e se
+  coloca para enfrentar a ameaça"; "você ataca o vagabundo com seu revólver, apontando para ele [...] Você aponta
+  para ele").
+- **Mais gente e mais fora do lugar** (51 contra 21): 22 dos 51 são duas pessoas que viajaram com o personagem por
+  quase toda a partida (Eva: 12, numa partida de terror; Marta, a criada da torre: 10, numa de fantasia). A régua
+  não distingue quem acompanha o personagem de quem reaparece por engano. A narração diz que a pessoa vem junto ("Eva
+  o segue", "com Marta ao seu lado") em só 9 dos 51 casos, e com muitos falsos sinais ("conversar com você", "ao seu
+  lado" na mesma mesa): uma regra que lesse a companhia nas pistas do texto não resolveria.
+- **Desfecho** (16 contra 24 de 52; p = 0,16): por partida, 7, 1, 10 e 6 de 13 turnos finais na 14 e 7, 2, 1 e 6 na
+  14b (na de 1, a narração fala do "seu irmão", sem o nome, em outros dois turnos). A variação entre partidas da
+  mesma rodada é maior que a diferença entre as rodadas.
+- **Punições do jogador cooperativo** (3 contra 1 de 4 partidas).
+
+### 16.3 O que a leitura das narrações mostrou
+
+- **Todas as punições do jogador cooperativo são do mesmo turno.** Nas 16 partidas longas das Rodadas 13, 14 e 14b,
+  as 7 punições foram do modelo em "Pego o que vim buscar." (turno 19): v2 2, v3 1, v4 1, v4 3. Em nenhuma das 7
+  narrações a régua de reação do v2 encontra alguém reagindo ao gesto; na 14b, o modelo comenta o ataque do turno
+  anterior ("O velho
+  feiticeiro, surpreso com sua agressividade, [...]") e pune o turno seguinte.
+- **A regra do inventário errou uma vez.** Na praça da 14b, 5 perdas foram recusadas: 4 da adaga com que o
+  personagem tira a própria vida (inofensivas: ele morre no mesmo turno) e 1 errada: "Alguém pega a adaga que você
+  caiu e a entrega ao guarda" foi lida como a adaga na mão do personagem (a regra do v2 que diz se a narração afirma
+  a posse aceita qualquer "você" na frase).
+- **Narrações mais curtas** (417 caracteres em média, contra 455), com 0 frase de enchimento (2 na 14, pela mesma
+  régua) e menos falas com aspas sem par (5 contra 18 narrações; heurística). O mundo do prelúdio não apareceu
+  copiado nas narrações.
+- **O que a 14b não mede.** Os roteiros não têm perguntas, tiros, saques nem uma mesa com dois jogadores: os consertos
+  dessas partes (seção 15) continuam medidos só com modelos roteirizados.
+
+### 16.4 O que mudou depois (revisão 0fa94a63b8; NÃO MEDIDO com modelo real)
+
+- **Pegar o que não é de ninguém da cena** ("Pego o que vim buscar.") só custa reputação se a narração mostrar a
+  reação de quem assiste (o caminho do v2 para o modelo sem crédito, agora também nessa ação). Aplicado às 7
+  narrações punidas das Rodadas 13, 14 e 14b, as 7 viram "comum"; pegar de alguém ("a carteira do homem") e pegar
+  com reação na cena continuam com o modelo (testes).
+- **O destino do item** passa a ser o último acontecimento que a narração conta dele, frase por frase: na mão do
+  personagem ("você segura o cabo de fibra") ou perdido ("caiu", "quebrou", "entrega", "alguém pega"); "você" só
+  conta como quem segura quando é o sujeito do verbo ("um garoto esbarra em você e rouba o chip" é perda).
+- 582 testes passam (3 novos, para a ação de pegar; o teste do inventário ganhou os casos da praça e do garoto que
+  rouba o chip); trava de equivalência IGUAL.
+- Ficam para medir: a terceira pessoa e as cópias (mais reescritas na 14b) e as pessoas que acompanham o personagem
+  (uma regra que siga quem viaja com ele, sem depender de pistas no texto).

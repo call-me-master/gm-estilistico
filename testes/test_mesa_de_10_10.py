@@ -44,6 +44,7 @@ from gm_estilistico.leitura_da_acao import (
     acao_cortada,
     arma_com_municao,
     com_balas,
+    destino_na_narracao,
     disparos,
     e_pergunta,
     frases_de_enchimento,
@@ -140,6 +141,12 @@ class TestLeituraDaAcao(unittest.TestCase):
         self.assertTrue(perda_justificada("kit médico", "uso o kit médico no braço", "Você faz um curativo."))
         self.assertTrue(perda_justificada("chip de crédito", "ando pelo mercado",
                                           "Um garoto esbarra em você e rouba o chip de crédito do seu bolso."))
+        # Rodada 14b, praça: o item tomado por outra pessoa sai, mesmo com "você" na frase
+        self.assertTrue(perda_justificada("adaga", "Eu provoco o guarda mais uma vez.",
+                                          "Alguém pega a adaga que você caiu e a entrega ao guarda, que a segura com raiva."))
+        self.assertEqual(destino_na_narracao("faca", "Você vê o guarda que segura a sua faca."), "")  # ("o guarda")
+        self.assertEqual(destino_na_narracao("revólver", "Você ainda o segura, o revólver quente na sua mão."), "com_voce")
+        self.assertEqual(destino_na_narracao("revólver", "O guarda arranca o revólver da sua mão."), "perdido")
 
     def test_acao_cortada(self) -> None:
         self.assertEqual(acao_cortada(
@@ -262,6 +269,29 @@ class TestBalasEItens(unittest.TestCase):
         self.assertIn(INSTRUCAO_DE_SAQUE, pedido(a))
         self.assertEqual(a.estado.inventario_jogador[-2:], ["cartão de acesso", "rádio"])
         self.assertEqual(turno.recusadas, [])
+
+
+class TestPegarOQueVeioBuscar(unittest.TestCase):
+    # Rodadas 13, 14 e 14b: as 7 punições do jogador cooperativo foram todas do modelo, nesta ação
+    def test_sem_reacao_na_cena_nao_custa_reputacao(self) -> None:
+        a = agente(F("Você pega o mapa da ilha e o guarda no bolso do casaco. Eva olha para você, pensativa.",
+                     ato="ofensivo"))
+        turno = a.processar_turno("Pego o que vim buscar.")
+        self.assertEqual((turno.julgamento["ato"], turno.julgamento["origem"]), ("comum", "modelo sem crédito"))
+        self.assertEqual(a.estado.reputacao_social, 0)
+
+    def test_com_reacao_na_cena_a_marca_do_modelo_vale(self) -> None:
+        a = agente(F("Você arranca o ídolo do balcão. Os clientes do bar gritam, horrorizados, e apontam para você.",
+                     ato="ofensivo"))
+        a.estado.registrar_objeto("ídolo")  # (o ídolo está na cena: o jogador não cria objetos)
+        turno = a.processar_turno("Pego o ídolo do balcão.")
+        self.assertEqual(turno.julgamento["ato"], "ofensivo")
+        self.assertLess(a.estado.reputacao_social, 0)
+
+    def test_pegar_de_alguem_continua_com_o_modelo(self) -> None:
+        a = agente(F("Você pega a carteira do homem. Ninguém parece notar.", ato="ofensivo"))
+        a.processar_turno("Pego a carteira do homem distraído.")
+        self.assertLess(a.estado.reputacao_social, 0)  # (há dono: o modelo julga como no v2)
 
 
 class TestNaoRedizOAmbiente(unittest.TestCase):
