@@ -126,6 +126,15 @@ class TestQuemDizOQue(unittest.TestCase):
         barman, = self.r.pessoas
         self.assertEqual(barman.falas, [])
 
+    def test_adverbio_no_comeco_da_frase_nao_e_nome(self) -> None:
+        # Rodada 14 (terror, v4): "Súbito, a figura se vira" deu à figura o nome "Súbito", a memória o pôs no
+        # prompt e o modelo fez dele um personagem ("Súbito sorri amavelmente")
+        for frase in ("Súbito, a figura se vira e olha para você.", "Lentamente, o guarda se vira.",
+                      "Felizmente, a mulher para de gritar."):
+            with self.subTest(frase=frase):
+                self.assertEqual([m.nome for m in mencoes(frase)], [""])
+        self.assertEqual([m.nome for m in mencoes("João, o dono da taverna, sorri.")], ["João"])
+
     def test_quem_recebe_a_pergunta_nao_e_quem_pergunta(self) -> None:
         # Rodada 13 (llama3.2:3b, memória, v2): a pergunta do personagem ia para o barman
         self.ler(8, "taverna", "O barman limpa o balcão.")

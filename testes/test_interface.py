@@ -595,6 +595,59 @@ class TestInterface(unittest.TestCase):
             urllib.request.urlopen(endereco + "/", timeout=2)
         self.assertEqual(self.erros, [])
 
+    def test_mesa_pela_internet(self) -> None:
+        import servidor_mesa
+        from internet_da_mesa import ErroDeInternet
+
+        class TunelFalso:  # (o de verdade precisa do cloudflared e da internet: ver test_internet_da_mesa.py)
+            via_tunel, falhar = True, False
+
+            def __init__(self, porta, *args) -> None:
+                self.endereco = ""
+
+            @property
+            def aberto(self) -> bool:
+                return bool(self.endereco)
+
+            def abrir(self) -> str:
+                if TunelFalso.falhar:
+                    raise ErroDeInternet("o cloudflared não está instalado neste computador")
+                self.endereco = "https://mesa-de-teste.trycloudflare.com"
+                return self.endereco
+
+            def fechar(self) -> None:
+                self.endereco = ""
+
+        def so_neste_computador(mesa):
+            return servidor_mesa.ServidorDaMesa(mesa, porta=0, interface="127.0.0.1")
+
+        with unittest.mock.patch.object(self.ig, "ServidorDaMesa", so_neste_computador), \
+                unittest.mock.patch.dict(servidor_mesa.JEITOS_DE_ABRIR, {"tunel": TunelFalso}):
+            app = self.abrir()
+            app.escolher_estilo("terror")
+            self.girar(0.2)
+            self.clicar("Abrir uma mesa")
+            self.clicar("Sortear um personagem")
+            self.clicar("Abrir a mesa na rede")
+            self.assertIn("PELA INTERNET (quem está fora desta rede)", self.textos_da_tela())
+            TunelFalso.falhar = True
+            self.clicar("Abrir pela internet (túnel)")
+            self.esperar(lambda: "O cloudflared não está instalado neste computador." in self.textos_da_tela(),
+                         o_que="o motivo de não ter aberto")
+            TunelFalso.falhar = False
+            codigo_da_rede = app.rede.codigo
+            self.clicar("Abrir pela internet (túnel)")
+            self.esperar(lambda: "https://mesa-de-teste.trycloudflare.com" in self.textos_da_tela(), o_que="o endereço público")
+            self.assertEqual(len(app.rede.codigo), 8)
+            self.assertNotEqual(app.rede.codigo, codigo_da_rede)
+            self.assertIn(app.rede.codigo, self.textos_da_tela())
+            self.assertIn(app.rede.endereco, self.textos_da_tela())  # o da rede de casa continua valendo
+            self.clicar("Fechar para a internet")
+            self.assertNotIn("https://mesa-de-teste.trycloudflare.com", self.textos_da_tela())
+            self.assertEqual(app.rede.endereco_publico, "")
+        app.fechar()
+        self.assertEqual(self.erros, [])
+
     def test_partida_rapida_no_modo_leve(self) -> None:
         app = self.abrir(partida_rapida=True, estilo="cyberpunk", leve=True)
         self.esperar(lambda: self.botao("Começar") is not None and str(self.botao("Começar").cget("state")) == "normal",

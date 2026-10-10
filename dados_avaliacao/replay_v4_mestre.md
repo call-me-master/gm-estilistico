@@ -1,6 +1,6 @@
 # Replay do Agente v4 (Mestre de mesa) sobre partidas longas gravadas — rodada13
 
-Código: revisão 6d3638c616. Cada partida é jogada de novo pelo v3 e pelo v4; o "modelo" responde com o que foi gravado (no turno que tinha sido reescrito, o rascunho na 1ª chamada e a narração final na 2ª). Mede o que é regra; NÃO mede o que o modelo escreveria lendo o prompt do v4.
+Código: revisão 1da79b6a8b. Cada partida é jogada de novo pelo v3 e pelo v4; o "modelo" responde com o que foi gravado (no turno que tinha sido reescrito, o rascunho na 1ª chamada e a narração final na 2ª). Mede o que é regra; NÃO mede o que o modelo escreveria lendo o prompt do v4.
 
 Colunas: turnos; consertos do v4 (frase em que o personagem fala sem o jogador ter falado; nome do personagem trocado por 'você'; frase copiada de 4 a 12 turnos antes); reescritas que o v4 pediria a mais por 'terceira pessoa' (o nome sobrou porque a cena fala dele por ele/ela); turnos com instrução de condução (ação repetida); prompts em que alguém já conhecido está listado como 'em outro lugar'; caracteres a mais no prompt em relação ao v3 (média).
 

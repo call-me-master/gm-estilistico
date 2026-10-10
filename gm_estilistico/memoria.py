@@ -115,7 +115,12 @@ _NAO_E_NOME = frozenset(normalizar_texto(p) for p in (
     "Talvez Cuidado Socorro Obrigado Obrigada Olá Oi Adeus Pare Espere Venha Vamos Siga Olhe Escute Ouça Rápido "
     "Corra Fuja Saia Entre Claro Certo Nunca Sempre Muito Pouco Nada Tudo Algo Onde Quando Como Qual Quais "
     "Quanto Hoje Ontem Amanhã Noite Dia Investigador Forasteiro Forasteira Mestre Jogador Personagem Uma Um O A "
-    "Os As De Do Da E Ou Se"
+    "Os As De Do Da E Ou Se "
+    # advérbios e conjunções que abrem a frase antes de uma vírgula ("Súbito, a figura se vira": Rodada 14, o
+    # "Súbito" virou gente na memória e o modelo o pôs na história como personagem)
+    "Súbito Logo Depois Antes Assim Porém Contudo Todavia Entretanto Afinal Enfim Lá Dentro Fora Perto Longe Atrás "
+    "Adiante Acima Abaixo Enquanto Embora Apesar Mesmo Já Até Ah Oh Ei Hum Bom Pronto Olha Veja Calma Silêncio "
+    "Atenção Rápida Devagar Agora Aí Cá Tarde Cedo Primeiro Finalmente"
 ).split())
 
 _NOME = r"[A-ZÁÉÍÓÚÂÊÔÃÕÇ][a-záéíóúâêôãõçà]{1,20}"
@@ -192,7 +197,9 @@ def _palavras(texto: str) -> list[tuple[str, str]]:
 
 
 def _parece_nome(bruto: str) -> bool:
-    return bool(re.fullmatch(_NOME, bruto)) and normalizar_texto(bruto) not in _NAO_E_NOME
+    norma = normalizar_texto(bruto)
+    # (advérbio em -mente não é nome: "Lentamente, o guarda se vira")
+    return bool(re.fullmatch(_NOME, bruto)) and norma not in _NAO_E_NOME and not (len(norma) > 6 and norma.endswith("mente"))
 
 
 def _sem_pontuacao(ps: list[tuple[str, str]], i: int) -> int:

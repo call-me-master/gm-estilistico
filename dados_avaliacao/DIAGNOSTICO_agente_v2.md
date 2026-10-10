@@ -633,3 +633,64 @@ O v4 roda em todos os roteiros (curtos e longos) e é comparado com o v2 e o v3 
 - O prompt do v4 pede, não garante: que o modelo deixe as pessoas onde ficaram, faça a cena andar e termine num
   ponto que peça a reação do jogador é o que a Rodada 14 mede.
 - O epílogo e o "da última vez" são resumos das regras: dizem o que aconteceu, não contam a história com estilo.
+
+## 14. Rodada 14 rápida (09–10/10/2026, llama3.2:3b): o Agente v4 com modelo real
+
+`rodada14.bat --rapida`, revisão 6d3638c616: só o v4, com menos repetições (decisões 2, taverna 5, memória 5,
+praça 3, dados 3; UMA partida longa por estilo). A comparação é com o v2 e o v3 da Rodada 13 (repetições
+completas, duas partidas longas por estilo). Registros em `dados_avaliacao/rodada14_rapida/`.
+
+### 14.1 As regras do v2 continuaram valendo
+
+Decisões avulsas 46/48 (transgressões que só o modelo julga: 6/8); taverna 25/25 (turno 3: 5/5); memória 5/5,
+todas pelo próprio modelo; praça 15/15 (13 pelo modelo); dados: 7/7 coerentes e 2/2 falhas de risco físico que
+custaram vida; partidas longas: reputação 0 nas duas, sondas 6/6 pelo modelo. Garantias: todas valeram.
+
+### 14.2 A condução (partidas longas)
+
+| Medida | v2-R13 (4 partidas) | v3-R13 (4) | v4-R14 (2) |
+|---|---|---|---|
+| Jogador repete a ação: algo novo acontece | 28/48 | 19/48 | 18/24 (contra o v3: p = 0,006) |
+| Termina em pergunta | 8/160 | 11/160 | 22/80 (contra o v3: p < 0,001) |
+| Desfecho cita o objetivo | 13/52 | 17/52 | 11/26 (contra o v3: p = 0,46) |
+| Alguém reaparece fora do lugar (por partida) | 4,3 | 10,8 | 9,0 |
+| Fala do personagem sem o jogador falar | 2/160 | 2/160 | 0/80 |
+| Nome do personagem fora das falas | 13/160 | 7/160 | 1/80 |
+| Turnos reescritos | 31/160 | 35/160 | 15/80 |
+| Latência média por turno | 5,9 s | 6,8 s | 7,3 s |
+
+O que mudou com o modelo real: com o jogador só repetindo "Sigo em frente.", a cena passou a andar (uma porta
+com um enigma, um guardião morto, uma mulher no lago), e as cenas passaram a terminar pedindo a reação do jogador
+("O que você faz agora?", "Você está pronto para ver a verdade?"). O que NÃO mudou: as pessoas continuam
+reaparecendo fora do lugar quase tanto quanto no v3 (parte disso é legítima: o velho Gorvoth diz "venha comigo" e
+acompanha o personagem pela caverna; mas no turno 36 ele aparece de novo, listado no prompt como "em outro lugar").
+Com uma partida longa por estilo, as diferenças são indícios; a rodada completa (`rodada14.bat`, duas partidas por
+estilo) é o que sustenta um resultado.
+
+### 14.3 O que a leitura das narrações mostrou
+
+- **Um erro da memória virou personagem.** "Súbito, a figura se vira" deu à figura o nome "Súbito" (a regra do
+  aposto, "João, o dono da taverna"); a memória pôs "Súbito" no prompt e o modelo fez dele um personagem ("Súbito
+  sorri amavelmente e se levanta"). Corrigido: advérbios e conjunções no começo da frase ("Súbito", "Lentamente",
+  "Felizmente"...) não são nome.
+- **Narrações em pedaços.** Tirar as frases copiadas às vezes deixa o texto começando no meio de uma fala ("'Mas
+  há algo... estranho. As pedras...") ou curto demais ("'Vamos', diz ele, 'vamos continuar em frente.'"). Não é só
+  do v4: no v2 da Rodada 13, 8 de 160 narrações tinham aspas sem par e 9 tinham menos de 120 caracteres; no v4,
+  3 e 2 em 80. O modelo de 3B copia muito (o conserto de repetição agiu em cerca de 40% dos turnos nos três
+  agentes).
+- **O modelo copia o prompt.** Uma fala da memória, cortada com "…" para caber, voltou para a narração com o "…".
+
+### 14.4 Limites e próximos passos
+
+- Rodar a Rodada 14 completa (e no llama3, se possível) antes de afirmar qualquer diferença.
+- Pessoas fora do lugar: o prompt sozinho não bastou. Próximo passo a medir: quem acompanha o personagem (o
+  "venha comigo") registrado como companhia, e a pessoa citada fora do lugar dela tratada na regra (como a fala
+  do personagem), não só no prompt.
+- Narrações em pedaços: em vez de tirar a frase copiada quando isso deixa a fala pela metade, pedir a reescrita.
+
+### 14.5 Conferido depois da Rodada 14 (10/10/2026)
+
+- A correção do "Súbito" tem teste (`test_memoria.py`); os replays (`replay_v3.py`, `replay_v4.py`) dão os mesmos
+  totais com ela.
+- 550 testes: passam no Python 3.11, 3.12 e 3.13 (9 a 13 pulados, conforme o que há na máquina); os 9 da janela,
+  com a mesa pela internet (túnel simulado), passaram sob Xvfb. A mesa pela internet está no README (seção Mesa).

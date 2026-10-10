@@ -24,6 +24,7 @@ interface_grafica.py  # o jogo (Tkinter); tema.py, desenhos.py, pixelart.py, efe
 apresentacao.py       # o que a tela mostra (ficha, mudanças do turno), sem Tk: usado pela janela e pela página da mesa
 sons.py               # efeitos sonoros sintetizados (sem arquivos de áudio) e som ambiente por estilo
 servidor_mesa.py, pagina_da_mesa.py, qr.py   # a mesa na rede local: servidor, página do navegador e código QR
+internet_da_mesa.py   # a mesa pela internet: túnel da Cloudflare (cloudflared) ou porta aberta no roteador (UPnP)
 main.py               # CLI para jogar/testar manualmente
 avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2|v3|v4)
 replay_v3.py                    # o que a memória do mundo poria no prompt das partidas longas gravadas
@@ -151,7 +152,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 534 testes automatizados (`testes/`), todos passando — 8 deles
+cobertos por 550 testes automatizados (`testes/`), todos passando — 9 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -409,7 +410,7 @@ turnos finais com o v3 e em 13 de 52 com o v2 (diferença não significativa), c
 Mas quem o personagem deixou para trás passou a reaparecer onde ele chega (43 vezes, contra 17 no v2): é o que o
 Agente v4 corrige (seção seguinte; DIAGNÓSTICO, seção 13).
 
-## Agente v4: o Mestre de mesa (10/10/2026, não medido com modelo real)
+## Agente v4: o Mestre de mesa (10/10/2026; primeira leitura na Rodada 14 rápida)
 
 O v3 com o que, nas 320 narrações das partidas longas da Rodada 13, separava a narração do modelo da de um Mestre
 de RPG numa mesa de verdade (`gm_estilistico/agente_v4.py`). As regras de decisão continuam as do v2.
@@ -432,6 +433,12 @@ O jogo (janela, `main.py` e Mesa) usa o v4; as avaliações continuam no v2, o a
 todos os roteiros, comparado com o v2 e o v3 da Rodada 13, com a tabela nova "a condução" (fala do personagem,
 nome do personagem, gente fora do lugar, frases repetidas de longe, a cena andando). `python replay_v4.py` mostra
 o que o v4 faria com as narrações gravadas. Detalhes e limites: DIAGNÓSTICO, seção 13.
+
+**Rodada 14 rápida** (llama3.2:3b, uma partida longa por estilo; `dados_avaliacao/rodada14_rapida/`): as regras do
+v2 continuaram valendo; com o jogador só repetindo "Sigo em frente.", algo novo aconteceu em 18 de 24 turnos (19 de
+48 no v3), e as cenas terminaram pedindo a reação do jogador em 22 de 80 (11 de 160 no v3). As pessoas continuaram
+reaparecendo fora do lugar (9 por partida, contra 10,8 no v3 e 4,3 no v2). Com uma partida por estilo, são indícios:
+falta a rodada completa (`rodada14.bat`). DIAGNÓSTICO, seção 14.
 
 ## Memória de longo prazo
 
@@ -532,8 +539,35 @@ personagens jogam a mesma história, **um de cada vez**:
   **no mesmo Wi-Fi**, digitam o código e criam o personagem ali mesmo — não
   instalam nada. O jogo e o modelo continuam no computador do anfitrião.
   Na primeira vez, o Windows pergunta se o programa pode ser acessado pela
-  rede: permita em **redes privadas**. Não abra a porta no roteador (o
-  servidor é feito para a rede de casa: HTTP sem criptografia).
+  rede: permita em **redes privadas**.
+- **pela internet** (quem está fora da sua rede): com a mesa aberta na rede,
+  a seção "Pela internet" oferece dois jeitos (`internet_da_mesa.py`):
+  - **Túnel (recomendado):** "Abrir pela internet (túnel)" cria um endereço
+    `https://<palavras>.trycloudflare.com` que leva até a mesa no seu
+    computador. Não mexe no roteador, funciona mesmo quando a operadora não
+    dá IP público ao roteador (CGNAT, comum em internet residencial), não
+    mostra o endereço da sua casa e vai criptografado. Precisa do
+    **cloudflared**, da Cloudflare, instalado uma vez: no PowerShell,
+    `winget install --id Cloudflare.cloudflared` (depois feche e abra o
+    jogo). O endereço muda a cada abertura. É o "Quick Tunnel" da
+    Cloudflare, que a documentação dela descreve como para testes: sem
+    garantia de funcionamento e com até 200 pedidos ao mesmo tempo (uma
+    mesa de 4 usa poucos).
+  - **Porta no roteador:** "Abrir a porta no roteador" pede ao roteador,
+    por UPnP, que encaminhe a porta da mesa para este computador e mostra
+    `http://<IP público>:<porta>`. Só funciona com o UPnP ligado no roteador
+    e com IP público (com CGNAT, ninguém de fora chega ao roteador: a tela
+    avisa e sugere o túnel). O tráfego vai **sem criptografia** e o link
+    mostra o IP da sua casa. O encaminhamento dura 1 hora, é renovado
+    enquanto a mesa estiver aberta e é desfeito ao fechar. Se o roteador
+    não tiver UPnP, dá para encaminhar à mão (na página de configuração do
+    roteador: porta TCP da mesa → IP deste computador na rede, que aparece
+    no endereço da mesa) e mandar `http://<seu IP público>:<porta>`.
+
+  Pela internet, o código da mesa passa a ter **8 letras** e quem errar o
+  código 8 vezes num minuto espera (pelo túnel, isso vale para quem está do
+  outro lado, não para o túnel inteiro). O computador do anfitrião precisa
+  ficar ligado, com o jogo e a mesa abertos, durante a partida.
 
 O que é de cada personagem: ficha, inventário, fatos que ele declarou,
 reputação ("as pessoas julgam quem fez"), morte ou loucura. O que é da mesa:
@@ -552,6 +586,7 @@ o personagem dele.
 ```bash
 python interface_grafica.py --backend mock --partida-rapida --estilo terror --mesa 3   # mesa sorteada, sem modelo
 python servidor_mesa.py --estilo cyberpunk     # só a página da mesa, com o modelo simulado (http://localhost:8765)
+python servidor_mesa.py --internet tunel       # a mesma página de teste, também pela internet (precisa do cloudflared)
 ```
 
 Garantido por testes (`test_mesa.py`, `test_servidor_mesa.py`, `test_pagina_da_mesa.py`,
@@ -559,9 +594,13 @@ Garantido por testes (`test_mesa.py`, `test_servidor_mesa.py`, `test_pagina_da_m
 chega aos mesmos turnos que o Agente v4, o do jogo (seis modelos de bancada e o simulado, nos
 três estilos); com vários, as regras valem por personagem; o texto de um jogador chega
 ao modelo numa linha só e com no máximo 400 caracteres, e a página nunca o trata como
-HTML. **Não medido:** a narração de um modelo de verdade com vários personagens na
-cena, celulares de verdade (a página foi conferida no Chromium) e o aviso do firewall
-do Windows.
+HTML. Pela internet (`test_internet_da_mesa.py`): o túnel com um programa que imita a
+saída do cloudflared, o UPnP com um roteador simulado (porta ocupada, roteador que só
+aceita encaminhamento sem prazo, CGNAT) e o limite de códigos errados por quem está do
+outro lado do túnel. **Não medido:** a narração de um modelo de verdade com vários
+personagens na cena, celulares de verdade (a página foi conferida no Chromium), o aviso
+do firewall do Windows, um túnel de verdade (depende da Cloudflare e da conexão) e um
+roteador de verdade (muitos vêm com o UPnP desligado).
 
 ## Gerar um .exe (Windows)
 

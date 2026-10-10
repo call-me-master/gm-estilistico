@@ -19,8 +19,10 @@ Cuidados (é um serviço aberto na rede local enquanto a mesa estiver aberta):
   script dela mesma;
 - nada do computador do anfitrião (arquivos, chaves de API, configuração do modelo) aparece nas respostas.
 
-O que NÃO foi feito: criptografia (é HTTP dentro da rede local) e uso pela internet. Não abra a porta
-no roteador.
+Pela internet (internet_da_mesa.py), quando o anfitrião pede: por um túnel da Cloudflare (https, sem mexer no
+roteador) ou por uma porta aberta no roteador via UPnP (http, sem criptografia). Ao abrir para a internet, o código
+da mesa passa a ter 8 letras; atrás do túnel, o limite de códigos errados vale por quem está do outro lado (o
+endereço que a Cloudflare informa), e não pelo túnel inteiro.
 
 Uso sem a janela do jogo (para testar a página):
     python servidor_mesa.py --estilo cyberpunk           # modelo simulado, abre em http://localhost:8765
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -64,6 +67,7 @@ from gm_estilistico.mesa import (
 )
 from gm_estilistico.personagem import CUSTO_FANTASIA, REGRAS
 from gm_estilistico.sistemas import FANTASIA, NOMES_SISTEMAS
+from internet_da_mesa import ErroDeInternet, PortaNoRoteador, Tunel
 from pagina_da_mesa import PAGINA
 
 NOME_DO_JOGO = "Call Me Master"
@@ -80,10 +84,12 @@ JANELA_DE_ERROS = 60.0  # ...neste intervalo (segundos), antes de bloquear o end
 INTERVALO_DA_CONVERSA = 0.8  # segundos entre duas mensagens do mesmo jogador
 LETRAS_DO_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # sem 0/O e 1/I, que se confundem
 TAMANHO_DO_CODIGO = 5
+TAMANHO_DO_CODIGO_NA_INTERNET = 8  # 32^8 combinações: com o limite de erros por endereço, não dá para adivinhar
+JEITOS_DE_ABRIR = {"tunel": Tunel, "porta": PortaNoRoteador}  # (os testes trocam por simulados)
 
 
-def sortear_codigo() -> str:
-    return "".join(secrets.choice(LETRAS_DO_CODIGO) for _ in range(TAMANHO_DO_CODIGO))
+def sortear_codigo(tamanho: int = TAMANHO_DO_CODIGO) -> str:
+    return "".join(secrets.choice(LETRAS_DO_CODIGO) for _ in range(tamanho))
 
 
 def descobrir_ip() -> str:
@@ -221,6 +227,7 @@ class ServidorDaMesa:
         self._trava = threading.RLock()
         self._http: ThreadingHTTPServer | None = None
         self._parar = threading.Event()
+        self.internet = None  # o túnel ou a porta no roteador, quando a mesa está aberta para a internet
 
     # --------------------------------------------------------- ligar/desligar ---
 
@@ -237,6 +244,61 @@ class ServidorDaMesa:
     @property
     def endereco_com_codigo(self) -> str:
         return f"{self.endereco}/?c={self.codigo}"
+
+    # --------------------------------------------------------------- internet ---
+
+    @property
+    def endereco_publico(self) -> str:
+        """O endereço para quem está fora da rede de casa ('' se a mesa não está aberta para a internet)."""
+        internet = self.internet
+        return internet.endereco if internet is not None and internet.aberto else ""
+
+    @property
+    def via_tunel(self) -> bool:
+        return self.internet is not None and self.internet.via_tunel
+
+    def abrir_na_internet(self, jeito: str) -> str:
+        """
+        Abre a mesa para quem está fora da rede de casa ("tunel" ou "porta"; ver internet_da_mesa.py) e devolve o
+        endereço público. Demora alguns segundos: chame fora da thread da janela. O código passa a ter 8 letras.
+        """
+        if self._http is None:
+            raise ErroDeInternet("abra a mesa na rede primeiro")
+        self.fechar_internet()
+        if jeito == "tunel":
+            acesso = JEITOS_DE_ABRIR["tunel"](self.porta)
+        elif jeito == "porta":
+            acesso = JEITOS_DE_ABRIR["porta"](self.porta, descobrir_ip())
+        else:
+            raise ValueError(f"jeito desconhecido: {jeito!r}")
+        endereco = acesso.abrir()
+        with self._trava:
+            if self._http is None:  # (a mesa fechou enquanto o túnel abria)
+                acesso.fechar()
+                raise ErroDeInternet("a mesa fechou enquanto abria para a internet")
+            self.internet = acesso
+            if len(self.codigo) < TAMANHO_DO_CODIGO_NA_INTERNET:
+                self.codigo = sortear_codigo(TAMANHO_DO_CODIGO_NA_INTERNET)
+        return endereco
+
+    def fechar_internet(self) -> None:
+        """Fecha o túnel ou desfaz a porta no roteador. Quem já entrou pela internet perde a ligação."""
+        with self._trava:
+            acesso, self.internet = self.internet, None
+        if acesso is not None:
+            acesso.fechar()
+
+    def ip_do_jogador(self, conexao: str, cabecalho: str = "") -> str:
+        """
+        De quem é o pedido, para o limite de códigos errados. Pelo túnel, toda conexão vem deste computador: vale o
+        endereço que a Cloudflare põe no cabeçalho CF-Connecting-IP (só nesse caso; da rede, o cabeçalho não vale).
+        """
+        if self.via_tunel and conexao in ("127.0.0.1", "::1") and cabecalho:
+            try:
+                return str(ipaddress.ip_address(cabecalho.strip()[:64]))
+            except ValueError:
+                pass
+        return conexao
 
     def iniciar(self) -> str:
         if self._http is not None:
@@ -260,6 +322,7 @@ class ServidorDaMesa:
         return self.endereco
 
     def parar(self) -> None:
+        self.fechar_internet()
         http, self._http = self._http, None
         self._parar.set()
         if http is not None:
@@ -588,8 +651,8 @@ class _Manipulador(BaseHTTPRequestHandler):
                 self._json(400, {"erro": "pedido inválido"})
                 return
         try:
-            status, resposta = servidor.atender(metodo, rota, dados, self.headers.get("X-Mesa") or "",
-                                                self.client_address[0])
+            ip = servidor.ip_do_jogador(self.client_address[0], self.headers.get("CF-Connecting-IP") or "")
+            status, resposta = servidor.atender(metodo, rota, dados, self.headers.get("X-Mesa") or "", ip)
         except Exception:
             status, resposta = 500, {"erro": "erro interno do jogo"}  # (sem detalhes do computador do anfitrião)
         self._json(status, resposta)
@@ -614,12 +677,20 @@ def main() -> None:
     parser.add_argument("--estilo", choices=sorted(NOMES_SISTEMAS), default="terror")
     parser.add_argument("--porta", type=int, default=PORTA_PADRAO)
     parser.add_argument("--rede", action="store_true", help="aceita outros aparelhos da rede (padrão: só este computador)")
+    parser.add_argument("--internet", choices=sorted(JEITOS_DE_ABRIR), default=None,
+                        help="abre também para quem está fora da rede: tunel (cloudflared) ou porta (UPnP no roteador; "
+                             "use com --rede)")
     args = parser.parse_args()
     mesa = Mesa(BackendMock(), args.estilo)
     d = REGRAS[args.estilo].aleatorio(random.Random(1))
     mesa.adicionar(REGRAS[args.estilo].criar(**d), d["itens"])
     servidor = ServidorDaMesa(mesa, args.porta, "0.0.0.0" if args.rede else "127.0.0.1")
     print(f"Mesa de teste (modelo simulado) em {servidor.iniciar()}  —  código: {servidor.codigo}")
+    if args.internet:
+        try:
+            print(f"Pela internet: {servidor.abrir_na_internet(args.internet)}  —  código: {servidor.codigo}")
+        except ErroDeInternet as erro:
+            print(f"[a mesa não abriu para a internet] {erro}")
     print("A história começa quando você apertar Enter aqui (Ctrl+C encerra).")
     try:
         input()

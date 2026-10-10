@@ -25,7 +25,8 @@ e a faixa da cena some em janelas baixas.
 Mesa (multijogador, protótipo): "Abrir uma mesa" na tela de título. Até 4
 personagens jogam a mesma história, um de cada vez, neste computador ou
 pelo navegador de outro aparelho da mesma rede (gm_estilistico/mesa.py e
-servidor_mesa.py).
+servidor_mesa.py), ou de fora dela, pela internet (internet_da_mesa.py:
+túnel da Cloudflare ou porta aberta no roteador por UPnP).
 
 Uso:
     python interface_grafica.py                               # fluxo completo
@@ -99,6 +100,7 @@ from gm_estilistico.geracao import (
 from gm_estilistico.mesa import MAX_JOGADORES, ErroDaMesa, Mesa
 from gm_estilistico.narrativa import GrafoDaJornada
 from gm_estilistico.sistemas import DESCRICOES_SISTEMAS, FANTASIA, NOMES_SISTEMAS, TERROR, Teste
+from internet_da_mesa import COMO_INSTALAR as COMO_INSTALAR_O_TUNEL
 from servidor_mesa import ServidorDaMesa
 
 # Abaixo do padrão do Ollama (0,8): texto mais previsível, com menos erros de conjugação.
@@ -155,6 +157,7 @@ class AppGM:
         self.loop: LoopDeJogo | None = None
         self.mesa: Mesa | None = None  # multijogador: a mesa em preparação ou em jogo (None = um jogador)
         self.rede: ServidorDaMesa | None = None  # a mesa aberta na rede local
+        self.estado_da_internet: dict = {"abrindo": False, "erro": ""}  # (o túnel ou a porta abrindo em segundo plano)
         self._redesenhar_mesa = None  # com a tela da mesa aberta: a função que a atualiza
         self._espera_da_abertura = None  # (mesa) fecha a tela de espera da cena de abertura
         self._inicio_do_turno = 0.0
@@ -1905,6 +1908,7 @@ class AppGM:
 
     def _fechar_rede(self) -> None:
         rede, self.rede = self.rede, None
+        self.estado_da_internet = {"abrindo": False, "erro": ""}
         if rede is not None:
             try:
                 rede.parar()
@@ -1999,6 +2003,56 @@ class AppGM:
                 self._encerrar_mesa()
                 self.tela_inicio()
 
+        def abrir_internet(jeito: str) -> None:
+            """O túnel ou a porta no roteador (internet_da_mesa.py): leva alguns segundos, fora da thread da janela."""
+            rede = self.rede
+            if rede is None or self.estado_da_internet.get("abrindo"):
+                return
+            self.estado_da_internet = {"abrindo": True, "erro": ""}
+
+            def pronto(_endereco, _segundos) -> None:
+                self.estado_da_internet = {"abrindo": False, "erro": ""}
+                desenhar()
+
+            def falhou(mensagem: str) -> None:
+                self.estado_da_internet = {"abrindo": False, "erro": mensagem}
+                desenhar()
+
+            self._em_segundo_plano(rede.abrir_na_internet, (jeito,), pronto, falhou)
+            desenhar()
+
+        def desenhar_internet(rede, publico: str) -> None:
+            caixa = tk.Frame(corpo_rede, bg=t.painel)
+            caixa.pack(fill="x", pady=(10, 0))
+            self._rotulo(caixa, "PELA INTERNET (quem está fora desta rede)", fonte="mono_negrito", fg=t.ouro).pack(anchor="w")
+            estado = self.estado_da_internet
+            if publico:
+                if rede.via_tunel:
+                    texto = ("Aberta pelo túnel da Cloudflare: endereço https, sem mexer no roteador. O endereço muda a cada "
+                             "abertura e pode levar alguns segundos para começar a funcionar.")
+                else:
+                    texto = (f"Aberta pela porta {rede.internet.porta_externa} do roteador: o endereço mostra o IP da sua "
+                             "casa e o tráfego vai sem criptografia (http). Feche quando a partida acabar.")
+                self._rotulo(caixa, texto, fraco=True, quebra=True, desconto=220).pack(fill="x", pady=(2, 0))
+                self._botao(caixa, "Fechar para a internet", lambda: tentar(rede.fechar_internet)).pack(anchor="w", pady=(6, 0))
+                return
+            if estado.get("abrindo"):
+                self._rotulo(caixa, "Abrindo para a internet… (alguns segundos)", fg=t.acento).pack(anchor="w", pady=(2, 0))
+                return
+            self._rotulo(caixa, "Túnel (recomendado): cria um endereço https até esta mesa sem mexer no roteador e funciona "
+                         "mesmo quando a operadora não dá IP público. Precisa do cloudflared, instalado uma vez (no "
+                         f"PowerShell: {COMO_INSTALAR_O_TUNEL}). Porta no roteador: pede ao roteador (UPnP) que encaminhe "
+                         "a porta da mesa para este computador; só funciona com IP público e vai sem criptografia.",
+                         fraco=True, quebra=True, desconto=220).pack(fill="x", pady=(2, 0))
+            if estado.get("erro"):
+                erro_net = estado["erro"]
+                self._rotulo(caixa, erro_net[:1].upper() + erro_net[1:] + ("" if erro_net.endswith(".") else "."),
+                             fg=t.erro, quebra=True, desconto=220).pack(fill="x", pady=(4, 0))
+            linha = tk.Frame(caixa, bg=t.painel)
+            linha.pack(anchor="w", pady=(6, 0))
+            self._botao(linha, "Abrir pela internet (túnel)", lambda: abrir_internet("tunel")).pack(side="left")
+            self._botao(linha, "Abrir a porta no roteador", lambda: abrir_internet("porta")).pack(side="left", padx=(8, 0))
+
         def quem_joga(j) -> str:
             if j.fim:
                 return "fora da história"
@@ -2052,26 +2106,33 @@ class AppGM:
             if self.rede is None:
                 self._rotulo(corpo_rede, "Os amigos entram pelo navegador, sem instalar nada: o jogo e o modelo continuam "
                              "neste computador. Na primeira vez, o Windows pergunta se o programa pode ser acessado pela "
-                             "rede: marque “Redes privadas” e permita.", fraco=True, quebra=True, desconto=40).pack(fill="x")
+                             "rede: marque “Redes privadas” e permita. Com a mesa aberta na rede, dá para abri-la também "
+                             "para quem está fora dela, pela internet.", fraco=True, quebra=True, desconto=40).pack(fill="x")
                 self._botao(corpo_rede, "Abrir a mesa na rede", lambda: tentar(ligar_rede)).pack(anchor="w", pady=(8, 0))
             else:
                 rede = self.rede
+                publico = rede.endereco_publico
                 lado = tk.Frame(corpo_rede, bg=t.painel)
                 lado.pack(side="right", anchor="n", padx=(12, 0))
-                self._desenhar_qr(lado, rede.endereco_com_codigo)
+                # (com a internet aberta, o QR leva ao endereço público: ele serve dentro e fora de casa)
+                self._desenhar_qr(lado, f"{publico}/?c={rede.codigo}" if publico else rede.endereco_com_codigo)
                 self._rotulo(corpo_rede, "No navegador do outro aparelho, abra:", fraco=True).pack(anchor="w")
                 self.rotulo_do_endereco = self._rotulo(corpo_rede, rede.endereco, fonte="titulo", fg=t.acento)
                 self.rotulo_do_endereco.pack(anchor="w")
+                if publico:
+                    self._rotulo(corpo_rede, "ou, de fora desta rede (pela internet):", fraco=True).pack(anchor="w")
+                    self.rotulo_do_endereco_publico = self._rotulo(corpo_rede, publico, fonte="titulo", fg=t.acento)
+                    self.rotulo_do_endereco_publico.pack(anchor="w")
                 self._rotulo(corpo_rede, "e digite o código da mesa:", fraco=True).pack(anchor="w", pady=(6, 0))
                 self.rotulo_do_codigo = self._rotulo(corpo_rede, rede.codigo, fonte="titulo", fg=t.ouro)
                 self.rotulo_do_codigo.pack(anchor="w")
                 na_rede = ", ".join(
                     f"{p['nome']}" + ("" if p["presente"] else " (fora)") for p in rede.presentes()) or "ninguém ainda"
-                self._rotulo(corpo_rede, f"Na rede agora: {na_rede}", fraco=True, quebra=True, desconto=220).pack(
-                    fill="x", pady=(6, 0))
-                self._rotulo(corpo_rede, "Pelo celular: aponte a câmera para o código ao lado. Só funciona dentro da "
-                             "mesma rede; não abra a porta no roteador.", fraco=True, quebra=True, desconto=220).pack(
-                    fill="x", pady=(2, 0))
+                self._rotulo(corpo_rede, f"Na rede agora: {na_rede}", fraco=True, quebra=True,
+                             desconto=220).pack(fill="x", pady=(6, 0))
+                self._rotulo(corpo_rede, "Pelo celular: aponte a câmera para o código ao lado.", fraco=True, quebra=True,
+                             desconto=220).pack(fill="x", pady=(2, 0))
+                desenhar_internet(rede, publico)
                 self._botao(corpo_rede, "Fechar a rede", lambda: tentar(self._fechar_rede)).pack(anchor="w", pady=(8, 0))
 
             if em_jogo:
