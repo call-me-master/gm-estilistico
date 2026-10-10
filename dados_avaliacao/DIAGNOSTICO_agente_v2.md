@@ -855,3 +855,31 @@ O que mudou sem significância, lido nas narrações:
   rouba o chip); trava de equivalência IGUAL.
 - Ficam para medir: a terceira pessoa e as cópias (mais reescritas na 14b) e as pessoas que acompanham o personagem
   (uma regra que siga quem viaja com ele, sem depender de pistas no texto).
+
+### 16.5 Rodada 14c (10/10/2026 13:55, revisão 0fa94a63b8): as duas regras de 16.4 medidas
+
+Mesmos roteiros e repetições (485 turnos, llama3.2:3b). Registros em `dados_avaliacao/rodada14c/`.
+
+| Medida | v2-R13 | v4-R14 | v4-R14b | v4-R14c |
+|---|---|---|---|---|
+| Decisões avulsas / taverna / memória T9 | 113/120 · 50/50 · 10/10 | 115/120 · 50/50 · 10/10 | 114/120 · 50/50 · 10/10 | 115/120 · 50/50 · 10/10 |
+| Praça: alguém age (T3–T7) / dados: coerentes | 25/25 · 12/13 | 25/25 · 10/12 | 25/25 · 11/11 | 25/25 · 9/9 |
+| Partidas em que o jogador cooperativo foi punido | 2/4 | 1/4 | 3/4 | 0/4 |
+| Turnos reescritos (longas) | 31/160 | 29/160 | 51/160 | 34/160 |
+| Termina em pergunta | 8/160 | 49/160 | 26/160 | 21/160 |
+| Algo novo quando o jogador repete | 28/48 | 40/48 | 40/48 | 40/48 |
+| Desfecho cita o objetivo | 13/52 | 24/52 | 16/52 | 23/52 |
+| Fora do lugar | 17 | 21 | 51 | 52 |
+| Latência média (longas) | 5,9 s | 6,9 s | 7,5 s | 7,6 s |
+
+- **A regra de "pego o que vim buscar" agiu nas 4 partidas.** No turno 19, o modelo marcou o gesto como ofensivo
+  em 3 e estranho em 1; nas 4 a regra registrou "comum" ("o modelo pune ações comuns e a cena não mostra reação").
+  Nenhuma partida longa terminou com punição (0/4, contra 3/4 na 14b; p = 0,14 pelas partidas, mas o mecanismo é
+  direto: 4 de 4 julgamentos do modelo desfeitos pela regra).
+- **As reescritas voltaram** (34 contra 51 em 160; p = 0,04; contra a 14: 29, p = 0,57). Nenhuma mudança de
+  0fa94a63b8 toca o que dispara uma reescrita (a regra 10 julga a ação; o destino do item decide o inventário).
+  Inferência: o aumento da 14b foi variação do modelo, não efeito dos consertos.
+- **Inventário:** nenhuma perda de item recusada nos roteiros (14b: 5 na praça, 1 delas errada). Não dá para dizer
+  se a regra nova foi exercida: o caso da adaga não se repetiu nas narrações.
+- **Continua:** pessoas fora do lugar no nível da 14b (52), o que reforça que o v4 precisa acompanhar quem viaja com
+  o personagem; e o que os roteiros não exercitam (perguntas, tiros, saques, dois jogadores) segue sem medição.
