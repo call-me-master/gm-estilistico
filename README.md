@@ -422,7 +422,7 @@ turnos finais com o v3 e em 13 de 52 com o v2 (diferença não significativa), c
 Mas quem o personagem deixou para trás passou a reaparecer onde ele chega (43 vezes, contra 17 no v2): é o que o
 Agente v4 corrige (seção seguinte; DIAGNÓSTICO, seção 13).
 
-## Agente v4: o Mestre de mesa (10/10/2026; medido nas Rodadas 14, 14b e 14c)
+## Agente v4: o Mestre de mesa (10/10/2026; medido nas Rodadas 14, 14b, 14c e 14d)
 
 O v3 com o que, nas 320 narrações das partidas longas da Rodada 13, separava a narração do modelo da de um Mestre
 de RPG numa mesa de verdade (`gm_estilistico/agente_v4.py`). As regras de decisão continuam as do v2.
@@ -485,6 +485,9 @@ leitura, com uma partida por estilo, está em `dados_avaliacao/rodada14_rapida/`
 ainda puniu o gesto nas 4 partidas e a regra desfez as 4 (nenhuma partida longa terminou com punição; 3 de 4 na 14b);
 as reescritas voltaram a 34 em 160 (51 na 14b; p = 0,04), o que indica variação do modelo na 14b; as regras do v2
 continuaram valendo. Detalhes: DIAGNÓSTICO, seção 16.5.
+
+**Rodada 14d** (a 14c repetida, mesma revisão; `dados_avaliacao/rodada14d/`): de novo nenhuma partida longa com
+punição (0 de 8 nas duas, contra 4 de 8 antes da regra); reescritas 28 em 160 (na 14b eram 51). Seção 16.6.
 
 ## Memória de longo prazo
 

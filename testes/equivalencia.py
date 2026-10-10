@@ -202,7 +202,7 @@ def _ler(arquivo: Path) -> list[dict]:
 
 # registros gravados DEPOIS da revisão medida (a Rodada 13 rodou nela): mudariam a entrada das impressões, não o
 # comportamento, e por isso ficam de fora
-GRAVADOS_DEPOIS = ("rodada13", "rodada14_rapida", "rodada14", "rodada14b", "rodada14c")
+GRAVADOS_DEPOIS = ("rodada13", "rodada14_rapida", "rodada14", "rodada14b", "rodada14c", "rodada14d")
 
 
 def _todos_os_registros() -> list[dict]:

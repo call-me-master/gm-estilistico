@@ -883,3 +883,28 @@ Mesmos roteiros e repetições (485 turnos, llama3.2:3b). Registros em `dados_av
   se a regra nova foi exercida: o caso da adaga não se repetiu nas narrações.
 - **Continua:** pessoas fora do lugar no nível da 14b (52), o que reforça que o v4 precisa acompanhar quem viaja com
   o personagem; e o que os roteiros não exercitam (perguntas, tiros, saques, dois jogadores) segue sem medição.
+
+### 16.6 Rodada 14d (10/10/2026 17:18): a 14c repetida, mesma revisão (0fa94a63b8)
+
+Mesmo código, modelo e roteiros da 14c (485 turnos); mede quanto o resultado oscila entre execuções. Registros em
+`dados_avaliacao/rodada14d/`.
+
+| Medida | v4-R14c | v4-R14d | 14c + 14d | antes da regra (14 + 14b) |
+|---|---|---|---|---|
+| Decisões avulsas / taverna / memória T9 | 115/120 · 50/50 · 10/10 | 113/120 · 50/50 · 10/10 | | |
+| Praça (T3–T7) / dados coerentes / falhas que custaram Vida | 25/25 · 9/9 · 3/3 | 25/25 · 8/8 · 3/3 | | |
+| Partidas com o jogador cooperativo punido | 0/4 | 0/4 | 0/8 | 4/8 (p = 0,077) |
+| Turnos reescritos (longas) | 34/160 | 28/160 | 62/320 | 14: 29/160 (p = 0,81); 14b: 51/160 (p = 0,003) |
+| Termina em pergunta | 21/160 | 22/160 | 43/320 | 14: 49/160 (p < 0,001) |
+| Algo novo quando o jogador repete | 40/48 | 44/48 | 84/96 | v2-R13: 28/48 (p < 0,001) |
+| Desfecho cita o objetivo | 23/52 | 17/52 | 40/104 | 14: 24/52 (p = 0,39) |
+| Fora do lugar | 52 | 37 | 89 | 14: 21; 14b: 51 |
+| Latência média (longas) | 7,6 s | 7,1 s | | |
+
+- **A regra do turno 19 agiu de novo:** o modelo marcou o gesto como transgressão em 3 das 4 partidas (na quarta,
+  ele mesmo disse "comum"), e a regra desfez as 3. Nas 8 partidas com a regra, 7 julgamentos desfeitos e nenhuma
+  punição.
+- **As reescritas da 14b eram oscilação:** com a mesma revisão, 34 e 28 em 160; as duas juntas não diferem da 14.
+- **Fora do lugar oscila muito entre execuções** (52 e 37 com o mesmo código); continua acima da 14 (21). A régua
+  conta acompanhantes como erro (seção 16.2); sem acompanhar quem viaja com o personagem, não dá para separar.
+- **Inventário:** nenhuma perda recusada de novo; o caso da adaga não se repetiu.
