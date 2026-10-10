@@ -126,6 +126,52 @@ class TestQuemDizOQue(unittest.TestCase):
         barman, = self.r.pessoas
         self.assertEqual(barman.falas, [])
 
+    def test_quem_recebe_a_pergunta_nao_e_quem_pergunta(self) -> None:
+        # Rodada 13 (llama3.2:3b, memória, v2): a pergunta do personagem ia para o barman
+        self.ler(8, "taverna", "O barman limpa o balcão.")
+        self.ler(9, "taverna", "Você olha para o barman com determinação e pergunta: 'Você lembra de alguém "
+                               "procurando? Clara.' O barman hesita.")
+        # ...e a resposta de quem recebeu continua sendo dele
+        self.ler(10, "taverna", "Você olha para o barman, que responde: 'Nunca ouvi esse nome.'")
+        self.ler(11, "taverna", "Enquanto você conversa com o barman, ele diz: 'Volte amanhã.'")
+        barman, = self.r.pessoas
+        self.assertEqual([f["texto"] for f in barman.falas], ["Nunca ouvi esse nome.", "Volte amanhã."])
+
+    def test_onde_cada_pessoa_ficou(self) -> None:
+        self.ler(1, "portão em ruínas", "Um velho sentado no chão olha para você.")
+        self.ler(2, "a caminho (saiu de portão em ruínas)", "O vento sopra forte.")
+        self.ler(3, "praia", "O pescador conserta a rede.")
+        velho, pescador = self.r.pessoas
+        self.assertEqual((velho.onde, pescador.onde), ("portão em ruínas", "praia"))
+        self.ler(4, "a caminho (saiu de praia)", "O pescador caminha ao seu lado.")
+        self.assertEqual(pescador.onde, "a caminho (saiu de praia)")
+        self.assertEqual(pescador.locais, ["praia"])  # ("a caminho" não é lugar da história)
+
+    def test_frase_em_que_o_personagem_fala(self) -> None:
+        from gm_estilistico.memoria import fala_do_personagem
+        # trechos reais da Rodada 13 (llama3.2:3b)
+        do_personagem = (
+            "'Procuro meu irmão, Tomé', você diz, a voz firme.",
+            "Você se aproxima do barman e diz: 'Procuro meu irmão, Tomé. Você ouviu alguma coisa sobre ele?'",
+            "'Quem?' você responde, mas o barman não parece ter uma resposta clara.",
+            "Você se vira para a velha e pergunta: 'O que aconteceu aqui?'",
+        )
+        de_outro = (
+            "Ele vê você e, com um gesto de desespero, grita: 'Não! Não é isso!'",
+            "Ele inclina-se para frente, como se tentasse persuadir você, e diz: 'Você não parece bem.'",
+            "O barman olha para você e diz: 'Saia daqui.'",
+            "'Quem é você?', pergunta uma voz.",
+            "Você olha em volta e alguém grita: 'Fuja!'",
+            "Você vê uma mensagem escrita na porta: 'Siga o farol.'",
+            "Você entra na taverna.",
+        )
+        for frase in do_personagem:
+            with self.subTest(frase=frase):
+                self.assertTrue(fala_do_personagem(frase))
+        for frase in de_outro:
+            with self.subTest(frase=frase):
+                self.assertFalse(fala_do_personagem(frase))
+
     def test_persistencia_e_limite_de_falas(self) -> None:
         self.ler(1, "taverna", "O barman limpa um copo.")
         barman, = self.r.pessoas

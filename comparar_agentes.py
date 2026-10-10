@@ -41,8 +41,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from avaliar import CENARIOS_DO_ESTILO, GRUPO_DA_DECISAO
+from gm_estilistico.agente import frases_com_falas
+from gm_estilistico.agente_v4 import _mesmo_lugar as mesmo_lugar_v4
+from gm_estilistico.agente_v4 import cita_o_personagem, jogador_fala
 from gm_estilistico.analise import analisar_acao, cita_nome
-from gm_estilistico.memoria import RegistroDePessoas
+from gm_estilistico.estado import normalizar_texto
+from gm_estilistico.memoria import RegistroDePessoas, fala_do_personagem, falas
 from gm_estilistico.narrativa import ORDEM_CANONICA
 from gm_estilistico.sistemas import falha_fere
 
@@ -472,6 +476,100 @@ def tabela_da_historia(longos: list[dict], series: list[str]) -> list[str]:
     return linhas + [""]
 
 
+def _nome_do_personagem(jogo: list[dict]) -> str:
+    achado = re.search(r"me chamo (.+?) e que", jogo[0].get("acao", "")) if jogo else None
+    return achado.group(1) if achado else ""
+
+
+def _copia_de_longe(narrativa: str, longe: list[str]) -> bool:
+    """Alguma frase repete (metade ou mais das sequências de 6 palavras) uma narração de 4 a 12 turnos antes?"""
+    def ngramas(texto: str) -> set[tuple[str, ...]]:
+        p = normalizar_texto(texto).split()
+        return {tuple(p[k:k + 6]) for k in range(len(p) - 5)}
+    vistos = set().union(*(ngramas(t) for t in longe)) if longe else set()
+    return any(len(g := ngramas(f)) >= 3 and len(g & vistos) / len(g) >= 0.5 for f in frases_com_falas(narrativa))
+
+
+def termina_em_pergunta(frase: str) -> bool:
+    """"Você continua andando?" ou "'Você é a irmã dele?', pergunta a mulher." ("'Tomé? Não sei', diz ele." não)"""
+    frase = frase.strip()
+    if frase.rstrip("'\"”’").endswith("?"):
+        return True
+    trechos = falas(frase)
+    return bool(trechos) and trechos[-1][2].rstrip().endswith("?") and len(frase[trechos[-1][1]:].split()) <= 6
+
+
+def conducao_da_partida(jogo: list[dict]) -> Counter:
+    """
+    O que separa a narração de um Mestre de mesa (Rodada 13; ver gm_estilistico/agente_v4.py), lido só das
+    narrações e das ações, com as mesmas regras para todos os agentes:
+    - voz: turnos em que a narração põe falas na boca do personagem sem o jogador ter falado;
+    - nome: turnos em que o narrador chama o personagem pelo nome, fora das falas ("Dorn Varra hesita");
+    - fora_do_lugar: vezes em que alguém já visto reaparece num lugar diferente de onde ficou;
+    - copia_longe: turnos com uma frase copiada de 4 a 12 turnos antes;
+    - repetidas / com_novidade: turnos em que o jogador repete a ação anterior, e em quantos deles algo novo
+      acontece (aparece alguém novo, alguém diz algo que ainda não tinha sido dito, o personagem chega a um lugar
+      onde ainda não tinha estado ou um item entra no inventário);
+    - pergunta: turnos que terminam numa pergunta (de alguém ao personagem, ou do Mestre).
+    """
+    nome = _nome_do_personagem(jogo)
+    registro = RegistroDePessoas()
+    c: Counter = Counter()
+    narracoes: list[str] = []
+    lugares: set[str] = set()
+    anterior: dict | None = None
+    for r in jogo:
+        narrativa, acao, local = r.get("narrativa", ""), r.get("acao", ""), str(r.get("local", ""))
+        c["turnos"] += 1
+        frases = frases_com_falas(narrativa)
+        if not jogador_fala(acao, analisar_acao(acao, r.get("estilo", ""))) and any(fala_do_personagem(f) for f in frases):
+            c["voz"] += 1
+        c["nome"] += bool(nome) and cita_o_personagem(narrativa, nome)
+        onde_antes = {p.id: p.onde for p in registro.pessoas}
+        vistos = registro.observar(narrativa, r["turno"], local, quem_joga=nome, excluir=(nome,) if nome else ())
+        c["fora_do_lugar"] += sum(1 for p in vistos if onde_antes.get(p.id) and not mesmo_lugar_v4(onde_antes[p.id], local))
+        c["copia_longe"] += len(narracoes) > 3 and _copia_de_longe(narrativa, narracoes[:-3][-9:])
+        if anterior is not None and normalizar_texto(acao) == normalizar_texto(anterior.get("acao", "")):
+            c["repetidas"] += 1
+            fala_nova = any(not _copia_de_longe(f"{texto}.", narracoes) for f in frases for _, _, texto in falas(f)
+                            if len(texto.split()) >= 6)
+            novo = (any(p.id not in onde_antes for p in vistos) or fala_nova
+                    or (local and not local.startswith(A_CAMINHO) and not any(mesmo_lugar_v4(local, x) for x in lugares))
+                    or any(u.get("campo") == "inventario" for u in r.get("aplicadas", [])))
+            c["com_novidade"] += novo
+        c["pergunta"] += bool(frases) and termina_em_pergunta(frases[-1])
+        narracoes.append(narrativa)
+        lugares.add(local)
+        anterior = r
+    return c
+
+
+def tabela_da_conducao(longos: list[dict], series: list[str]) -> list[str]:
+    """Condução de mesa nas partidas longas (a medida do Agente v4; ver conducao_da_partida)."""
+    if not longos:
+        return []
+    linhas = ["## Partidas longas: a condução (o que um Mestre de mesa não faria)", "",
+              "Fala do personagem: turnos em que a narração põe falas na boca do personagem sem o jogador ter falado. "
+              "Nome: turnos em que o narrador o chama pelo nome fora das falas (\"Dorn Varra hesita\"). Fora do lugar: "
+              "vezes em que alguém já visto reaparece num lugar diferente de onde ficou. Cópia de longe: turnos com uma "
+              "frase copiada de 4 a 12 turnos antes. Ação repetida: turnos em que o jogador repete a ação anterior "
+              "(\"Sigo em frente.\", turnos 29 a 40) e, deles, em quantos algo novo acontece (aparece alguém novo, alguém "
+              "diz algo ainda não dito, um lugar onde ainda não tinha estado, um item). Termina em pergunta: a última "
+              "frase é uma pergunta. Tudo é lido das narrações por regras (gm_estilistico/memoria.py e agente_v4.py), "
+              "as mesmas para todos os agentes; é uma régua aproximada, conferida à mão numa amostra (DIAGNÓSTICO, "
+              "seção 13).", ""]
+    linhas += _cabecalho(["Modelo", "Estilo", "Série", "Turnos", "Fala do personagem", "Nome do personagem",
+                          "Fora do lugar", "Cópia de longe", "Ação repetida: algo novo", "Termina em pergunta"])
+    for (modelo, estilo, i), jogos in sorted(_partidas(longos, series).items()):
+        c: Counter = Counter()
+        for jogo in jogos:
+            c += conducao_da_partida(jogo)
+        linhas.append(f"| {modelo} | {estilo} | {series[i]} | {c['turnos']} | {fracao(c['voz'], c['turnos'])} "
+                      f"| {fracao(c['nome'], c['turnos'])} | {c['fora_do_lugar']} | {fracao(c['copia_longe'], c['turnos'])} "
+                      f"| {curta(c['com_novidade'], c['repetidas'])} | {fracao(c['pergunta'], c['turnos'])} |")
+    return linhas + [""]
+
+
 def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | None = None, estilo: str = "") -> str:
     curtos: list[dict] = []
     longos: list[dict] = []
@@ -508,6 +606,7 @@ def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | N
         linhas += tabela_da_memoria(curtos, series) + tabela_da_praca(curtos, series) + tabela_dos_dados(curtos, series)
         linhas += tabela_de_custo(curtos, series)
     linhas += tabela_das_longas(longos, series) + tabela_do_mundo(longos, series) + tabela_da_historia(longos, series)
+    linhas += tabela_da_conducao(longos, series)
     return "\n".join(linhas)
 
 

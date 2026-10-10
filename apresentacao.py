@@ -29,6 +29,9 @@ CONSERTOS = {
     "item": "pôs no inventário o que você pegou",
     "morte": "encerrou a história do personagem",
     "grupo": "tirou da cena a fala que o Mestre deu ao personagem de outro jogador",
+    "voz_do_personagem": "tirou a fala que o Mestre pôs na boca do seu personagem",
+    "segunda_pessoa": "trocou o nome do seu personagem por 'você'",
+    "repeticao": "tirou frases que repetiam turnos anteriores",
 }
 
 MENSAGENS_FIM = {
@@ -143,4 +146,8 @@ def linhas_do_sistema(turno) -> list[str]:
     memoria = (getattr(turno, "julgamento", None) or {}).get("memoria") or {}
     if memoria.get("pessoas"):  # (Agente v3) quem a memória do mundo lembrou ao Mestre neste turno
         linhas.append("a memória lembrou ao Mestre: " + ", ".join(memoria["pessoas"]))
+    if memoria.get("longe"):  # (Agente v4) quem ficou em outro lugar
+        linhas.append("fora desta cena: " + ", ".join(memoria["longe"]))
+    if (getattr(turno, "julgamento", None) or {}).get("conducao"):  # (Agente v4)
+        linhas.append("a ação se repetiu: o Mestre foi instruído a fazer algo acontecer")
     return linhas

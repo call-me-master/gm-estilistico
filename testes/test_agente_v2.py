@@ -715,8 +715,9 @@ class TestCompatibilidade(unittest.TestCase):
         self.assertIsInstance(criar_agente(gerador=Formulario(), estado=EstadoDoMundo()), AgenteV2)
         self.assertEqual(criar_agente(gerador=Formulario(), estado=EstadoDoMundo()).versao, "v2")  # o medido
         self.assertEqual(criar_agente("v3", Formulario(), EstadoDoMundo()).versao, "v3")  # v2 + memória do mundo
+        self.assertEqual(criar_agente("v4", Formulario(), EstadoDoMundo()).versao, "v4")  # v3 + condução de mesa
         with self.assertRaises(ValueError):
-            criar_agente("v4", Formulario(), EstadoDoMundo())
+            criar_agente("v5", Formulario(), EstadoDoMundo())
 
     def test_partida_salva_no_v2_carrega(self) -> None:
         a = agente(F("Você entra na loja.", local_atual="loja"), F("Os fregueses olham para você com nojo.", ato="estranho"))

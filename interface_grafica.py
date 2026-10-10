@@ -75,9 +75,10 @@ from gm_estilistico import personagem as pers
 from gm_estilistico import selecao_modelo as sel
 from gm_estilistico.agente import AGENTES, criar_agente
 
-# O jogo usa o Agente v3 (o v2 com a memória do mundo: as pessoas que o personagem encontrou, o que disseram, a
-# crônica e o objetivo dele). As avaliações continuam no v2, o agente medido (AGENTE_PADRAO em agente.py).
-AGENTE_DO_JOGO = "v3"
+# O jogo usa o Agente v4: o v2 com a memória do mundo (v3: as pessoas que o personagem encontrou, o que disseram,
+# a crônica e o objetivo dele) e a condução de mesa (v4: não fala pelo jogador, cada pessoa no seu lugar, a cena
+# anda, epílogo e "da última vez"). As avaliações continuam no v2, o agente medido (AGENTE_PADRAO em agente.py).
+AGENTE_DO_JOGO = "v4"
 from gm_estilistico.cenarios import EscolhaDeCenario
 from gm_estilistico.controle import LoopDeJogo
 from gm_estilistico.estado import (
@@ -2291,6 +2292,9 @@ class AppGM:
         self._limpar_log()
         self.mostrar_jogo()
         self._reescrever_historico(estado)
+        recapitulacao = getattr(self.loop, "recapitulacao", lambda: "")()  # (Agente v4: "da última vez")
+        if recapitulacao:
+            self._escrever(recapitulacao, "narrativa")
         self._escrever("[partida carregada — continue de onde parou]", "estado")
 
     def _reescrever_historico(self, estado: EstadoDoMundo) -> None:
@@ -2412,6 +2416,9 @@ class AppGM:
         self._sons_do_turno(turno, fim)
         if fim:
             self._escrever(MENSAGENS_FIM[fim].format(nome=self.loop.estado.ficha.nome), "titulo")
+            epilogo = getattr(self.loop, "epilogo", lambda: "")()  # (Agente v4)
+            if epilogo:
+                self._escrever(epilogo, "narrativa")
             self._escrever("[fim de jogo — clique em Nova partida]", "estado")
         self._focar_entrada()
 
@@ -2474,8 +2481,8 @@ def main() -> None:
     parser.add_argument("--url-api", default="http://localhost:1234/v1",
                         help="com --backend api: endereço /v1 do servidor (a chave, se houver, vai em GM_API_KEY)")
     parser.add_argument("--agente", choices=sorted(AGENTES), default=AGENTE_DO_JOGO,
-                        help="v3 = v2 + memória do mundo (padrão do jogo); v2 = o agente medido nas Rodadas 12 e 13; "
-                             "v1 = agente das Rodadas 1 a 11")
+                        help="v4 = v3 + condução de mesa (padrão do jogo); v3 = v2 + memória do mundo; v2 = o agente "
+                             "medido nas Rodadas 12 e 13; v1 = agente das Rodadas 1 a 11")
     parser.add_argument("--lora", action="store_true",
                         help="troca para o modelo ajustado (LoRA) do estilo, se instalado (Fase 2)")
     parser.add_argument("--modelo-ollama", default=None, help="pula a tela de escolha e usa este modelo")

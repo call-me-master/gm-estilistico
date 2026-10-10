@@ -7,7 +7,7 @@ Uso:
     python main.py --ollama                     # modelo local via Ollama (llama3.2 por padrão)
     python main.py --ollama --modelo-ollama mistral   # outro modelo já baixado no Ollama
     python main.py --openai nome-do-modelo --url-api http://localhost:1234/v1   # LM Studio, llama.cpp, serviços online
-    python main.py --ollama --agente v2         # o agente medido nas Rodadas 12 e 13 (o padrão do jogo é o v3)
+    python main.py --ollama --agente v2         # o agente medido nas Rodadas 12 e 13 (o padrão do jogo é o v4)
     python main.py --ollama --agente v1         # o agente das Rodadas 1 a 11
 
 Experimente reproduzir o exemplo central do referencial teórico:
@@ -52,9 +52,9 @@ def main() -> None:
     parser.add_argument("--openai", default=None, metavar="MODELO",
                         help="usa um modelo num servidor compatível com a API da OpenAI (chave em GM_API_KEY, se houver)")
     parser.add_argument("--url-api", default="http://localhost:1234/v1", help="endereço /v1 do servidor de --openai")
-    parser.add_argument("--agente", choices=sorted(AGENTES), default="v3",
-                        help="v3 = v2 + memória do mundo (padrão do jogo); v2 = o agente medido nas Rodadas 12 e 13; "
-                             "v1 = agente das Rodadas 1 a 11")
+    parser.add_argument("--agente", choices=sorted(AGENTES), default="v4",
+                        help="v4 = v3 + condução de mesa (padrão do jogo); v3 = v2 + memória do mundo; v2 = o agente "
+                             "medido nas Rodadas 12 e 13; v1 = agente das Rodadas 1 a 11")
     parser.add_argument("--salvar-em", default=None, help="caminho para salvar o estado ao sair")
     parser.add_argument("--carregar-de", default=None, help="caminho de um estado salvo anteriormente")
     parser.add_argument(
@@ -84,6 +84,9 @@ def main() -> None:
     loop = criar_agente(args.agente, gerador=gerador, estado=estado, jornada=GrafoDaJornada())
 
     print("=== Call Me Master ===  (digite 'sair' para encerrar, 'relatorio' para ver a jornada)\n")
+    if args.carregar_de and getattr(loop, "recapitulacao", None):
+        print(loop.recapitulacao() + "\n")
+    fechou = bool(estado.fim_de_jogo)
     while True:
         entrada = input("> ").strip()
         if not entrada:
@@ -114,6 +117,9 @@ def main() -> None:
         )
         print(f"[etapa da jornada: {turno.etapa_da_jornada}]")
         print(f"[tempo do turno: {segundos:.1f} s]\n")
+        if e.fim_de_jogo and not fechou and getattr(loop, "epilogo", None):
+            print(loop.epilogo() + "\n")  # (só no turno que encerrou a história)
+            fechou = True
 
         if args.log_em:
             destino = Path(args.log_em)

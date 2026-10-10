@@ -94,6 +94,7 @@ _DE_LUGAR = frozenset(
     "estabulo moinho ponte fronteira reino tribo seita ordem guilda gangue cartel".split())
 # quem vem depois destes está na cena; depois de "do/da" ("a casa do pescador") quase sempre não está
 _DETERMINANTES = frozenset("o a um uma ao pelo pela no na num numa este esta esse essa aquele aquela".split())
+_SEM_PREPOSICAO = {"ao": "o", "pelo": "o", "no": "o", "num": "um", "pela": "a", "na": "a", "numa": "uma"}
 # "era um pescador", "parece ter sido o guardião": descreve alguém, não é uma pessoa nova na cena
 _COPULAS = frozenset("é era eram foi foram sou és seja sejam ser sido fosse fossem será serão parece parecem "
                      "pareceu virou tornou-se torna-se vira como".split())
@@ -149,6 +150,7 @@ class Pessoa:
     falas: list[dict] = field(default_factory=list)  # [{"n": turno, "texto": fala}], na ordem
     atos: list[dict] = field(default_factory=list)  # [{"n", "ato", "acao", "quem"}]: o que o personagem fez com ela
     conhece: list[str] = field(default_factory=list)  # personagens com quem já falou
+    onde: str = ""  # onde a narração a mostrou por último (mesmo "a caminho"): é lá que ela ficou
 
     @property
     def chamada(self) -> str:
@@ -283,6 +285,9 @@ def mencoes(texto: str, nomes_conhecidos: dict[str, int] | None = None) -> list[
                                                        "capita", "sargento", "tenente", "comandante", "lorde", "dom"):
                         nome = f"{ps[j][0].capitalize()} {nome}"
                 rotulo = " ".join(b for b, _ in ps[i:k] if b not in nome.split()).strip()
+                # "ao barman", "pela velha": a preposição fica de fora do rótulo ("o barman", "a velha")
+                rotulo = re.sub(r"^(ao|pelo|no|num|pela|na|numa)\b", lambda x: _SEM_PREPOSICAO[x.group(1).casefold()],
+                                rotulo, flags=re.IGNORECASE)
                 achadas.append(Mencao(nucleo, frozenset(tracos), origem, rotulo, nome, i, k))
                 usados.update(range(i, k))
                 i = k
@@ -392,6 +397,34 @@ _ESCRITO = re.compile(r"\b(escrit[oa]s?|escreve|escreveu|mensage(m|ns)|inscri\w+
 
 # depois destas palavras, a pessoa citada é com quem se fala ou para quem se olha, não quem fala
 _ANTES_DE_QUEM_RECEBE = frozenset("para pra a ao com de do da sobre contra pelo pela".split())
+# "você" é o sujeito quando abre a oração: no começo, depois de vírgula, de conjunção ou de uma fala
+_ANTES_DO_SUJEITO = frozenset(", e mas entao enquanto quando agora logo depois ainda assim ¶".split())
+# entre "você" e o verbo de fala, estas palavras põem outro sujeito na oração ("você olha e ele diz", "e alguém grita")
+_OUTRO_SUJEITO = frozenset("ele ela eles elas que alguem ninguem voz outro outra todos alguns algumas".split())
+
+
+def _e_objeto(ps: list[str], m: Mencao) -> bool:
+    """"para o guarda", "ao barman", "com a velha": a pessoa recebe a ação, não é quem fala."""
+    return ps[m.inicio] in ("ao", "pelo", "pela", "no", "na", "num", "numa") or \
+        (m.inicio >= 1 and ps[m.inicio - 1] in _ANTES_DE_QUEM_RECEBE)
+
+
+def _voce_e_o_sujeito(ps: list[str], v: int, achadas: list[Mencao], brutos: list[str] | None = None) -> bool:
+    """
+    O verbo de fala na posição v tem "você" como sujeito, longe dele: "Você se aproxima do barman e diz",
+    "Você olha para a velha e pergunta". Não vale se outra pessoa entra como sujeito no meio ("e ele diz",
+    "o guarda, que responde", "Você olha em volta e o velho pergunta", "Vocês se olham, e Ana pergunta").
+    """
+    for i in range(v):
+        if ps[i] in ("voce", "voces"):
+            if i and ps[i - 1] not in _ANTES_DO_SUJEITO:
+                return False  # "persuadir você", "vê você": objeto
+            meio = ps[i + 1:v]
+            sujeitos = [m for m in achadas if i < m.inicio < v and not _e_objeto(ps, m)]
+            nomes = [k for k in range(i + 1, v) if brutos and _parece_nome(brutos[k])
+                     and ps[k - 1] not in _ANTES_DE_QUEM_RECEBE and brutos[k - 1] not in (".", "!", "?", "¶")]
+            return not (set(meio) & _OUTRO_SUJEITO) and not sujeitos and not nomes
+    return False
 
 
 def _quem_fala(fora: str, achadas: list[Mencao]) -> tuple[str, Mencao | None]:
@@ -400,27 +433,45 @@ def _quem_fala(fora: str, achadas: list[Mencao]) -> tuple[str, Mencao | None]:
     ("pronome", None) se é "ele diz", "ela pergunta" (a última pessoa citada antes); ("", menção) se não há
     verbo de fala e só uma pessoa é citada; ("", None) se não dá para saber.
     """
-    ps = [n for _, n in _palavras(fora)]
+    palavras = _palavras(fora)
+    ps, brutos = [n for _, n in palavras], [b for b, _ in palavras]
     if _ESCRITO.search(" ".join(ps)):
         return "desconhecido", None  # o que está entre aspas é algo escrito: a mensagem na porta, a inscrição
     if _IMAGINADO.search(" ".join(ps)):
         return "desconhecido", None  # "olha para você como se estivesse dizendo: '...'": ninguém disse nada
     verbos = [i for i, n in enumerate(ps) if n in _VERBOS_DE_FALA]
-    if verbos and not achadas and not any("voce" in ps[max(0, v - 2):v] or (ps[v - 1:v] in (["ele"], ["ela"]))
+
+    def voce_logo_antes(v: int) -> bool:  # "você diz", "', você responde"; "olha para você e diz" não
+        return any(ps[i] in ("voce", "voces") and not (i and ps[i - 1] in _ANTES_DE_QUEM_RECEBE)
+                   for i in range(max(0, v - 2), v))
+
+    if verbos and not achadas and not any(voce_logo_antes(v) or (ps[v - 1:v] in (["ele"], ["ela"]))
                                           or ps[v + 1:v + 2] in (["ele"], ["ela"]) for v in verbos):
-        return "desconhecido", None  # "'Quem é você?', pergunta uma voz": alguém que a regra não sabe quem é
+        # "Você se aproxima do velho e pergunta": o personagem; "Ele olha para você e diz": quem estava em cena;
+        # "'Quem é você?', pergunta uma voz": alguém que a regra não sabe quem é
+        if _voce_e_o_sujeito(ps, verbos[0], achadas, brutos):
+            return "voce", None
+        if ps[:1] in (["ele"], ["ela"]):
+            return "pronome", None
+        return "desconhecido", None
     for v in verbos:
         antes = ps[max(0, v - 2):v]
-        if "voce" in antes or "voces" in antes:
+        if voce_logo_antes(v):
             return "voce", None
         perto_antes = [m for m in achadas if m.fim <= v and v - m.fim <= 6]
-        if perto_antes:
+        if perto_antes and not _e_objeto(ps, perto_antes[-1]):
             return "pessoa", perto_antes[-1]
         perto_depois = [m for m in achadas if 0 < m.inicio - v <= 2]  # "— diz o guarda", "', diz o velho."
         if perto_depois:
             return "pessoa", perto_depois[0]
         if (antes and antes[-1] in ("ele", "ela")) or ps[v + 1:v + 2] in (["ele"], ["ela"]):
             return "pronome", None
+        if perto_antes:
+            # a pessoa citada logo antes RECEBE a fala ("olha para o barman e pergunta"): quem fala é o sujeito
+            # da oração; se não há outro, fica a leitura antiga (é dela)
+            if antes[-1:] != ["que"] and _voce_e_o_sujeito(ps, v, achadas, brutos):
+                return "voce", None
+            return "pessoa", perto_antes[-1]
     if len(achadas) == 1:
         m = achadas[0]
         objeto = m.inicio >= 1 and ps[m.inicio - 1] in _ANTES_DE_QUEM_RECEBE  # "olha para João e grita"
@@ -429,6 +480,18 @@ def _quem_fala(fora: str, achadas: list[Mencao]) -> tuple[str, Mencao | None]:
         if verbos and ps[:1] in (["ele"], ["ela"]):
             return "pronome", None  # "Ela olha para João, que está atrás dela, e grita: '...'"
     return "", None
+
+
+def fala_do_personagem(frase: str) -> bool:
+    """
+    A frase (com as falas inteiras, como em agente.frases_com_falas) põe palavras na boca do personagem do
+    jogador? "'Procuro meu irmão', você diz", "Você se aproxima do barman e pergunta: '...'".
+    """
+    trechos = falas(frase)
+    if not trechos:
+        return False
+    fora = _fora_das_falas(frase, trechos)
+    return _quem_fala(fora, mencoes(fora))[0] == "voce"
 
 
 # ------------------------------------------------------------ registro ---
@@ -531,6 +594,8 @@ class RegistroDePessoas:
 
     @staticmethod
     def _visto(p: Pessoa, local: str, n: int) -> None:
+        if n >= p.ultimo:
+            p.onde = local
         p.ultimo = max(p.ultimo, n)
         if local and not local.startswith("a caminho") and local not in p.locais:
             p.locais.append(local)

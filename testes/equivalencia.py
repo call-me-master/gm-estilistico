@@ -200,8 +200,14 @@ def _ler(arquivo: Path) -> list[dict]:
     return registros
 
 
+# registros gravados DEPOIS da revisão medida (a Rodada 13 rodou nela): mudariam a entrada das impressões, não o
+# comportamento, e por isso ficam de fora
+GRAVADOS_DEPOIS = ("rodada13",)
+
+
 def _todos_os_registros() -> list[dict]:
-    return [r for arquivo in sorted(DADOS.rglob("*.jsonl")) for r in _ler(arquivo)]
+    return [r for arquivo in sorted(DADOS.rglob("*.jsonl")) if arquivo.relative_to(DADOS).parts[0] not in GRAVADOS_DEPOIS
+            for r in _ler(arquivo)]
 
 
 def _partidas_da_rodada(agente: str) -> list[tuple[str, list[dict]]]:

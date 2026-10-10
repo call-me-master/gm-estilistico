@@ -42,7 +42,7 @@ DADO = {"terror": "d100", "fantasia": "d20", "cyberpunk": "d10"}
 
 
 def _args(**kw) -> argparse.Namespace:
-    base = dict(backend="mock", modelo_api="x", url_api="x", agente="v3", lora=False, modelo_ollama=None,
+    base = dict(backend="mock", modelo_api="x", url_api="x", agente="v4", lora=False, modelo_ollama=None,
                 servidor_ia=None, configurar=False, contexto=None, tokens_max=500, partida_rapida=False, leve=False,
                 estilo=None)
     base.update(kw)
@@ -278,6 +278,7 @@ class TestInterface(unittest.TestCase):
         self.assertEqual(app.t.chave, "terror")
         self.assertEqual((app.loop.estado.reputacao_social, len(app.loop.estado.historico_turnos)), (reputacao, turnos))
         self.assertIn("> Eu mastigo a pedra.", self.texto_do_log())
+        self.assertIn("Da última vez: você estava em", self.texto_do_log())  # (Agente v4)
         self.jogar("Eu entro na loja.")
         self.assertEqual(app.loop.estado.localizacao_atual, "loja")
         # as setas trazem de volta o que já foi digitado

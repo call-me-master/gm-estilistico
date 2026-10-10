@@ -103,6 +103,50 @@ class TestContinuidadeDaHistoria(unittest.TestCase):
         self.assertEqual((m["estranhos"], m["reencontros"]), (1, 1))  # o capitão já tinha falado com ela
 
 
+class TestConducaoDeMesa(unittest.TestCase):
+    def test_o_que_um_mestre_nao_faria(self) -> None:
+        from comparar_agentes import conducao_da_partida
+
+        def turno(n, acao, narrativa, local="taverna", aplicadas=()):
+            return {"turno": n, "acao": acao, "narrativa": narrativa, "local": local, "estilo": "terror",
+                    "aplicadas": list(aplicadas)}
+
+        jogo = [turno(1, "Digo a quem estiver por perto que me chamo Lia Moura e que procuro meu irmão, Tomé.",
+                      "O velho sentado no canto ergue os olhos. 'Tomé? Não conheço', diz o velho."),
+                turno(2, "Saio da taverna.", "Lia Moura sai para a chuva. Você sente o frio.", local="cais"),
+                turno(3, "Sigo em frente.", "O velho sentado está no cais, olhando para você. 'Quem?', você responde.",
+                      local="cais"),
+                turno(4, "Sigo em frente.", "A chuva cai sobre o cais. Você continua andando?", local="cais"),
+                turno(5, "Sigo em frente.", "Uma mulher de capa vermelha surge da neblina. 'Você é a irmã dele?', "
+                                            "pergunta a mulher.", local="cais")]
+        c = conducao_da_partida(jogo)
+        self.assertEqual(c["turnos"], 5)
+        self.assertEqual(c["voz"], 1)  # turno 3: "você responde" sem o jogador ter dito nada
+        self.assertEqual(c["nome"], 1)  # turno 2: "Lia Moura sai para a chuva"
+        self.assertEqual(c["fora_do_lugar"], 1)  # o velho ficou na taverna e aparece no cais
+        self.assertEqual((c["com_novidade"], c["repetidas"]), (1, 2))  # só no turno 5 alguém novo aparece
+        self.assertEqual(c["pergunta"], 3)  # (o "Tomé?" no meio da fala do turno 1 não conta)
+
+
+class TestRodada14(unittest.TestCase):
+    def test_a_rodada_roda_com_o_modelo_de_teste(self) -> None:
+        with tempfile.TemporaryDirectory() as pasta:
+            saida = Path(pasta) / "r14"
+            r = subprocess.run([sys.executable, str(RAIZ / "rodada14.py"), "--mock", "--rapida", "--com-v2",
+                                "--saida", str(saida)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=RAIZ,
+                               env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+            pastas = sorted(p.name for p in saida.iterdir() if p.is_dir())
+            self.assertEqual(pastas, sorted([f"{c}_{a}" for c in ("dados", "decisoes", "memoria", "praca", "taverna")
+                                             for a in ("v2", "v4")] + ["longa_fantasia_v2", "longa_fantasia_v4",
+                                                                        "longa_terror_v2", "longa_terror_v4"]))
+            tabela = (saida / "comparacao.md").read_text(encoding="utf-8")
+            for serie in ("v2-R13", "v3-R13", "v2-R14", "v4-R14"):
+                self.assertIn(serie, tabela)
+            self.assertIn("## Partidas longas: a condução", tabela)
+
+
 class TestRodada13(unittest.TestCase):
     def test_a_rodada_inteira_roda_com_o_modelo_de_teste(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:

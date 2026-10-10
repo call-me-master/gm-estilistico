@@ -504,7 +504,7 @@ def fala_do_personagem_de_fora(narrativa: str, nome: str) -> bool:
 
 
 _ARQUIVOS_DO_AGENTE = ("agente.py", "analise.py", "controle.py", "estado.py", "geracao.py", "narrativa.py",
-                       "sistemas.py", "personagem.py", "cenarios.py", "memoria.py", "agente_v3.py")
+                       "sistemas.py", "personagem.py", "cenarios.py", "memoria.py", "agente_v3.py", "agente_v4.py")
 _revisao: str | None = None
 
 
@@ -1651,15 +1651,19 @@ def _encurtar(texto: str, limite: int) -> str:
 
 
 from .agente_v3 import AgenteV3  # noqa: E402  (o v3 herda do v2: só pode ser importado depois dele)
+from .agente_v4 import AgenteV4  # noqa: E402
 
-AGENTES = {"v1": LoopDeJogo, "v2": AgenteV2, "v3": AgenteV3}
-AGENTE_PADRAO = "v2"  # o que as avaliações medem; a interface usa o v3 (ver interface_grafica.py)
+AGENTES = {"v1": LoopDeJogo, "v2": AgenteV2, "v3": AgenteV3, "v4": AgenteV4}
+AGENTE_PADRAO = "v2"  # o que as avaliações medem; a interface usa o v4 (ver interface_grafica.py)
 
 
 def criar_agente(versao: str = AGENTE_PADRAO, *args, **kwargs) -> LoopDeJogo:
-    """Fábrica única usada pela interface e pelos scripts: 'v1' (Rodadas 1 a 11), 'v2' ou 'v3' (v2 + memória do mundo)."""
+    """
+    Fábrica única usada pela interface e pelos scripts: 'v1' (Rodadas 1 a 11), 'v2', 'v3' (v2 + memória do
+    mundo) ou 'v4' (v3 + condução de mesa).
+    """
     try:
         classe = AGENTES[versao]
     except KeyError:
-        raise ValueError(f"agente desconhecido: {versao!r} (use 'v1', 'v2' ou 'v3')") from None
+        raise ValueError(f"agente desconhecido: {versao!r} (use 'v1', 'v2', 'v3' ou 'v4')") from None
     return classe(*args, **kwargs)

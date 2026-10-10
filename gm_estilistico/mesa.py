@@ -1,8 +1,9 @@
 """
 Mesa (multijogador) — PROTÓTIPO
 ================================
-Vários personagens na mesma história, um de cada vez. O agente (o v3: o Agente v2 com a memória do mundo; ver
-agente_v3.py) foi construído e medido para UM personagem, e a Mesa não muda nenhuma regra dele: antes de cada
+Vários personagens na mesma história, um de cada vez. O agente (o v4: o Agente v2 com a memória do mundo e a
+condução de mesa; ver agente_v3.py e agente_v4.py) foi construído para UM personagem, e a Mesa não muda nenhuma
+regra dele: antes de cada
 turno ela põe no estado do mundo a ficha, o inventário, os fatos e a reputação de quem vai agir; depois do
 turno, recolhe o que é só dele.
 
@@ -18,7 +19,7 @@ A memória guarda cada narração como foi escrita (em segunda pessoa, para quem
 prompt de outro jogador o turno entra em terceira pessoa: "você" vira o nome de quem agiu. Em português a
 conjugação é a mesma ("você abre a porta" / "Rin abre a porta"), então a troca é só de uma palavra.
 
-Com um jogador só, a Mesa monta os mesmos prompts e chega aos mesmos turnos que o Agente v3 (conferido em
+Com um jogador só, a Mesa monta os mesmos prompts e chega aos mesmos turnos que o Agente v4 (conferido em
 testes/test_mesa.py). Com mais de um, o comportamento das REGRAS está coberto por testes com modelos
 roteirizados; a qualidade da narração de um modelo de verdade numa mesa NÃO foi medida.
 
@@ -37,7 +38,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .agente import INSTRUCAO_ABERTURA_V2, frases_com_falas
-from .agente_v3 import AgenteV3
+from .agente_v4 import AgenteV4
 from .controle import Turno
 from .estado import (
     Cenario,
@@ -192,7 +193,7 @@ INSTRUCAO_DE_ABERTURA_DA_MESA = ("Mesa com mais de um jogador: {todos} chegam ju
 _ANTES_DO_GRUPO = "\nObjetos no local que podem ser pegos:"
 
 
-class AgenteDaMesa(AgenteV3):
+class AgenteDaMesa(AgenteV4):
     """O agente do jogo com um protagonista por vez: só muda o que o modelo LÊ sobre os outros personagens."""
 
     def __init__(self, *args, mesa: "Mesa", **kwargs) -> None:

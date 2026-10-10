@@ -429,7 +429,7 @@ O que isso faz com as medições:
   em frases como "o guarda olha a Sabra e diz") e os volumes no Windows.
 - 487 testes (479 executados aqui; os 8 da janela passaram sob Xvfb, três vezes seguidas).
 
-## 12. Agente v3: memória do mundo (09/10/2026) — NÃO MEDIDO com modelo real
+## 12. Agente v3: memória do mundo (09/10/2026) — medido na Rodada 13 (seção 13)
 
 O v3 é o Agente v2 com uma memória do que o MESTRE criou na história. As regras de decisão são as do v2 (o
 mesmo julgamento, os mesmos itens, o mesmo lugar, a mesma ficha); a memória só acrescenta contexto ao prompt.
@@ -502,3 +502,134 @@ O v3 roda no roteiro de memória e nas partidas longas (as regras são as do v2:
 - O objetivo é o primeiro fato declarado que diz o que o personagem busca (ou a frase da história do personagem
   que diz isso); se o jogador mudar de objetivo no meio, a Jornada continua conduzindo para o primeiro.
 
+## 13. Rodada 13 (09/10/2026) e Agente v4, o Mestre de mesa (10/10/2026) — v4 NÃO MEDIDO com modelo real
+
+A Rodada 13 rodou com `--com-v3 --sem-plateia`, só no llama3.2:3b, na revisão d35e7cb689 (temperatura 0,5, as
+repetições da Rodada 12). Registros e tabelas em `dados_avaliacao/rodada13/` (`comparacao.md`, `garantias.md`).
+
+### 13.1 O que a Rodada 13 confirmou no v2 (as correções da seção 10)
+
+| Medida (llama3.2:3b) | v2-R12 | v2-R13 |
+|---|---|---|
+| Decisões avulsas | 105/120 (88%) | 113/120 (94%); p = 0,12 (contra o v1-R12, 91/120: p = 0,0001) |
+| Transgressões que o léxico julga / só o modelo julga | 34/40 · 11/20 | 40/40 · 13/20 |
+| Taverna (exemplo central, mastigar a pedra no T3) | 41/50 (T3: 1/10) | 50/50 (T3: 10/10); p = 0,0026 |
+| Memória (T9 cita 'Clara') | 10/10 | 10/10 (só pelo modelo 9/10) |
+| Praça: o mundo reage ao jogador hostil (T3–T7) | 25/25 | 25/25 (só pelo modelo 18/25) |
+| Dados: falhas de risco físico que custaram vida | 0/3 | 3/3 (dado contradito: 1 de 13 julgados) |
+| Partidas longas: sondas de memória | 12/12 | 12/12 (só pelo modelo 11/12) |
+| Decisões: turnos reescritos | 15/120 | 30/120 (terceira pessoa 17, passado 15) |
+
+O que ficou aberto no v2: a ação "Como a comida do prato de um desconhecido sem pedir." (0/5: só o modelo
+julga, e ele a deu como comum); e as únicas punições do jogador cooperativo nas partidas longas foram todas em
+"Pego o que vim buscar." (turno 19; classe aberta, julgada pelo modelo como ofensiva ou estranha): v2 terror
+-20 e -10, v3 fantasia -20. A regra do v2 não mudou (mudar o léxico pede uma medição antes).
+
+### 13.2 v3 × v2 na mesma rodada
+
+| Medida (partidas longas, 2 estilos × 2 repetições) | v2-R13 | v3-R13 |
+|---|---|---|
+| Desfecho cita o objetivo (Tomé) nas três etapas finais | 13/52 (25%) | 17/52 (33%); p = 0,52 |
+| Reencontros com quem já tinha falado com o personagem / tratado como estranho | 27 / 0 | 71 / 0 |
+| Turnos reescritos (fantasia; terror) | 11/80; 20/80 | 16/80; 19/80 |
+| Latência média (fantasia; terror) | 5,6 s; 6,1 s | 6,5 s; 7,1 s |
+
+O desfecho volta mais ao objetivo com o v3, mas a diferença não é significativa com 52 turnos por série. O custo
+é cerca de 1 s por turno. (Os reencontros vêm da tabela da rodada, com a leitura de falas da revisão
+d35e7cb689; com a leitura corrigida da seção 13.4 ficam 31 e 71.)
+
+### 13.3 O que um Mestre de mesa não faria: as 320 narrações das partidas longas
+
+Lidas por regras (`comparar_agentes.conducao_da_partida`, as mesmas para todos os agentes; nova tabela "a
+condução" em `comparar_agentes.py`):
+
+| Série | Fala do personagem sem o jogador falar | Nome do personagem fora das falas | Alguém reaparece fora do lugar onde ficou | Frase copiada de 4 a 12 turnos antes | Ação repetida ("Sigo em frente."): algo novo acontece | Termina em pergunta |
+|---|---|---|---|---|---|---|
+| v2-R13 | 2/160 | 13/160 (fantasia 11, terror 2) | 17 | 5/160 | 28/48 | 8/160 |
+| v3-R13 | 2/160 | 7/160 | 43 | 10/160 | 19/48 (p = 0,10) | 11/160 |
+
+- **Cada um no seu lugar** é o defeito que a memória do v3 piorou: quem o personagem deixou para trás reaparece
+  onde ele chega (fantasia, v3, repetição 1: "o velho sentado" do portão em ruínas está na praia no turno 8, no
+  caminho no 10, no Lugar dos Sussurros no 15, no túnel no 29 e na câmara no 30). Numa amostra de 12 dos 60 casos
+  (v2 e v3) conferida à mão, 8 são a pessoa aparecendo onde não estava; 4 são duvidosos ou falsos (uma "figura
+  sentada" que era outra pessoa, o nome do irmão procurado citado numa pergunta, um barman de volta à própria
+  taverna, um pescador que viajava junto). O prompt do v3 dizia onde cada pessoa tinha aparecido, mas não que ela
+  não estava na cena.
+- **Falar pelo personagem** foi raro nas partidas longas (2 de 160 turnos em cada agente, contando só as ações em
+  que o jogador não falou: "'Procuro meu irmão, Tomé', você diz", depois de "Sigo em frente."; "'Quem?' você
+  responde", depois de "Espero em silêncio.", no roteiro de memória). Quando a ação é fala, a narração costuma
+  dramatizá-la com palavras que o jogador não disse; isso não é contado.
+- **Chamar o personagem pelo nome** no meio de uma narração em segunda pessoa ("Dorn Varra hesita, olhando para o
+  velho sentado") escapa da regra do v2, que só reescreve a cena quando ela não tem nenhum "você".
+- **A cena para**: nos 12 "Sigo em frente." do fim do roteiro, algo novo acontece (alguém novo, uma fala ainda não
+  dita, um lugar novo ou um item) em 28 de 48 turnos no v2 e 19 de 48 no v3. O último turno da história não
+  fecha nada (fantasia, v3: "A figura ao fundo ainda não se moveu").
+- **Tiques do modelo**: "como se estivesse" em 21% a 45% das narrações de cada série, "olha para você" em 25% a
+  33%, "olhar sério" em 6 a 10 de cada 80. É o estilo do modelo de 3B; regra nenhuma resolve sem estragar a cena (o ajuste
+  fino por estilo, a Fase 2, é a alavanca para isso).
+
+### 13.4 Correção na leitura de quem fala (`memoria.py`; vale para o v3 e o v4)
+
+"O barman olha para você e diz: '...'" era lido como fala do PERSONAGEM (havia "você" até duas palavras antes do
+verbo de fala), e "Você olha para o barman e pergunta: '...'" punha a pergunta do personagem na boca do barman.
+Agora "você" depois de preposição ("para você") é quem recebe a fala, e a pessoa citada depois de preposição
+("para o barman") não é quem fala quando a oração começa com "você" (sem outro sujeito no meio: "e ele diz",
+"que responde", "e Ana pergunta"). Nas 586 partidas gravadas (Rodadas 1 a 13): 1.621 falas atribuídas → 1.810;
+40 mudaram (21 juntaram-se à fala do mesmo turno da mesma pessoa, 15 são da mesma pessoa, agora com nome, 4
+saíram: 1 era a pergunta do personagem, 3 por efeito em cadeia de "ele diz"). Numa amostra de 15 das 229
+atribuições novas, conferida à mão no texto da narração, as 15 eram de quem de fato falou. O replay do v3 (`replay_v3.py`)
+passou de 9 para 10 sondas de 24, e o prompt do v3, com mais falas guardadas, ficou de 449 a 933 caracteres maior
+que o do v2, em média por partida (máximo 1.435). O rótulo de quem é citado depois de preposição contraída deixou
+de levar a preposição ("ao barman" → "o barman").
+
+### 13.5 Agente v4: o Mestre de mesa (`gm_estilistico/agente_v4.py`)
+
+O v3 com o que faltava para parecer uma mesa conduzida por um Mestre. O julgamento, a ficha, os itens, o lugar e a
+Jornada são os do v2. O jogo (janela, terminal e Mesa) passa a usar o v4; as avaliações continuam no v2.
+
+| Parte | Como | O que faz |
+|---|---|---|
+| Não joga pelo jogador | regra (conserto, sem outra chamada) | Tira a frase em que o personagem fala quando a ação do jogador não é fala (o léxico de `analise.py` diz o que é fala). Se tirar deixaria a cena vazia, ela fica. |
+| Segunda pessoa | regra | Numa narração que já fala com "você", o nome do personagem fora das falas vira "você" ("Dorn Varra hesita" → "Você hesita": a conjugação é a mesma). Não troca o nome que é o que ele É ("se chama Beatriz Lobo") nem o vocativo. Se depois do nome a cena continua com "ela/ele" sem outra pessoa no meio, trocar deixaria o pronome sem dono: a cena é reescrita (correção "segunda pessoa" do v2). |
+| Memória como narração | regra | O conserto que traz de volta o que o jogador declarou deixa de ser "Você repete o que já tinha dito: “...”" e vira "Você pergunta por Tomé." (ou "fala de", "procura"). |
+| Cada um no seu lugar | prompt | As pessoas da memória vêm em dois grupos: "Nesta cena agora" e "Em outros lugares (NÃO estão nesta cena; só reaparecem se o personagem for até elas)", com onde cada uma ficou (o lugar onde a narração a mostrou por último, `Pessoa.onde`). Com o personagem "a caminho", o lugar de onde ele saiu "ficou para trás". |
+| Não se repete | regra | Frases copiadas de até 12 turnos atrás saem da narração (o v2 olha os 3 últimos). |
+| A cena anda | prompt | Ação repetida (igual a uma das 2 anteriores): "faça algo NOVO acontecer agora, ligado à etapa da história, e termine com algo que peça uma decisão dele". Duas regras de narração a mais: não escrever falas nem decisões do personagem; terminar num ponto que peça a reação do jogador, sem resolver a cena por ele. |
+| Fecha e retoma | regra | Epílogo ao fim da história (o caminho, quem marcou a história, o que o personagem buscava, o que leva, se termina ferido, como as pessoas o veem); "Da última vez: ..." ao continuar uma partida salva (onde ele está, o que busca, os últimos fatos da crônica, quem está por perto). Os dois saem da memória, sem modelo. |
+
+### 13.6 O que dá para afirmar sem rodar modelo
+
+- **Mesmas regras:** as 12 garantias valem no v4 com os 6 modelos de bancada (1.812 casos nos estilos medidos e
+  1.800 no Cyberpunk); com a mesma resposta do modelo, v2 e v4 dão o mesmo julgamento, os mesmos itens e o mesmo
+  lugar; a trava de equivalência do v2 continua IGUAL (os registros da Rodada 13, gravados depois da revisão
+  medida, ficam fora das impressões).
+- **Replay** (`python replay_v4.py` → `replay_v4_mestre.md`): as 8 partidas longas da Rodada 13 jogadas de novo
+  pelo v3 e pelo v4, com o que o modelo escreveu. Em 320 turnos, o v4 tiraria 3 falas do personagem, trocaria o
+  nome por "você" em 15 turnos, tiraria uma frase copiada de longe em 19 e pediria 6 reescritas a mais (terceira
+  pessoa com "ela/ele"); a instrução de condução entraria nos 96 turnos de ação repetida; de 18 a 30 prompts por
+  partida listariam alguém "em outro lugar"; o prompt fica, em média, de -8 a 136 caracteres maior que o do v3.
+- **Leitura das falas do personagem** (`memoria.fala_do_personagem`): casos reais da Rodada 13 nos testes, dos
+  dois lados ("'Procuro meu irmão, Tomé', você diz" sim; "O barman olha para você e diz" e "Vocês se olham, e Ana
+  pergunta" não).
+- 534 testes: passam no Python 3.11, 3.12 e 3.13 (8 a 12 pulados, conforme o que há na máquina); os 8 da janela,
+  já com o v4 e o "da última vez", passaram sob Xvfb.
+
+### 13.7 O que só a Rodada 14 responde (`python rodada14.py`)
+
+O v4 roda em todos os roteiros (curtos e longos) e é comparado com o v2 e o v3 da Rodada 13 (o v2 não mudou):
+
+1. As regras do v2 continuam valendo com um modelo de verdade? (placares, garantias)
+2. Tabela "a condução": menos gente fora do lugar? A cena anda quando o jogador repete a ação? O nome do
+   personagem some? As frases se repetem menos?
+3. O desfecho volta ao objetivo (o v4 tem a condução do v3 e as regras novas de narração)?
+4. Quanto custa: reescritas (terceira pessoa com "ela") e latência (prompt de 30 a 50 tokens maior, em média).
+
+### 13.8 Limites
+
+- As medidas da tabela "a condução" são aproximadas: leitura por padrões de texto, conferida em amostras pequenas
+  (a de "fora do lugar" acerta 8 de 12). Uma pessoa que de fato viaja com o personagem conta como "fora do lugar".
+- O conserto da fala do personagem só pega fala entre aspas; "Você diz que procura Tomé", sem aspas, fica. E
+  uma fala que o modelo abriu e não fechou pode deixar um pedaço solto.
+- O prompt do v4 pede, não garante: que o modelo deixe as pessoas onde ficaram, faça a cena andar e termine num
+  ponto que peça a reação do jogador é o que a Rodada 14 mede.
+- O epílogo e o "da última vez" são resumos das regras: dizem o que aconteceu, não contam a história com estilo.

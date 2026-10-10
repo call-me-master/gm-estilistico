@@ -177,12 +177,15 @@ class AgenteV3(AgenteV2):
         escolhidas = [f for f in escolhidas if f is not ultima][:quantas - 1] + [ultima]
         return sorted(escolhidas, key=lambda f: p.falas.index(f))
 
-    def _linha_da_pessoa(self, p: Pessoa, assunto: set[str], quantas_falas: int) -> str:
+    def _onde_da_pessoa(self, p: Pessoa) -> str:
         e = self.estado
         locais = [lugar for lugar in p.locais if lugar] or ["?"]
         onde = "aqui" if e.localizacao_atual in p.locais and len(locais) == 1 else "em " + " e ".join(locais[-2:])
         turnos = f"turno {p.primeiro}" if p.primeiro == p.ultimo else f"turnos {p.primeiro} a {p.ultimo}"
-        partes = [f"- {_minuscula(p.chamada)} — apareceu {onde} ({turnos})"]
+        return f"apareceu {onde} ({turnos})"
+
+    def _linha_da_pessoa(self, p: Pessoa, assunto: set[str], quantas_falas: int) -> str:
+        partes = [f"- {_minuscula(p.chamada)} — {self._onde_da_pessoa(p)}"]
         falou_com = [self._tratamento(nome) for nome in p.conhece]
         if falou_com:  # (numa mesa, pode ter falado com outro personagem)
             partes.append("já falou com " + " e com ".join(sorted(falou_com, key=lambda x: x != "você")))
