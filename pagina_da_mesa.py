@@ -97,6 +97,8 @@ textarea { resize: none; }
 @media (prefers-reduced-motion: reduce) { #registro > * { animation: none; } #faixa-vez.escrevendo::after { animation: none; width: auto; } }
 .narr { font-family: var(--narracao); font-size: 17px; line-height: 1.6; }
 .titulo { color: var(--acento); margin-top: 6px; }
+.prel-titulo { color: var(--ouro); font-family: var(--narracao); font-size: 18px; margin-top: 6px; }
+.prel { font-family: var(--narracao); font-size: 16px; line-height: 1.6; font-style: italic; color: var(--fraco); }
 .acao { font-family: var(--narracao); font-size: 16px; font-weight: 700; color: var(--acento); }
 .acao.minha { color: var(--texto); border-left: 3px solid var(--acento); padding-left: 8px; }
 .dado { color: var(--ouro); font-size: 13px; }
@@ -407,6 +409,9 @@ function desenharEvento(ev, registro) {
   const por = (no) => { registro.appendChild(no); return no; };
   if (ev.tipo === "sistema") {
     por(el("p", "sis", ev.texto));
+  } else if (ev.tipo === "preludio") {
+    por(el("h3", "prel-titulo", ev.titulo));
+    for (const paragrafo of (ev.texto || "").split("\n\n")) if (paragrafo.trim()) por(el("p", "prel", paragrafo));
   } else if (ev.tipo === "abertura") {
     por(el("h2", "titulo", ev.titulo));
     por(el("p", "narr", ev.narrativa));
@@ -430,7 +435,7 @@ function desenharEvento(ev, registro) {
     }
     if (ev.fim_do_personagem) por(el("p", "fim", ev.texto_do_fim));
   } else if (ev.tipo === "vez") {
-    por(el("p", "vez", "vez de " + ev.nome));
+    por(el("p", "vez", ev.texto || ("vez de " + ev.nome)));
   } else if (ev.tipo === "conversa") {
     const p = por(el("p", "conversa"));
     p.appendChild(el("b", "", ev.autor + ": "));

@@ -183,6 +183,7 @@ class TestInterface(unittest.TestCase):
                     self.assertIn(f"> {acao}", log)
                 self.assertIn(f"[dados] Teste de", log)
                 self.assertIn(DADO[estilo], log)  # o dado é o do sistema de regras do estilo
+                self.assertIn(f"Prelúdio — {self.ig.NOMES_SISTEMAS[estilo]}", log)  # (antes da cena de abertura)
                 self.assertIn("Reputação -", log)  # a transgressão custou reputação, e o registro mostra
                 ficha = app._dados_da_ficha()
                 self.assertEqual(ficha["formato"], {"terror": "pontos", "fantasia": "grade", "cyberpunk": "barras"}[estilo])
@@ -490,6 +491,37 @@ class TestInterface(unittest.TestCase):
         self.assertIsNone(app.mesa)
         self.assertFalse(app.barra_da_mesa.winfo_ismapped())
         self.jogar("Olho ao redor com atenção.")
+        self.assertEqual(self.erros, [])
+
+    def test_mesa_abre_com_o_modelo_carregando_e_mostra_o_preludio(self) -> None:
+        # mesa de 10/10: com o modelo ainda carregando na memória, "Abrir uma mesa" ignorava os cliques
+        import threading
+
+        from gm_estilistico.preludio import MUNDOS
+
+        app = self.abrir()
+        app.escolher_estilo("cyberpunk")
+        self.girar(0.2)
+        carregou = threading.Event()
+        app._em_segundo_plano(carregou.wait, (20,), ocupa=False)  # (como escolher_e_seguir faz com o modelo)
+        try:
+            self.assertFalse(app.ocupado)
+            self.clicar("Abrir uma mesa")  # um clique só
+            self.assertIsNotNone(app.mesa)
+            self.assertIn("Mesa de jogo", self.textos_da_tela())
+            self.clicar("Sortear um personagem")
+            self.clicar("Sortear um personagem")
+            self.assertEqual(str(self.botao("Escolher o cenário").cget("state")), "normal")
+            self.abrir_a_historia_da_mesa()
+            self.terminar_de_escrever()
+            log = self.texto_do_log()
+            self.assertIn("Prelúdio — Cyberpunk", log)
+            self.assertIn(MUNDOS["cyberpunk"][0][:60], log)
+            for j in app.mesa.jogadores:
+                self.assertIn(j.ficha.nome, log)
+            self.assertLess(log.index("Prelúdio"), log.index("vez de"))
+        finally:
+            carregou.set()
         self.assertEqual(self.erros, [])
 
     def test_mesa_pela_rede(self) -> None:

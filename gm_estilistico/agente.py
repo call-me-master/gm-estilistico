@@ -504,7 +504,8 @@ def fala_do_personagem_de_fora(narrativa: str, nome: str) -> bool:
 
 
 _ARQUIVOS_DO_AGENTE = ("agente.py", "analise.py", "controle.py", "estado.py", "geracao.py", "narrativa.py",
-                       "sistemas.py", "personagem.py", "cenarios.py", "memoria.py", "agente_v3.py", "agente_v4.py")
+                       "sistemas.py", "personagem.py", "cenarios.py", "memoria.py", "agente_v3.py", "agente_v4.py",
+                       "leitura_da_acao.py", "preludio.py")
 _revisao: str | None = None
 
 
@@ -1199,6 +1200,10 @@ class AgenteV2(LoopDeJogo):
                      formato="sistema", agente=self.versao, consertos=["consulta"],
                      julgamento={"ato": "comum", "ato_do_modelo": "", "origem": "consulta à ficha", "motivo": ""})
 
+    def _analisar(self, entrada: str) -> Analise:
+        """A leitura da ação pelo léxico (analise.py). O Agente v4 acrescenta a dele (ver leitura_da_acao.py)."""
+        return analisar_acao(entrada, self.estilo)
+
     def _cita_mecanica(self, texto: str) -> bool:
         """Termos de jogo na narração: os de sempre, mais os que só existem no estilo ('d10')."""
         return narracao_cita_mecanica(texto) or bool(self.cena.mecanica and self.cena.mecanica.search(texto))
@@ -1409,7 +1414,7 @@ class AgenteV2(LoopDeJogo):
             return Turno(entrada_jogador=entrada_jogador, agente=self.versao,
                          narrativa_gerada="A história de seu personagem terminou. Comece uma nova partida.",
                          etapa_da_jornada=self.jornada.etapa_atual.value)
-        analise = analisar_acao(entrada_jogador, self.estilo)
+        analise = self._analisar(entrada_jogador)
         if analise.consulta and not analise.letal:
             resposta = self._responder_consulta(entrada_jogador, analise.consulta, analise.objeto_consultado)
             if resposta is not None:

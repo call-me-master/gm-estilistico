@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 
 from .agente import A_CAMINHO, AgenteV2, _encurtar
-from .analise import analisar_acao, fatos_pedidos
+from .analise import fatos_pedidos
 from .controle import Turno
 from .estado import Cenario
 from .memoria import Pessoa, RegistroDePessoas, objetivo_declarado, raizes
@@ -124,7 +124,7 @@ class AgenteV3(AgenteV2):
         alvos = self.pessoas.alvos(entrada, local, presentes)
         ato = str((turno.julgamento or {}).get("ato") or "comum")
         ato_com_a_pessoa = ato
-        if ato == "comum" and "confronto" in analisar_acao(entrada, self.estilo).familias:
+        if ato == "comum" and "confronto" in self._analisar(entrada).familias:
             ato_com_a_pessoa = "confronto"
         for p in alvos:
             if self._quem_joga() not in p.conhece:

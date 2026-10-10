@@ -555,7 +555,7 @@ class TestEventos(unittest.TestCase):
         mesa.adicionar(*investigador("Ana Prado"))
         mesa.adicionar(*investigador("Bento Lobo"), dono="Vini", remoto=True)
         mesa.abrir(TAVERNA)
-        self.assertEqual([e["tipo"] for e in recebidos], ["sistema", "sistema", "abertura", "vez"])
+        self.assertEqual([e["tipo"] for e in recebidos], ["sistema", "sistema", "preludio", "abertura", "vez"])
         antes = mesa.ultimo_evento
         turno = mesa.jogar("j1", "Abro a janela.")
         novos = mesa.eventos_desde(antes)
@@ -586,7 +586,8 @@ class TestEventos(unittest.TestCase):
         modelo.falhar = True
         with self.assertRaises(ErroDeBackend):
             mesa.jogar("j2", "Abro a porta.")
-        self.assertEqual(vistos, [("sistema", False), ("sistema", False), ("abertura", False), ("vez", False),
+        # (o prelúdio sai com a mesa já reservada para a abertura: todos o leem enquanto o modelo escreve)
+        self.assertEqual(vistos, [("sistema", False), ("sistema", False), ("preludio", True), ("abertura", False), ("vez", False),
                                   ("acao", True), ("turno", False), ("vez", False), ("acao", True), ("erro", False)])
 
     def test_conversa_nao_vai_para_o_modelo(self) -> None:

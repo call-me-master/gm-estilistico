@@ -99,6 +99,7 @@ from gm_estilistico.geracao import (
 )
 from gm_estilistico.mesa import MAX_JOGADORES, ErroDaMesa, Mesa
 from gm_estilistico.narrativa import GrafoDaJornada
+from gm_estilistico.preludio import texto_do_preludio, titulo_do_preludio
 from gm_estilistico.sistemas import DESCRICOES_SISTEMAS, FANTASIA, NOMES_SISTEMAS, TERROR, Teste
 from internet_da_mesa import COMO_INSTALAR as COMO_INSTALAR_O_TUNEL
 from servidor_mesa import ServidorDaMesa
@@ -114,8 +115,8 @@ NOME_DO_JOGO = "Call Me Master"  # nome de exibição; no TCC, o protótipo é o
 PASTA_PARTIDAS = Path.home() / "GM-Estilistico" / "partidas"
 ARQUIVO_CONFIG = Path.home() / "GM-Estilistico" / "config.json"  # preferências (Modo leve, som, texto)
 
-TAMANHOS_DE_FONTE = {"serif": 12, "serif_negrito": 12, "titulo": 16, "capa": 34, "mono": 10, "mono_negrito": 10,
-                     "pequena": 9}
+TAMANHOS_DE_FONTE = {"serif": 12, "serif_negrito": 12, "serif_italico": 12, "titulo": 16, "capa": 34, "mono": 10,
+                     "mono_negrito": 10, "pequena": 9}
 ESCALAS_DE_TEXTO = (0.85, 1.0, 1.15, 1.3, 1.5)
 
 
@@ -285,12 +286,13 @@ class AppGM:
 
     def _atualizar_fontes(self) -> None:
         narracao, titulos, mono = temas.familia_da_narracao(self.t), temas.familia_dos_titulos(self.t), temas.familia("mono")
-        familias = {"serif": narracao, "serif_negrito": narracao, "titulo": titulos, "capa": titulos, "mono": mono,
-                    "mono_negrito": mono, "pequena": mono}
+        familias = {"serif": narracao, "serif_negrito": narracao, "serif_italico": narracao, "titulo": titulos,
+                    "capa": titulos, "mono": mono, "mono_negrito": mono, "pequena": mono}
         for nome, base in TAMANHOS_DE_FONTE.items():
             negrito = nome in ("serif_negrito", "titulo", "capa", "mono_negrito")
             self.f[nome].configure(family=familias[nome], size=max(7, round(base * self.escala)),
-                                   weight="bold" if negrito else "normal")
+                                   weight="bold" if negrito else "normal",
+                                   slant="italic" if nome == "serif_italico" else "roman")
 
     def _vestir_barras(self) -> None:
         t = self.t
@@ -438,19 +440,25 @@ class AppGM:
         cartao.clicar = clicar  # (para os testes da interface)
         return cartao
 
-    def _em_segundo_plano(self, funcao, args=(), ao_terminar=None, ao_falhar=None) -> None:
-        """Roda funcao(*args) numa thread; os retornos voltam pela fila para a thread da janela."""
-        self.pendentes += 1
+    def _em_segundo_plano(self, funcao, args=(), ao_terminar=None, ao_falhar=None, ocupa: bool = True) -> None:
+        """
+        Roda funcao(*args) numa thread; os retornos voltam pela fila para a thread da janela. ocupa=False: o
+        trabalho não conta como "ocupado" (carregar o modelo na memória não impede abrir a mesa nem criar o
+        personagem: com ele contando, o botão "Abrir uma mesa" ignorava os cliques até o modelo carregar).
+        """
+        if ocupa:
+            self.pendentes += 1
         self._atualizar()
+        fim = "fim" if ocupa else "fim_livre"
 
         def trabalho() -> None:
             inicio = time.perf_counter()
             try:
                 resultado = funcao(*args)
             except Exception as erro:
-                self.fila.put(("fim", ao_falhar or self._falha_padrao, (str(erro) or erro.__class__.__name__,)))
+                self.fila.put((fim, ao_falhar or self._falha_padrao, (str(erro) or erro.__class__.__name__,)))
             else:
-                self.fila.put(("fim", ao_terminar, (resultado, time.perf_counter() - inicio)))
+                self.fila.put((fim, ao_terminar, (resultado, time.perf_counter() - inicio)))
 
         threading.Thread(target=trabalho, daemon=True).start()
 
@@ -646,6 +654,10 @@ class AppGM:
         self.log.tag_configure("vez", foreground=t.fraco, font=self.f["pequena"], justify="center", spacing1=4)
         self.log.tag_configure("conversa", foreground=t.texto, font=self.f["mono"], lmargin1=14, lmargin2=14)
         self.log.tag_configure("conversa_autor", foreground=t.frio, font=self.f["mono_negrito"], lmargin1=14)
+        # o prelúdio: como é o mundo, antes da cena de abertura (gm_estilistico/preludio.py)
+        self.log.tag_configure("preludio_titulo", foreground=t.ouro, font=self.f["serif_negrito"], spacing3=4)
+        self.log.tag_configure("preludio", foreground=temas.misturar(t.texto, t.fraco, 0.35),
+                               font=self.f["serif_italico"], spacing3=8)
 
     # ------------------------------------------------ janela que se adapta ---
 
@@ -1055,15 +1067,16 @@ class AppGM:
     def exportar_pdf(self) -> None:
         if not (self.loop and self.loop.estado.historico_turnos) or self.ocupado:
             return
-        try:
-            from exportar_pdf import exportar_historia
-        except ImportError:
-            self._falha_padrao("Para exportar, instale o reportlab: pip install reportlab")
-            return
+        from exportar_pdf import exportar_historia  # (sem o reportlab, o PDF sai pelo escritor simples dele)
+
+        mesa = self.mesa_em_jogo
+        fichas = [j.ficha for j in mesa.jogadores] if mesa is not None else None
         nome = "".join(c for c in self.loop.estado.ficha.nome if c.isalnum()) or "historia"
-        caminho = PASTA_PARTIDAS.parent / "historias" / f"{nome}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+        if mesa is not None:
+            nome = "mesa_" + "_".join("".join(c for c in f.nome.split()[0] if c.isalnum()) for f in fichas)
+        caminho = PASTA_PARTIDAS.parent / "historias" / f"{nome[:60]}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
         try:
-            exportar_historia(self.loop.estado, caminho)
+            exportar_historia(self.loop.estado, caminho, personagens=fichas)
         except Exception as erro:
             self._falha_padrao(f"Não consegui exportar o PDF: {erro}")
             return
@@ -1249,7 +1262,7 @@ class AppGM:
             self._escrever(f"[erro] Não consegui carregar {nome}: {msg}", "erro")
 
         self._em_segundo_plano(sel.carregar_modelo, (gerador.cliente, nome, "30m", gerador.num_ctx),
-                               carregado, falhou)
+                               carregado, falhou, ocupa=False)
         if trocando:
             self.mostrar_jogo()
         else:
@@ -2188,6 +2201,12 @@ class AppGM:
             self._escrever(aviso_modelo, "sistema")
         self._espera_da_abertura = self._mostrar_carregando("Preparando a cena de abertura")
 
+    def _escrever_preludio(self, titulo: str, texto: str) -> None:
+        """O prelúdio (gm_estilistico/preludio.py): aparece enquanto o modelo escreve a cena de abertura."""
+        self._escrever(titulo, "preludio_titulo")
+        for paragrafo in [p for p in texto.split("\n\n") if p.strip()]:
+            self._escrever(paragrafo, "preludio")
+
     def _evento_da_mesa(self, mesa: Mesa, ev: dict) -> None:
         """Um evento da mesa, já na thread da janela (ver gm_estilistico/mesa.py para a lista de eventos)."""
         if mesa is not self.mesa:
@@ -2204,7 +2223,9 @@ class AppGM:
                 self._som("erro")
                 self.tela_mesa(aviso=f"o Mestre não conseguiu abrir a cena: {ev['texto']}")
             return
-        if tipo == "abertura":
+        if tipo == "preludio":
+            self._escrever_preludio(ev["titulo"], ev["texto"])
+        elif tipo == "abertura":
             if self._espera_da_abertura is not None:
                 self._espera_da_abertura()
                 self._espera_da_abertura = None
@@ -2229,7 +2250,7 @@ class AppGM:
                 self._escrever(MENSAGENS_FIM[ev["fim_do_personagem"]].format(nome=ev["nome"]), "titulo")
         elif tipo == "vez":
             if len(mesa.jogadores) > 1:
-                self._escrever(f"—  vez de {ev['nome']}  —", "vez")
+                self._escrever(f"—  {ev.get('texto') or 'vez de ' + ev['nome']}  —", "vez")
                 self._som("vez")
             self._focar_entrada()
         elif tipo == "sistema":
@@ -2435,6 +2456,7 @@ class AppGM:
         self._escrever(cenario.titulo, "titulo")
         if aviso_modelo:
             self._escrever(aviso_modelo, "sistema")
+        self._escrever_preludio(titulo_do_preludio(ficha.sistema), texto_do_preludio(ficha.sistema, cenario, [ficha]))
         espera = self._mostrar_carregando("Preparando a cena de abertura")
 
         def abertura(narrativa, segundos) -> None:

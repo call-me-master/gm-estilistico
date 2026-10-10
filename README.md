@@ -18,6 +18,8 @@ gm_estilistico/
 ├── memoria.py        # Memória do mundo: as pessoas da história, o que disseram, o objetivo do personagem
 ├── agente_v3.py      # Agente v3 = v2 + memória do mundo
 ├── agente_v4.py      # Agente v4 = v3 + condução de mesa (o agente do jogo; o v2 é o das avaliações)
+├── leitura_da_acao.py # o que o v4 lê além do léxico medido: pergunta, ataque, tiros, saque, perda de item
+├── preludio.py       # o prelúdio: como é o mundo de cada estilo, antes da cena de abertura
 ├── mesa.py           # Mesa (multijogador, protótipo): vários personagens, um por vez, sobre o Agente v4
 └── bancada.py        # modelos adversos SIMULADOS, para conferir as garantias sem GPU
 interface_grafica.py  # o jogo (Tkinter); tema.py, desenhos.py, pixelart.py, efeitos.py, componentes.py: a tela
@@ -152,7 +154,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 550 testes automatizados (`testes/`), todos passando — 9 deles
+cobertos por 579 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -357,7 +359,17 @@ python autojogar.py --modelo llama3.2:3b --estilo fantasia --repeticoes 3
 
 ### Exportar a história (PDF)
 
-O botão "Exportar PDF" gera um livro em A5 com capa e um capítulo por etapa da jornada. O arquivo vai para `~/GM-Estilistico/historias/` e precisa do `reportlab`.
+O botão "Exportar PDF" gera um livro em A5 com capa, o prelúdio e um capítulo por etapa da jornada (numa mesa, a
+capa tem todos os personagens e cada ação diz de quem é). O arquivo vai para `~/GM-Estilistico/historias/`. Com o
+`reportlab` instalado (`pip install -r requirements.txt`), é ele que compõe as páginas; sem ele, `exportar_pdf.py`
+escreve o mesmo livro só com a biblioteca padrão (fontes Times do próprio PDF, texto justificado).
+
+### Prelúdio
+
+Antes da cena de abertura, enquanto o modelo escreve, aparece o **prelúdio** (`gm_estilistico/preludio.py`): como
+é o mundo do estilo (texto fixo, escrito à mão), onde a história começa e quem chega lá. Aparece na janela, na
+página da mesa, no terminal e no PDF. O Mestre recebe o mundo numa linha, para não contradizer o que os jogadores
+leram.
 
 ### Modelo online com cota (PCs sem GPU)
 
@@ -427,6 +439,21 @@ de RPG numa mesa de verdade (`gm_estilistico/agente_v4.py`). As regras de decis�
   novo acontecer; cada cena termina num ponto que peça a reação do jogador.
 - **Fecha e retoma** (regra): epílogo no fim da história (o caminho, quem marcou a história, o que o personagem
   buscava) e "Da última vez: ..." ao continuar uma partida salva.
+
+Depois da mesa de 10/10/2026 (llama3:latest, Cyberpunk, dois jogadores; DIAGNÓSTICO, seção 15), o v4 também
+(`gm_estilistico/leitura_da_acao.py`):
+
+- **Resolve a ação** (prompt + regra): a regra de narração pede a ação acontecendo até o resultado (a anterior,
+  "termine ... sem resolver a cena por ele", virou "pronta a atacar o guarda... O que você faz agora?"); atacar
+  alguém rola dado mesmo com verbos que o léxico medido não conhece ("mato", "esfaqueio", "dou 4 tiros") e conta
+  como agressão; a narração que para antes do golpe é reescrita; "o guarda cai" não é lido como falha de quem ataca.
+- **Responde perguntas** (regra): pergunta não é ato, não se julga e não rola dado; a de munição, a ficha responde.
+- **Conta as balas** (regra): "dou 4 tiros" muda "pistola (8 balas)" para "pistola (4 balas)"; sem balas, o gatilho
+  só faz clique; recarregar gasta o pente de reserva.
+- **Guarda os itens** (regra): um item só sai do inventário se a ação o dá, larga, joga ou gasta, ou se a cena diz
+  que ele se foi; revistar alguém ("pego as coisas do guarda") pode render o que essa pessoa carrega.
+- **Não redescreve o ambiente** (prompt + regra): a frase que só rediz, com outras palavras, uma frase dos turnos
+  anteriores sai (0,9% das frases nas 25 partidas longas gravadas).
 
 O jogo (janela, `main.py` e Mesa) usa o v4; as avaliações continuam no v2, o agente medido (`--agente v3` ou
 `--agente v2` na janela para jogar com os outros). Para medir: `rodada14.bat` (ou `python rodada14.py`): o v4 em
@@ -578,10 +605,25 @@ rede, o anfitrião pode jogar por ele ou **passar a vez**. A **conversa da mesa*
 (fora do personagem; o modelo não lê) tem campo próprio, separado da ação: na
 janela, a linha "Conversa da mesa" abaixo da ação, que funciona mesmo enquanto
 o Mestre escreve; na página, a caixa de baixo. Se o Mestre puser uma fala na
-boca do personagem de outro jogador, a frase sai da cena (ou a cena é
-reescrita com a correção). **Salvar** guarda a
-mesa inteira; ao carregar, quem jogava pela rede entra de novo e **assume**
-o personagem dele.
+boca do personagem de outro jogador (pelo nome ou por "ele grita", logo depois
+de falar dele), a frase sai da cena (ou a cena é reescrita com a correção).
+**Salvar** guarda a mesa inteira; ao carregar, quem jogava pela rede entra de
+novo e **assume** o personagem dele.
+
+**A vez** segue a ordem da mesa, mas a cena pode pedir outra coisa (mesa de
+10/10: "baba agiu, o guarda perguntou a ele o que estava fazendo, e a vez
+voltou para mim"):
+
+- quem agiu **continua** quando a narração termina com alguém se dirigindo a
+  ele ("'Você está fazendo o quê?!', ele pergunta"), até 3 turnos seguidos;
+- quem a ação de um jogador **atinge ou chama** (o personagem de outro
+  jogador, pelo primeiro nome ou pelo nome de quem o joga: "MATO Guga" vira
+  "MATO baba") **responde** em seguida; depois a ordem continua de onde estava;
+- atacar o personagem de outro jogador rola dado e, acertando, fere (Vida −2,
+  −3 num crítico), mas não mata nem desmaia ninguém: o que acontece com ele
+  depois quem decide é o jogador dele.
+
+A abertura fala com o grupo ("Você e Rin chegam" vira "Vocês chegam").
 
 ```bash
 python interface_grafica.py --backend mock --partida-rapida --estilo terror --mesa 3   # mesa sorteada, sem modelo
@@ -589,7 +631,7 @@ python servidor_mesa.py --estilo cyberpunk     # só a página da mesa, com o mo
 python servidor_mesa.py --internet tunel       # a mesma página de teste, também pela internet (precisa do cloudflared)
 ```
 
-Garantido por testes (`test_mesa.py`, `test_servidor_mesa.py`, `test_pagina_da_mesa.py`,
+Garantido por testes (`test_mesa.py`, `test_mesa_de_10_10.py`, `test_servidor_mesa.py`, `test_pagina_da_mesa.py`,
 `test_interface.py`): com **um** jogador, a mesa manda ao modelo os mesmos prompts e
 chega aos mesmos turnos que o Agente v4, o do jogo (seis modelos de bancada e o simulado, nos
 três estilos); com vários, as regras valem por personagem; o texto de um jogador chega

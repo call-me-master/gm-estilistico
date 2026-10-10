@@ -20,12 +20,26 @@ d35e7cb689; contagens e exemplos no DIAGNÓSTICO, seção 13):
    continuar uma partida salva, um "da última vez". Os dois saem da crônica e da memória, sem modelo.
 
 O julgamento, a ficha, os itens, o lugar e a Jornada são os do v2, intactos (o v2 é o que as Rodadas 12 e 13
-mediram; a trava de equivalência garante que ele não mudou). NÃO MEDIDO com modelo real: `python rodada14.py`.
+mediram; a trava de equivalência garante que ele não mudou). A Rodada 14 rápida mediu o v4 até aqui (revisão
+6d3638c616). NÃO MEDIDO com modelo real: `python rodada14.py`.
+
+Depois da mesa de 10/10/2026 (llama3, Cyberpunk, dois jogadores; casos em leitura_da_acao.py e no DIAGNÓSTICO,
+seção 15), o v4 também:
+
+6. RESOLVE A AÇÃO. As regras pedem a ação acontecendo até o resultado; ataque a alguém rola dado mesmo quando o
+   léxico medido não conhece o verbo ("mato", "esfaqueio", "dou 4 tiros") e conta como agressão; a narração que
+   para antes do golpe ("pronta a atacar o guarda...") é reescrita.
+7. RESPONDE PERGUNTAS. Pergunta não é ato: não se julga, responde-se (e a de munição, a ficha responde).
+8. CONTA AS BALAS E GUARDA OS ITENS. Cada tiro sai da "pistola (8 balas)"; sem balas, o gatilho só faz clique.
+   Um item só sai do inventário se a ação o dá, larga ou gasta, ou se a cena diz que ele se foi. Revistar alguém
+   pode render o que essa pessoa carrega.
+9. NÃO REDIZ O AMBIENTE. A frase que só repete o clima dos turnos anteriores com outras palavras sai.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from .agente import (
     A_CAMINHO,
@@ -33,13 +47,36 @@ from .agente import (
     atitude_do_lugar,
     frases_com_falas,
     mesmo_lugar,
+    narrativa_afirma_posse,
     sem_frases_copiadas,
 )
 from .agente_v3 import AgenteV3, _minuscula
-from .analise import Analise, analisar_acao, nomes_do_fato
+from .analise import Analise, nomes_do_fato
 from .controle import Turno
 from .estado import normalizar_texto
+from .leitura_da_acao import (
+    TODOS,
+    acao_cortada,
+    arma_com_municao,
+    ataque_a_distancia,
+    capacidade,
+    com_balas,
+    disparos,
+    e_pergunta,
+    frases_de_enchimento,
+    municao_avulsa,
+    perda_justificada,
+    pergunta_sobre_municao,
+    quer_recarregar,
+    quer_saquear,
+    tem_com_que_atirar,
+    tiro_sem_alvo,
+    verbo_de_ataque,
+)
 from .memoria import Pessoa, fala_do_personagem, falas, mencoes
+from .preludio import MUNDO_NO_PROMPT
+from .sistemas import CYBERPUNK, FANTASIA, TERROR
+from .sistemas import rolar_teste as rolar_teste_de_atributo
 
 JANELA_DE_REPETICAO = 12  # narrações anteriores de onde uma frase copiada é tirada (o v2 olha 3)
 MAX_NA_RECAPITULACAO = 3
@@ -47,11 +84,16 @@ MAX_PESSOAS_NO_EPILOGO = 4
 MAX_LUGARES_NO_EPILOGO = 6
 
 # entram nas regras de narração do v2, antes da última ("As 'Instruções deste turno'...")
+# Até a Rodada 14 rápida a segunda regra dizia "Termine a narração num ponto que peça a reação do jogador ..., sem
+# resolver a cena por ele"; na mesa de 10/10 o llama3 leu isso como "não resolva a ação" ("matar o guarda" ->
+# "pronta a atacar o guarda... O que você faz agora?").
 REGRAS_DO_MESTRE = (
     "- O personagem é do jogador: não escreva falas dele nem decida o que ele faz, sente ou responde além do que o "
     "jogador escreveu. Quem fala na cena são as outras pessoas.\n"
-    "- Termine a narração num ponto que peça a reação do jogador (alguém se dirige a ele, algo acontece, um "
-    "caminho se abre), sem resolver a cena por ele.\n"
+    "- Narre a ação do jogador acontecendo AGORA, até o resultado (dá certo ou falha, conforme o dado e o mundo); "
+    "não pare antes de ela acontecer. Depois, termine num ponto que peça a próxima decisão dele (alguém se dirige "
+    "a ele, algo acontece, um caminho se abre).\n"
+    "- Não descreva de novo o lugar a cada turno (o clima, as luzes, os cheiros): conte só o que mudou.\n"
 )
 _ULTIMA_REGRA = "- As 'Instruções deste turno'"
 INSTRUCAO_DE_CONDUCAO = (
@@ -59,6 +101,33 @@ INSTRUCAO_DE_CONDUCAO = (
     "ligado à etapa da história (alguém aparece, um obstáculo, uma descoberta), e termine com algo que peça "
     "uma decisão dele."
 )
+INSTRUCAO_DE_PERGUNTA = (
+    "A ação é uma PERGUNTA do jogador, não um ato do personagem. Responda a ela de forma direta na narração, com "
+    "base no Estado do mundo: se for dirigida a alguém da cena, essa pessoa responde; se não, o narrador responde. "
+    "Não mude de assunto e não faça o personagem agir."
+)
+INSTRUCAO_DE_SAQUE = (
+    "O jogador procura o que uma pessoa (ou um corpo) carrega: diga o que ele encontra — 1 ou 2 objetos que essa "
+    "pessoa teria de verdade, como uma arma, um documento, dinheiro ou uma chave — e ponha esses objetos em "
+    "itens_ganhos. Se não há ninguém ali para revistar, diga isso."
+)
+CORRECAO_DE_ACAO_CORTADA = (
+    "CORREÇÃO: a narração parou antes de o ataque acontecer (“{trecho}”). O jogador já decidiu: narre o golpe ou o "
+    "tiro acontecendo AGORA e o resultado dele, conforme o dado; só depois, o que muda na cena."
+)
+# atributo do ataque em cada estilo: (corpo a corpo, à distância)
+ATRIBUTO_DO_ATAQUE = {TERROR: ("forca", "agilidade"), FANTASIA: ("forca", "destreza"), CYBERPUNK: ("corpo", "reflexos")}
+_CRIATURAS = frozenset(
+    "criatura criaturas monstro monstros coisa fera feras besta bestas demonio demonios zumbi zumbis androide "
+    "androides robo robos drone drones cao caes cachorro lobo lobos goblin goblins orc orcs esqueleto esqueletos "
+    "aranha aranhas serpente serpentes cobra cobras rato ratos inimigo inimigos alvo alvos vulto vultos sombra "
+    "sombras".split())
+_PALAVRAS_DE_MUNICAO = frozenset("bala balas municao tiro tiros disparo disparos pente carregador".split())
+# o golpe deu certo ou não (só nos turnos de ataque: ver AgenteV4._coerencia_com_dado)
+_ATAQUE_FALHOU = re.compile(r"\b(erra|errou|errando|nao acerta|nao atinge|nao consegue|desvia|desviou|se esquiva|"
+                            r"esquiva|bloqueia|bloqueou|apara|aparou|escapa|escapou|em vao|falha|falhou|fracassa)\b")
+_ATAQUE_ACERTOU = re.compile(r"\b(acerta|acertou|atinge|atingiu|derruba|derrubou|desaba|desabou|tomba|tombou|cai|"
+                             r"caiu|sangra|grita de dor|geme|desmaia|desmaiou|inconsciente|morre|morreu|ferido|ferida)\b")
 _CABECALHO = "Pessoas que o personagem já encontrou (as mesmas pessoas: mantenha nomes e papéis; o que disseram continua valendo):"
 _AQUI = "Nesta cena agora:"
 _NINGUEM_AQUI = "Nesta cena agora: ninguém que o personagem já conheça."
@@ -191,23 +260,222 @@ class AgenteV4(AgenteV3):
         i = self.prompt_sistema.find(_ULTIMA_REGRA)
         self.prompt_sistema = (self.prompt_sistema[:i] + REGRAS_DO_MESTRE + self.prompt_sistema[i:] if i >= 0
                                else f"{self.prompt_sistema}\n{REGRAS_DO_MESTRE.rstrip()}")
+        mundo = MUNDO_NO_PROMPT.get(self.estilo)
+        if mundo and "\nComo narrar:" in self.prompt_sistema:  # (o que os jogadores leram no prelúdio)
+            self.prompt_sistema = self.prompt_sistema.replace("\nComo narrar:", f"\n{mundo}\nComo narrar:", 1)
         self._entrada = ""
         self._jogador_falou = False
         self._repetida = False
         self._presenca: dict[str, list[str]] = {}
+        self._pergunta = False
+        self._saque = False
+        self._ataque = ""
+        self._tiro: dict | None = None
+        self._trecho_cortado = ""
+        self._inventario_antes: list[str] = []
 
     # ------------------------------------------------------------ turnos ---
 
     def processar_turno(self, entrada_jogador: str, testes_prontos: list[dict] | None = None) -> Turno:
         self._entrada = entrada_jogador
-        self._jogador_falou = jogador_fala(entrada_jogador, analisar_acao(entrada_jogador, self.estilo))
+        analise = self._analisar(entrada_jogador)
+        self._jogador_falou = jogador_fala(entrada_jogador, analise)
+        # 7. pergunta: o v2 já trata a pergunta sobre o próprio personagem; esta é a pergunta em geral
+        self._pergunta = (e_pergunta(entrada_jogador) and not analise.consulta and not analise.transgressao
+                          and not analise.pergunta_sobre_si)
+        self._saque = not self._pergunta and quer_saquear(entrada_jogador, analise.cita_pessoa)
+        self._ataque = "" if self._pergunta or e_pergunta(entrada_jogador) else verbo_de_ataque(entrada_jogador)
+        self._tiro = None if e_pergunta(entrada_jogador) or self.estado.fim_de_jogo else self._planejar_disparos(entrada_jogador)
+        self._trecho_cortado = ""
+        self._inventario_antes = list(self.estado.inventario_jogador)
         recentes = [t["entrada"] for t in self.estado.historico_turnos[-2:] if t.get("entrada") != "(abertura)"]
         self._repetida = normalizar_texto(entrada_jogador) in {normalizar_texto(a) for a in recentes}
         self._presenca = {}
-        turno = super().processar_turno(entrada_jogador, testes_prontos)
+        try:
+            turno = super().processar_turno(entrada_jogador, testes_prontos)
+        finally:
+            self._saque = False  # (o que se revista só fica "à vista" durante o turno do saque)
         if turno.julgamento is not None and self._repetida and turno.formato != "sistema":
             turno.julgamento["conducao"] = True
         return turno
+
+    def _analisar(self, entrada: str) -> Analise:
+        """
+        A leitura do v2, mais o que ela não sabe (leitura_da_acao.py): pergunta não se julga; atacar uma pessoa
+        com um verbo que o léxico não conhece é agressão; revistar alguém pode render item.
+        """
+        base = super()._analisar(entrada)
+        if base.letal or base.consulta:
+            return base
+        if e_pergunta(entrada) and not base.transgressao:
+            if pergunta_sobre_municao(entrada):  # quem responde é a ficha (ver _resposta_de_posse)
+                return replace(base, consulta="posse", objeto_consultado="balas", comum_garantida=True,
+                               pergunta_sobre_si=True, motivo="pergunta sobre a munição: a ficha responde")
+            return replace(base, comum_garantida=True, rende_item=False, pega=False, objeto_pego="", furto=False,
+                           desloca=False, destino="", parada=True, estranho_em_publico=False,
+                           motivo="pergunta do jogador: não é um ato")
+        verbo = verbo_de_ataque(entrada)
+        if verbo and not base.transgressao and self._cita_alguem(entrada, base):
+            base = replace(base, transgressao="agressao", comum_garantida=False, motivo=f"'{verbo}' contra uma pessoa")
+        if quer_saquear(entrada, base.cita_pessoa) and not base.rende_item:
+            base = replace(base, rende_item=True)
+        return base
+
+    def _cita_alguem(self, entrada: str, analise: Analise) -> bool:
+        """A ação é contra uma PESSOA (o léxico diz; a Mesa acrescenta os personagens dos outros jogadores)."""
+        return analise.cita_pessoa
+
+    def rolar_teste(self, entrada_jogador: str) -> list[dict]:
+        """
+        O teste do v2, mais o do ataque que o léxico medido não conhece ("mato o guarda", "esfaqueio", "dou 4 tiros
+        no guarda"): sem dado, o modelo parava antes do golpe. Pergunta não rola dado.
+        """
+        if e_pergunta(entrada_jogador):
+            return []
+        testes = super().rolar_teste(entrada_jogador)
+        if testes or not self.dados or self.estado.fim_de_jogo:
+            return testes
+        if not verbo_de_ataque(entrada_jogador):
+            return []
+        analise = self._analisar(entrada_jogador)
+        palavras = set(normalizar_texto(entrada_jogador).split())
+        a_distancia = ataque_a_distancia(entrada_jogador) or bool(disparos(entrada_jogador))
+        if not (self._cita_alguem(entrada_jogador, analise) or palavras & _CRIATURAS
+                or (a_distancia and not tiro_sem_alvo(entrada_jogador))):
+            return []
+        perto, longe = ATRIBUTO_DO_ATAQUE.get(self.estilo, ATRIBUTO_DO_ATAQUE[TERROR])
+        return [rolar_teste_de_atributo(self.estado.ficha, longe if a_distancia else perto, self.rng).como_dict()]
+
+    # -------------------------------------------------- munição e itens ---
+
+    def _planejar_disparos(self, entrada: str) -> dict | None:
+        """O que a regra da munição decide ANTES de o modelo escrever (vai nas instruções do turno)."""
+        inventario = self.estado.inventario_jogador
+        tiros = disparos(entrada)
+        if not tiros:
+            if not quer_recarregar(entrada):
+                return None
+            arma = arma_com_municao(inventario, entrada)
+            if arma is None:
+                return None
+            reserva = municao_avulsa(inventario)
+            return {"tipo": "recarga", "item": arma[1], "balas": arma[2], "reserva": reserva[1] if reserva else "",
+                    "capacidade": max(capacidade(arma[1]), arma[2])}
+        arma = arma_com_municao(inventario, entrada)
+        if arma is None:
+            return None if tem_com_que_atirar(inventario) else {"tipo": "sem_arma"}
+        _, item, balas = arma
+        pedidos = balas if tiros == TODOS else tiros
+        saem = min(pedidos, balas)
+        return {"tipo": "tiro", "item": item, "balas": balas, "pedidos": max(pedidos, saem), "saem": saem,
+                "restam": balas - saem}
+
+    def _instrucao_de_municao(self) -> str:
+        t = self._tiro
+        if not t:
+            return ""
+        if t["tipo"] == "sem_arma":
+            return ("O personagem não carrega arma de fogo: ele não tem com que atirar. Narre isso, sem inventar uma "
+                    "arma para ele.")
+        arma = re.sub(r"\s*\([^)]*\)", "", t["item"]).strip()
+        if t["tipo"] == "recarga":
+            if not t["reserva"]:
+                return (f"O personagem não tem munição de reserva para recarregar {arma}: ele procura e não "
+                        "encontra.")
+            return f"Regra da munição: o personagem recarrega {arma} com {t['reserva']}; a arma fica carregada."
+        if not t["balas"]:
+            return f"Regra da munição: {arma} está sem balas. O gatilho só faz um clique seco: nenhum tiro sai."
+        if t["pedidos"] > t["saem"]:
+            return (f"Regra da munição: {arma} só tinha {t['balas']} {'bala' if t['balas'] == 1 else 'balas'}. Saem "
+                    f"{t['saem']} {'tiro' if t['saem'] == 1 else 'tiros'}; depois o gatilho só faz um clique seco e a "
+                    "arma fica sem balas. Narre isso.")
+        return (f"Regra da munição: {arma} tinha {t['balas']} balas; saem {t['saem']} "
+                f"{'tiro' if t['saem'] == 1 else 'tiros'} e restam {t['restam']}. Se a narração falar das balas, use "
+                "esses números.")
+
+    def _gastar_municao(self, turno: Turno) -> None:
+        """Depois do turno: a contagem de balas muda no nome do item ("pistola (8 balas)" -> "pistola (4 balas)")."""
+        t, e = self._tiro, self.estado
+        if not t or t["tipo"] not in ("tiro", "recarga") or t["item"] not in e.inventario_jogador:
+            return
+        i = e.inventario_jogador.index(t["item"])
+        if t["tipo"] == "recarga":
+            if not t["reserva"] or t["reserva"] not in e.inventario_jogador:
+                return
+            e.inventario_jogador.remove(t["reserva"])
+            i = e.inventario_jogador.index(t["item"])
+            novo, motivo = com_balas(t["item"], t["capacidade"]), f"recarregada com {t['reserva']}"
+            e.flags_jogador.pop("municao_faltou", None)
+        else:
+            if not t["saem"]:
+                return
+            novo = com_balas(t["item"], t["restam"])
+            motivo = f"{t['saem']} {'disparo' if t['saem'] == 1 else 'disparos'}"
+            e.flags_jogador.pop("municao_faltou", None)
+            if t["pedidos"] > t["saem"]:
+                motivo += f"; os outros {t['pedidos'] - t['saem']} não saíram"
+                e.flags_jogador["municao_faltou"] = {"turno": len(e.historico_turnos), "arma": novo,
+                                                     "pedidos": t["pedidos"], "saiu": t["saem"]}
+        e.inventario_jogador[i] = novo
+        e.registrar_evento(f"munição: {t['item']} -> {novo}")
+        turno.atualizacoes_aplicadas.append({"campo": "municao", "valor": novo, "motivo": motivo})
+        turno.consertos.append("municao")
+
+    def _conferir_perdas(self, turno: Turno, entrada: str) -> None:
+        """
+        8. Um item só sai do inventário se a ação o dá, larga ou gasta, ou se a cena diz que ele se foi. Mesa de
+        10/10: "pego meu cabo de fibra e MATO Guga" -> o modelo marcou o cabo como perdido, e a narração terminava
+        com "você segura o cabo de fibra com força".
+        """
+        e = self.estado
+        for u in [u for u in turno.atualizacoes_aplicadas if u.get("campo") == "inventario_remover"]:
+            item = str(u.get("valor") or "")
+            if not item or item in e.inventario_jogador or perda_justificada(item, entrada, turno.narrativa_gerada):
+                continue
+            pos = self._inventario_antes.index(item) if item in self._inventario_antes else len(e.inventario_jogador)
+            e.inventario_jogador.insert(min(pos, len(e.inventario_jogador)), item)
+            e.registrar_evento(f"item devolvido ao inventário: {item} (a perda não estava na ação nem na cena)")
+            turno.atualizacoes_aplicadas.remove(u)
+            com_ele = narrativa_afirma_posse(turno.narrativa_gerada, item)
+            if turno.julgamento is not None:
+                turno.julgamento.setdefault("descartes", []).append(
+                    f"perda de '{item}' recusada: " + ("a cena mostra o item com o personagem" if com_ele
+                                                       else "a ação não o dá, não o larga e não o gasta"))
+            if "inventario" not in turno.consertos:
+                turno.consertos.append("inventario")
+
+    def _depois_do_turno(self, entrada: str, turno: Turno) -> None:
+        # (antes da crônica do v3: ela registra "perdeu ou usou X" a partir do que o turno aplicou)
+        self._conferir_perdas(turno, entrada)
+        self._gastar_municao(turno)
+        super()._depois_do_turno(entrada, turno)
+
+    def _resposta_de_posse(self, objeto: str) -> str | None:
+        """A ficha responde "quantas balas eu tenho?"; e explica os tiros que não saíram por falta de bala."""
+        texto = super()._resposta_de_posse(objeto)
+        faltou = self.estado.flags_jogador.get("municao_faltou")
+        recente = isinstance(faltou, dict) and len(self.estado.historico_turnos) - int(faltou.get("turno") or 0) <= 5
+        if texto and recente and set(normalizar_texto(objeto).split()) & _PALAVRAS_DE_MUNICAO:
+            texto += (f" No turno {faltou.get('turno')} você tentou {faltou.get('pedidos')} disparos, mas só "
+                      f"{faltou.get('saiu')} saíram: depois disso, o gatilho só fez clique.")
+        return texto
+
+    def _objeto_visivel(self, item: str) -> bool:
+        """Durante um saque, o que a pessoa revistada carrega está à vista (é o Mestre quem diz o que é)."""
+        return self._saque or super()._objeto_visivel(item)
+
+    def _coerencia_com_dado(self, narrativa: str, sucesso: bool) -> bool | None:
+        """
+        Num ataque, "o guarda cai" é o golpe dando certo (a leitura do v2 toma "cai" por falha de quem age, e pedia
+        outra narração); "ele desvia" e "você erra" são o golpe falhando.
+        """
+        if not self._ataque:
+            return super()._coerencia_com_dado(narrativa, sucesso)
+        texto = normalizar_texto(narrativa)
+        falha, exito = bool(_ATAQUE_FALHOU.search(texto)), bool(_ATAQUE_ACERTOU.search(texto))
+        if falha == exito:
+            return None
+        return exito if sucesso else falha
 
     # ------------------------------------------------- o texto do Mestre ---
 
@@ -219,6 +487,15 @@ class AgenteV4(AgenteV3):
             sem_copia = sem_frases_copiadas(narrativa, longe)
             if sem_copia != narrativa and len(sem_copia) >= 40:
                 narrativa = sem_copia
+                if "repeticao" not in consertos:
+                    consertos.append("repeticao")
+        # 9. a frase que só redescreve o ambiente dos turnos anteriores, com outras palavras
+        enchimento = frases_de_enchimento(narrativa, anteriores)
+        if enchimento:
+            frases = frases_com_falas(narrativa)
+            novas = ["" if f in enchimento else f for f in frases]
+            if len(" ".join(n for n in novas if n)) >= 40:
+                narrativa = _reconstruir(narrativa, frases, novas)
                 if "repeticao" not in consertos:
                     consertos.append("repeticao")
         # 1. o personagem não fala quando o jogador não disse nada
@@ -239,7 +516,17 @@ class AgenteV4(AgenteV3):
         motivos = super()._motivos_de_reescrita(narrativa, analise, teste_acao, ausentes, nomes, anteriores)
         if "terceira_pessoa" not in motivos and motivos != ["vazio"] and em_segunda_pessoa(narrativa, self._quem_joga())[1]:
             motivos.append("terceira_pessoa")  # o nome sobrou porque a cena fala dele por "ele/ela": reescrever
+        if self._ataque and motivos != ["vazio"] and not self.estado.fim_de_jogo:
+            self._trecho_cortado = acao_cortada(narrativa)
+            if self._trecho_cortado:
+                motivos.append("acao_cortada")  # 6. "pronta a atacar o guarda... O que você faz agora?"
         return motivos
+
+    def _correcoes(self, motivos, teste_acao, ausentes, nomes) -> list[str]:
+        linhas = super()._correcoes(motivos, teste_acao, ausentes, nomes)
+        if "acao_cortada" in motivos:
+            linhas.append(CORRECAO_DE_ACAO_CORTADA.format(trecho=_encurtar(self._trecho_cortado, 60)))
+        return linhas
 
     def _lembrete(self, pedidos: list[dict]) -> str:
         """O nome que o jogador declarou volta à cena como narração, não como fala dele ("Você pergunta por Tomé.")."""
@@ -258,9 +545,16 @@ class AgenteV4(AgenteV3):
 
     def _instrucoes(self, analise: Analise, *args, **kwargs) -> list[str]:
         linhas = super()._instrucoes(analise, *args, **kwargs)
-        if self._repetida and not analise.letal and not self.estado.fim_de_jogo:
+        if self._repetida and not analise.letal and not self.estado.fim_de_jogo and not self._pergunta:
             linhas.insert(1 if self.estruturar_jornada else 0,
                           INSTRUCAO_DE_CONDUCAO.format(acao=_encurtar(" ".join(self._entrada.split()), 60)))
+        if self._pergunta and not analise.letal:
+            linhas.append(INSTRUCAO_DE_PERGUNTA)
+        if self._saque and not analise.letal:
+            linhas.append(INSTRUCAO_DE_SAQUE)
+        municao = self._instrucao_de_municao()
+        if municao and not analise.letal:
+            linhas.append(municao)
         return linhas
 
     # ------------------------------------------------------------ prompt ---

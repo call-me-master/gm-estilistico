@@ -25,6 +25,16 @@ roteirizados; a qualidade da narração de um modelo de verdade numa mesa NÃO f
 
 A Mesa não sabe nada de rede nem de janela: quem a usa (interface_grafica.py, servidor_mesa.py) lê os
 eventos (`eventos_desde`) ou registra um ouvinte (`ao_evento`).
+
+A VEZ (mesa de 10/10/2026, dois jogadores: "baba agiu, o guarda perguntou a ele o que estava fazendo, e a vez
+voltou para mim"). A ordem da mesa é a dos lugares, mas a cena pode pedir outra coisa:
+- quem a ação de um jogador atinge ou chama (o personagem de outro jogador, pelo primeiro nome ou pelo nome de
+  quem o joga) responde em seguida;
+- quem agiu continua quando a narração termina com alguém se dirigindo a ele ("'Você está fazendo o quê?!', ele
+  pergunta"), até MAX_TURNOS_SEGUIDOS turnos seguidos;
+- depois, a ordem continua de onde estava (a resposta de quem já ia jogar vale como a vez dele).
+Ataque ao personagem de outro jogador rola dado; acertando, fere (DANO_ENTRE_PERSONAGENS), mas não mata nem
+desmaia ninguém: o que acontece com ele depois quem decide é o jogador dele.
 """
 
 from __future__ import annotations
@@ -39,6 +49,7 @@ from pathlib import Path
 
 from .agente import INSTRUCAO_ABERTURA_V2, frases_com_falas
 from .agente_v4 import AgenteV4
+from .analise import Analise
 from .controle import Turno
 from .estado import (
     Cenario,
@@ -48,10 +59,15 @@ from .estado import (
     normalizar_texto,
 )
 from .geracao import ModuloDeGeracao
+from .leitura_da_acao import verbo_de_ataque
+from .memoria import _ANTES_DE_QUEM_RECEBE, _fora_das_falas, _palavras, _quem_fala, falas, mencoes
 from .narrativa import ORDEM_CANONICA
+from .preludio import texto_do_preludio, titulo_do_preludio
 from .sistemas import FANTASIA, TERROR
 
 MAX_JOGADORES = 4
+MAX_TURNOS_SEGUIDOS = 3  # quantos turnos seguidos alguém joga quando a cena continua falando com ele
+DANO_ENTRE_PERSONAGENS = 2  # golpe que acerta o personagem de outro jogador (3 num acerto crítico)
 TAMANHO_MAX_ACAO = 400  # caracteres de uma ação (o texto de um jogador vai para o prompt do modelo)
 TAMANHO_MAX_CONVERSA = 300  # caracteres de uma mensagem da conversa da mesa (não vai para o modelo)
 TAMANHO_MAX_NOME = 40
@@ -136,6 +152,97 @@ def lista_de_nomes(nomes: list[str]) -> str:
     return nomes[0] if len(nomes) == 1 else ", ".join(nomes[:-1]) + " e " + nomes[-1]
 
 
+def cita(texto: str, nome: str) -> bool:
+    """O texto cita esta palavra ou nome como palavra inteira, sem diferenciar maiúsculas ("MATO baba")."""
+    alvo = normalizar_texto(nome)
+    return bool(alvo) and f" {alvo} " in f" {normalizar_texto(texto)} "
+
+
+# depois destas palavras, o nome é de quem recebe a ação (o v3 usa a mesma lista, mais as contrações)
+_ANTES_DE_OBJETO = frozenset(_ANTES_DE_QUEM_RECEBE | {"no", "na", "nos", "nas", "num", "numa", "dos", "das"})
+
+
+def _pessoas_na_frase(texto: str, nomes: dict[str, str]) -> list[tuple[int, str, bool]]:
+    """
+    Quem a frase (sem as falas) cita, na ordem: [(posição, quem, recebe_a_acao)]. quem é o nome do personagem de um
+    jogador (nomes: primeiro nome sem acento -> nome) ou "" para alguém da história ("o guarda").
+    """
+    ps = _palavras(texto)
+    normas = [n for _, n in ps]
+    achadas = [(m.inicio, "", normas[m.inicio] in ("ao", "pelo", "pela", "no", "na", "num", "numa")
+                or (m.inicio >= 1 and normas[m.inicio - 1] in _ANTES_DE_OBJETO)) for m in mencoes(texto)]
+    for i, n in enumerate(normas):
+        if n in nomes:
+            achadas.append((i, nomes[n], i >= 1 and normas[i - 1] in _ANTES_DE_OBJETO))
+    return sorted(achadas)
+
+
+def fala_por_pronome(frases: list[str], i: int, nomes: dict[str, str]) -> str:
+    """
+    A frase i dá uma fala a "ele/ela" (ou a ninguém) e a pessoa de quem a narração vinha falando é o personagem
+    de um jogador? Devolve o nome dele ('' se não). Mesa de 10/10: "GustavoGay olha para você com uma expressão
+    de surpresa e medo. 'O que você fez?!' ele grita" — a fala é dele, e quem a decide é o jogador dele.
+    Vale quem é o sujeito na frase anterior ("Um guarda se aproxima de baba. 'Parado!' ele grita" é do guarda);
+    sem sujeito, quem foi citado ("Você agarra a mão de baba. Ele olha para você. 'O que é isso?' pergunta").
+    """
+    frase = frases[i]
+    trechos = falas(frase)
+    if not trechos or not nomes:
+        return ""
+    fora = _fora_das_falas(frase, trechos)
+    if _quem_fala(fora, mencoes(fora))[0] not in ("pronome", "desconhecido"):
+        return ""
+    for j in range(i - 1, max(-1, i - 4), -1):
+        anterior = frases[j]
+        citados = _pessoas_na_frase(_fora_das_falas(anterior, falas(anterior)), nomes)
+        if not citados:
+            continue  # ("Ele olha para você..." ou só o ambiente: a pessoa de quem se fala vem de antes)
+        sujeitos = [c for c in citados if not c[2]]
+        return (sujeitos or citados)[-1][1]
+    return ""
+
+
+def voces_para_o_grupo(narrativa: str, nomes: list[str]) -> str:
+    """
+    "Você e Rin chegam juntos", "Você, Rin e Kato entram", "Rin e você se olham" -> "Vocês ...": com mais de um
+    personagem, quem abre a cena fala com o grupo. (O verbo já vem no plural: só o sujeito muda.)
+    """
+    if len(nomes) < 2:
+        return narrativa
+    nome = "(?:" + "|".join(re.escape(primeiro_nome(n)) for n in nomes) + r")(?:\s+[A-ZÀ-Ý][\wÀ-ÿ]+)?"
+    padroes = (rf"\b(V|v)ocê((?:\s*,\s*{nome})*\s+e\s+{nome})(?![\wÀ-ÿ])",
+               rf"(?<![\wÀ-ÿ])(?:{nome})(?:\s*,\s*{nome})*\s+e\s+(v|V)ocê\b")
+    texto = re.sub(padroes[0], lambda m: m.group(1) + "ocês", narrativa)
+    return re.sub(padroes[1], lambda m: "Vocês" if m.start() == 0 or texto[:m.start()].rstrip()[-1:] in ".!?…" else "vocês", texto)
+
+
+_PEDIDO_INDIRETO = re.compile(r"\b(pergunta|perguntam|quer saber|querem saber|exige|exigem|ordena|ordenam|manda|"
+                              r"mandam|pede|pedem|cobra|cobram)\b(?:\s+\S+){0,6}?\s+voc[eê]s?\b", re.IGNORECASE)
+
+
+def pede_resposta(narrativa: str) -> bool:
+    """
+    A narração termina com alguém da cena se dirigindo a quem agiu: uma pergunta ("'Você está fazendo o quê?!',
+    ele pergunta"), uma ordem a "você" ("'Você, largue a arma!'") ou o pedido contado ("o guarda pergunta o que
+    você faz ali"). A pergunta genérica do narrador ("O que você faz agora?") não conta: é de toda cena.
+    """
+    for frase in frases_com_falas(narrativa)[-2:]:
+        trechos = falas(frase)
+        if trechos:
+            fora = _fora_das_falas(frase, trechos)
+            if _quem_fala(fora, mencoes(fora))[0] == "voce":
+                continue
+            for _, _, fala in trechos:
+                palavras = normalizar_texto(fala).split()
+                if "?" in fala or ({"voce", "voces"} & set(palavras) and fala.rstrip().endswith("!")):
+                    return True
+            continue
+        achado = _PEDIDO_INDIRETO.search(frase)
+        if achado and "voce" not in normalizar_texto(frase[:achado.start()]).split()[-3:]:
+            return True
+    return False
+
+
 @dataclass
 class Jogador:
     """Um personagem da mesa e o que é só dele."""
@@ -199,14 +306,74 @@ class AgenteDaMesa(AgenteV4):
     def __init__(self, *args, mesa: "Mesa", **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.mesa = mesa
+        self._alvo: Jogador | None = None  # o personagem de outro jogador que a ação cita
+        self._contra_o_alvo = False  # ...e ataca
 
     def _nao_sao_npcs(self) -> tuple[str, ...]:
-        """Os personagens dos jogadores não entram na memória como gente da história."""
-        return super()._nao_sao_npcs() + tuple(j.ficha.nome for j in self.mesa.jogadores)
+        """Os personagens dos jogadores (e os nomes de quem os joga) não entram na memória como gente da história."""
+        return super()._nao_sao_npcs() + tuple(j.ficha.nome for j in self.mesa.jogadores) + tuple(
+            j.dono for j in self.mesa.jogadores if j.dono)
 
     def _outros(self) -> list[Jogador]:
         ativo = self.mesa.da_vez
         return [j for j in self.mesa.jogadores if j.vivo and j is not ativo]
+
+    def _nomes_dos_outros(self) -> dict[str, str]:
+        """Primeiro nome sem acento -> nome, dos personagens dos outros jogadores."""
+        return {normalizar_texto(primeiro_nome(j.ficha.nome)): j.ficha.nome for j in self._outros()}
+
+    def _cita_alguem(self, entrada: str, analise: Analise) -> bool:
+        return super()._cita_alguem(entrada, analise) or self.mesa.alvo_da_acao(entrada, self.mesa.da_vez) is not None
+
+    def iniciar_cenario(self, cenario: Cenario) -> str:
+        """
+        A abertura é para o grupo: "Você e Rin chegam ao hotel" (mesa de 10/10) vira "Vocês chegam ao hotel" — na
+        página de quem joga com Rin, o "você" era outra pessoa.
+        """
+        narrativa = super().iniciar_cenario(cenario)
+        grupo = voces_para_o_grupo(narrativa, [j.ficha.nome for j in self.mesa.jogadores])
+        if grupo != narrativa:
+            for turnos in (self.estado.historico_turnos, self.estado.turnos_recentes):
+                if turnos and turnos[-1].get("narrativa") == narrativa:
+                    turnos[-1]["narrativa"] = grupo
+        return grupo
+
+    # ------------------------------------------------- um personagem contra o outro ---
+
+    def processar_turno(self, entrada_jogador: str, testes_prontos: list[dict] | None = None) -> Turno:
+        ativo = self.mesa.da_vez
+        self._alvo = self.mesa.alvo_da_acao(entrada_jogador, ativo) if ativo is not None else None
+        self._contra_o_alvo = self._alvo is not None and bool(verbo_de_ataque(entrada_jogador))
+        antes = len(self.estado.historico_turnos)
+        turno = super().processar_turno(entrada_jogador, testes_prontos)
+        if len(self.estado.historico_turnos) > antes and self._contra_o_alvo:
+            self._ferir_o_alvo(turno)
+        return turno
+
+    def _ferir_o_alvo(self, turno: Turno) -> None:
+        """O golpe que o dado disse que acerta fere o outro personagem, sem matá-lo (o destino dele é do jogador dele)."""
+        alvo = self._alvo
+        teste = next((t for t in turno.testes if t.get("tipo") == "acao"), None)
+        if alvo is None or not alvo.vivo or not teste or not teste.get("sucesso"):
+            return
+        dano = DANO_ENTRE_PERSONAGENS + (1 if teste.get("grau") in ("crítico", "extremo") else 0)
+        antes = alvo.ficha.vida
+        alvo.ficha.vida = max(1, antes - dano)
+        if alvo.ficha.vida != antes:
+            turno.atualizacoes_aplicadas.append({"campo": "personagem_vida", "valor": f"{alvo.ficha.nome}: {alvo.ficha.vida - antes}",
+                                                 "motivo": "golpe de outro personagem (regra do dado)"})
+
+    def _instrucao_do_alvo(self) -> str:
+        alvo, ativo = self._alvo, self.mesa.da_vez
+        if alvo is None or ativo is None:
+            return ""
+        nome = alvo.ficha.nome
+        if not self._contra_o_alvo:
+            return (f"A ação envolve {nome}, personagem de outro jogador: não escreva a resposta, as falas nem as "
+                    f"decisões de {nome}; quem joga com {nome} responde na vez dele.")
+        return (f"A ação de {ativo.ficha.nome} é contra {nome}, personagem de outro jogador: narre o golpe e se ele "
+                f"acerta (conforme o dado), mas {nome} não morre nem desmaia, e não decida o que {nome} sente, diz ou "
+                f"faz depois: quem joga com {nome} responde na vez dele.")
 
     def _bloco_do_grupo(self) -> str:
         outros = self._outros()
@@ -247,23 +414,34 @@ class AgenteDaMesa(AgenteV4):
         if entrada == INSTRUCAO_ABERTURA_V2:
             return INSTRUCAO_DE_ABERTURA_DA_MESA.format(todos=lista_de_nomes([ativo.ficha.nome] + nomes))
         presentes = INSTRUCAO_UM_OUTRO if len(nomes) == 1 else INSTRUCAO_VARIOS_OUTROS
-        return INSTRUCAO_DA_VEZ.format(nome=ativo.ficha.nome) + presentes.format(outros=lista_de_nomes(nomes))
+        texto = INSTRUCAO_DA_VEZ.format(nome=ativo.ficha.nome) + presentes.format(outros=lista_de_nomes(nomes))
+        alvo = self._instrucao_do_alvo()
+        return f"{texto} {alvo}" if alvo else texto
 
     def _gerar(self, entrada: str, instrucoes: list[str], com_aliado: bool = False):
         extra = self._instrucao_da_mesa(entrada)
         return super()._gerar(entrada, instrucoes + [extra] if extra else instrucoes, com_aliado)
 
+    def _falas_de_outros(self, frases: list[str]) -> list[bool]:
+        """Para cada frase: ela dá uma fala ao personagem de outro jogador (pelo nome ou por "ele/ela")?"""
+        outros, nomes = self._outros(), self._nomes_dos_outros()
+        return [any(fala_por(f, j.ficha.nome) for j in outros) or bool(fala_por_pronome(frases, i, nomes))
+                for i, f in enumerate(frases)]
+
     def _quem_fala_por_outro(self, narrativa: str) -> list[str]:
-        return [j.ficha.nome for j in self._outros() if any(fala_por(f, j.ficha.nome) for f in frases_com_falas(narrativa))]
+        frases = frases_com_falas(narrativa)
+        nomes = self._nomes_dos_outros()
+        quem = {j.ficha.nome for j in self._outros() if any(fala_por(f, j.ficha.nome) for f in frases)}
+        quem |= {n for i in range(len(frases)) if (n := fala_por_pronome(frases, i, nomes))}
+        return sorted(quem)
 
     def _consertar_texto(self, narrativa: str, anteriores: list[str]) -> tuple[str, list[str]]:
         """Além dos consertos do agente: a frase em que o Mestre fala por outro jogador sai da cena."""
         narrativa, consertos = super()._consertar_texto(narrativa, anteriores)
-        outros = self._outros()
-        if not outros:
+        if not self._outros():
             return narrativa, consertos
         frases = frases_com_falas(narrativa)
-        ficam = [f for f in frases if not any(fala_por(f, j.ficha.nome) for j in outros)]
+        ficam = [f for f, de_outro in zip(frases, self._falas_de_outros(frases)) if not de_outro]
         if len(ficam) < len(frases) and len(" ".join(ficam)) >= 40:
             return " ".join(ficam), consertos + ["grupo"]
         return narrativa, consertos
@@ -312,6 +490,9 @@ class Mesa:
         self._seq = 0  # número do último jogador criado (os ids não se repetem)
         self._senha = 0  # número da ocupação em curso (ver _liberar)
         self._vez: Jogador | None = None
+        self._ordem: Jogador | None = None  # de quem foi a última vez PELA ORDEM da mesa (respostas não contam)
+        self._seguidas = 0  # turnos seguidos de quem está na vez
+        self._antes_da_vez: Jogador | None = None  # quem jogou antes de quem está na vez
         self._trava = threading.RLock()
         self._novidade = threading.Condition(self._trava)
 
@@ -405,6 +586,10 @@ class Mesa:
                 raise ErroDaMesa("espere o Mestre terminar de escrever")
             j = self.jogador(pid)
             proximo = self._proximo(j) if self._vez is j else None
+            if self._ordem is j:  # (a ordem continua de quem vinha depois dele)
+                self._ordem = self._proximo(j) if self._proximo(j) is not j else None
+            if self._antes_da_vez is j:
+                self._antes_da_vez = None
             self.jogadores.remove(j)
             self._emitir("sistema", texto=f"{j.ficha.nome} deixa a mesa.")
             if self._vez is not j:
@@ -414,8 +599,8 @@ class Mesa:
                 if proximo is None or proximo is j:
                     self._encerrar("todos")
                 else:
-                    self._entrar(proximo)
-                    self._emitir("vez", quem=proximo.id, nome=proximo.ficha.nome)
+                    self._ordem = proximo
+                    self._dar_a_vez(proximo)
 
     def entregar(self, pid: str, dono: str = "", remoto: bool = False, conectado: bool = True) -> Jogador:
         """Muda quem joga um personagem (alguém da rede assume, ou ele volta para o computador do anfitrião)."""
@@ -466,16 +651,72 @@ class Mesa:
         if j.fatos and j.fatos[-1].get("n") == geral and not declara_fato(entrada, nomes_da_mesa):
             j.fatos.pop()
 
-    def _avancar(self, j: Jogador) -> None:
+    def _avancar(self, j: Jogador, alvo: Jogador | None = None, continua: bool = False) -> None:
+        """
+        Depois da vez de j: responde quem a ação dele atingiu ou chamou (alvo); senão, j continua se a cena
+        terminou falando com ele; senão, segue a ordem da mesa (ver o texto no topo do arquivo).
+        """
         if j.flags.get("historia_concluida"):
             self._encerrar("concluida")
             return
-        proximo = self._proximo(j)
+        if alvo is not None and alvo is not j and alvo.vivo and alvo in self.jogadores and alvo is not self._antes_da_vez:
+            self._dar_a_vez(alvo, "resposta", de=j)
+            return
+        if continua and j.vivo and len(self.vivos) > 1 and self._seguidas < MAX_TURNOS_SEGUIDOS:
+            self._dar_a_vez(j, "continua")
+            return
+        base = self._ordem if self._ordem in self.jogadores else j
+        proximo = self._proximo(base)
+        if proximo is j and len(self.vivos) > 1:
+            proximo = self._proximo(j)  # (j jogou fora da ordem, e era a vez dele: valeu como a vez dele)
         if proximo is None:
             self._encerrar("todos")
             return
-        self._entrar(proximo)
-        self._emitir("vez", quem=proximo.id, nome=proximo.ficha.nome)
+        self._ordem = proximo
+        self._dar_a_vez(proximo)
+
+    def _dar_a_vez(self, j: Jogador, motivo: str = "", de: Jogador | None = None) -> None:
+        anterior = self._vez
+        if j is anterior:
+            self._seguidas += 1
+        else:
+            self._seguidas, self._antes_da_vez = 1, anterior
+        self._entrar(j)
+        nome = j.ficha.nome
+        if motivo == "continua":
+            texto = f"{nome} continua: a cena espera a resposta"
+        elif motivo == "resposta" and de is not None:
+            texto = f"vez de {nome}, que responde a {primeiro_nome(de.ficha.nome)}"
+        else:
+            texto = f"vez de {nome}"
+        self._emitir("vez", quem=j.id, nome=nome, motivo=motivo, texto=texto)
+
+    # --------------------------------------------- o que a ação de um jogador cita ---
+
+    def _trocar_donos(self, texto: str, j: Jogador) -> str:
+        """
+        "MATO Guga" (Guga é quem joga com baba, e escreveu na conversa): na história, Guga é baba. O nome de quem
+        joga vira o primeiro nome do personagem dele, para o modelo e para quem lê.
+        """
+        for o in self.jogadores:
+            dono = " ".join(o.dono.split())
+            if o is j or len(dono) < 3 or any(normalizar_texto(dono) == normalizar_texto(primeiro_nome(x.ficha.nome))
+                                               for x in self.jogadores):
+                continue
+            texto = re.sub(rf"(?<![\wÀ-ÿ]){re.escape(dono)}(?![\wÀ-ÿ])", primeiro_nome(o.ficha.nome), texto,
+                           flags=re.IGNORECASE)
+        return texto
+
+    def alvo_da_acao(self, texto: str, j: Jogador | None) -> Jogador | None:
+        """O personagem de outro jogador que a ação cita pelo primeiro nome (o primeiro que aparece no texto)."""
+        citados = []
+        for o in self.jogadores:
+            if o is j or not o.vivo:
+                continue
+            achado = re.search(rf"(?<![\wÀ-ÿ]){re.escape(primeiro_nome(o.ficha.nome))}(?![\wÀ-ÿ])", texto, re.IGNORECASE)
+            if achado:
+                citados.append((achado.start(), o))
+        return min(citados, key=lambda c: c[0])[1] if citados else None
 
     def _encerrar(self, motivo: str) -> None:
         self.fim, self.fase = motivo, FIM
@@ -532,22 +773,30 @@ class Mesa:
             narrativa = self.agente.iniciar_cenario(cenario)
         except Exception as erro:
             with self._trava:
-                self.estado = self.agente = self._vez = None  # a mesa volta para a preparação
+                self.estado = self.agente = self._vez = self._ordem = None  # a mesa volta para a preparação
                 self._liberar(senha)
                 self._emitir("erro", texto=str(erro) or erro.__class__.__name__)
             raise
         with self._trava:
             primeiro = self._vez
             self.fase = JOGO
+            self._ordem, self._seguidas, self._antes_da_vez = primeiro, 1, None
             self._liberar(senha)
             self._emitir("abertura", titulo=cenario.titulo, narrativa=narrativa)
-            self._emitir("vez", quem=primeiro.id, nome=primeiro.ficha.nome)
+            self._emitir("vez", quem=primeiro.id, nome=primeiro.ficha.nome, motivo="",
+                         texto=f"vez de {primeiro.ficha.nome}")
         return narrativa
+
+    def _anunciar_preludio(self, cenario: Cenario) -> None:
+        """O prelúdio (gm_estilistico/preludio.py): todos leem enquanto o modelo escreve a cena de abertura."""
+        self._emitir("preludio", titulo=titulo_do_preludio(self.sistema),
+                     texto=texto_do_preludio(self.sistema, cenario, [j.ficha for j in self.jogadores]))
 
     def abrir(self, cenario: Cenario) -> str:
         """Começa a história (espera o modelo): devolve a cena de abertura."""
         senha = self._preparar_abertura()
         try:
+            self._anunciar_preludio(cenario)
             return self._abrir(cenario, senha)
         finally:
             self._liberar(senha)
@@ -558,6 +807,7 @@ class Mesa:
         e o agente já existem quando esta função volta.
         """
         senha = self._preparar_abertura()
+        self._anunciar_preludio(cenario)
         self._em_segundo_plano(senha, self._abrir, cenario, senha)
 
     def _reservar(self, pid: str | None, texto: str) -> tuple[Jogador, str, int]:
@@ -577,7 +827,7 @@ class Mesa:
                 raise ErroDaMesa(f"a ação é longa demais (no máximo {TAMANHO_MAX_ACAO} caracteres)")
             if not texto:
                 raise ErroDaMesa("escreva o que o personagem faz")
-            return j, texto, self._ocupar()
+            return j, self._trocar_donos(texto, j), self._ocupar()
 
     def _executar(self, j: Jogador, texto: str, senha: int) -> Turno:
         e, ag = self.estado, self.agente
@@ -599,7 +849,8 @@ class Mesa:
             self._emitir("turno", quem=j.id, nome=j.ficha.nome, turno=turno, fim_do_personagem=j.fim,
                          registrou=registrou)
             if registrou:
-                self._avancar(j)
+                alvo = ag._alvo if ag._alvo in self.jogadores else None
+                self._avancar(j, alvo=alvo, continua=pede_resposta(turno.narrativa_gerada))
         return turno
 
     def jogar(self, pid: str | None, texto: str) -> Turno:
@@ -695,7 +946,8 @@ class Mesa:
             if not dados.get("memoria_do_mundo"):
                 dados.pop("memoria_do_mundo", None)  # (como em EstadoDoMundo.salvar)
             dados["mesa"] = {"versao": 1, "vez": self._vez.id if self._vez else None, "seq": self._seq,
-                             "fim": self.fim, "jogadores": [j.como_dict() for j in self.jogadores]}
+                             "fim": self.fim, "jogadores": [j.como_dict() for j in self.jogadores],
+                             "ordem": self._ordem.id if self._ordem in self.jogadores else None}
         destino = Path(caminho)
         destino.parent.mkdir(parents=True, exist_ok=True)
         destino.write_text(json.dumps(dados, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -730,8 +982,11 @@ class Mesa:
         if da_vez is None or (not da_vez.vivo and not mesa.fim):
             da_vez = mesa._proximo(None) or mesa.jogadores[0]
         mesa._entrar(da_vez)
+        mesa._ordem = next((j for j in mesa.jogadores if j.id == guardado.get("ordem")), da_vez)
+        mesa._seguidas = 1
         return mesa
 
 
-__all__ = ["AgenteDaMesa", "ErroDaMesa", "Jogador", "Mesa", "MAX_JOGADORES", "TAMANHO_MAX_ACAO",
-           "TAMANHO_MAX_CONVERSA", "em_terceira_pessoa", "limpar_texto", "turno_visto_por"]
+__all__ = ["AgenteDaMesa", "DANO_ENTRE_PERSONAGENS", "ErroDaMesa", "Jogador", "Mesa", "MAX_JOGADORES",
+           "MAX_TURNOS_SEGUIDOS", "TAMANHO_MAX_ACAO", "TAMANHO_MAX_CONVERSA", "em_terceira_pessoa", "fala_por_pronome",
+           "limpar_texto", "pede_resposta", "turno_visto_por"]

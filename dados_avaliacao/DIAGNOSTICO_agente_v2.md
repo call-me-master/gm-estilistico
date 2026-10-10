@@ -694,3 +694,61 @@ estilo) é o que sustenta um resultado.
   totais com ela.
 - 550 testes: passam no Python 3.11, 3.12 e 3.13 (9 a 13 pulados, conforme o que há na máquina); os 9 da janela,
   com a mesa pela internet (túnel simulado), passaram sob Xvfb. A mesa pela internet está no README (seção Mesa).
+
+## 15. A mesa de 10/10/2026 (llama3:latest, Cyberpunk, dois jogadores) — consertos NÃO MEDIDOS com modelo real
+
+Fonte: o texto da janela de uma mesa de dois jogadores (baba e GustavoGay; cenário "A Cápsula de Isso", hotel Atlas
+2025; o modelo, pela captura de tela, era o llama3:latest), mais as queixas de quem jogou: frases estranhas,
+decisões erradas, inventário errado, ações cortadas, a vez saindo de quem devia continuar, o botão "Abrir uma mesa"
+pedindo vários cliques, o PDF falhando ("No module named 'reportlab'") e a falta de uma apresentação do mundo. Não é
+um registro de avaliação (.jsonl): os trechos abaixo são do texto da janela. Os nomes dos personagens nos testes
+são outros.
+
+### 15.1 O que aconteceu e por quê
+
+| Problema (trecho do registro) | Causa | O que mudou |
+|---|---|---|
+| Ação cortada: "matar o guarda, ASSASSINAR O GUARDA." → "Você segura o cabo de fibra com firmeza, pronta a atacar o guarda do hotel. [...] O que você faz agora?" | Inferida: a 2ª regra do Mestre do v4 ("termine num ponto que peça a reação do jogador [...], sem resolver a cena por ele"). Verificada: o léxico medido não rola dado nem vê agressão em "mato o guarda", "esfaqueio o guarda", "dou 4 tiros no guarda" | A regra pede a ação acontecendo até o resultado; ataque a alguém (ou a uma criatura) rola dado e conta como agressão; a narração que para antes do golpe é reescrita ("acao_cortada"); num ataque, "o guarda cai" é acerto, não falha de quem ataca |
+| Pergunta julgada: "como eu dei mais 10 tiros para cima se eu só tenho 8 balas?" → "Reputação -20 (ato ofensivo, julgado por: modelo)", sem resposta | Verificada: o léxico leu "como" como o verbo comer; a pergunta não era consulta nem ação comum garantida, e o julgamento ficou com o modelo | Pergunta não é ato: não se julga e não rola dado, e o Mestre é instruído a respondê-la; a de munição, a ficha responde (sem modelo) |
+| Munição: pistola de 8 balas, 4 tiros e depois mais 10; o narrador: "Ele tem apenas 2 balas restantes" | Verificada: nenhuma regra contava balas | "pistola (8 balas)" vira "pistola (4 balas)"; pedir mais tiros do que há: saem os que há e o gatilho clica; recarregar gasta o pente de reserva |
+| "pego meu cabo de fibra do inventário e MATO Guga." → "Perdeu: cabo de fibra (gasto ou perdido)", com a narração terminando em "você segura o cabo de fibra com força" | Verificada no código: o v2 aceita a perda que o modelo marca quando a narração cita o item e a ação não é "comum garantida" | O v4 só aceita a perda que a ação justifica (dar, largar, jogar, gastar o que se gasta) ou que a cena conta (roubado, quebrado, caiu), e nunca com a cena mostrando o item na mão |
+| "finalizamos o guarda para pegar seus utensilios" → nenhum item | Verificada: o léxico lê "ação comum: cumprimento ou complemento", sem direito a item | Revistar alguém (ou pegar as coisas dele) pode render o que a pessoa carrega, se a narração mostrar |
+| "A neblina noturna e a luz neon dos anúncios..." em 6 das 10 narrações depois da abertura, cada vez com outras palavras | Verificada: a regra de cópias só pega 6 palavras iguais em sequência | Sai a frase que rediz, com outras palavras, uma frase de uma das 3 narrações anteriores (e a regra do Mestre pede para não redescrever o lugar) |
+| A vez: "Eu pego o cabo de fibra e enforco o homem ao lado" → o guarda pergunta a baba "'Você está fazendo o quê?!'" → "vez de GustavoGay" | Verificada: a Mesa passava a vez sempre na ordem | Quem agiu continua quando a cena termina falando com ele (até 3 turnos seguidos); quem a ação atinge ou chama responde em seguida; depois, a ordem continua de onde estava |
+| "GustavoGay olha para você com uma expressão de surpresa e medo. 'O que você fez?!' ele grita" (fala do personagem do OUTRO jogador) | Verificada: a regra da Mesa só conferia a fala pelo nome ("Sabra pergunta") | A fala por "ele/ela" (ou sem sujeito) logo depois de a narração falar do outro personagem também sai |
+| "MATO Guga" → "você ataca Guga, que está sentado ao lado" ("Guga" é o nome com que alguém da rede entrou na conversa) | Verificada: o nome de quem joga chegava ao modelo como gente da história | O nome de quem joga vira o primeiro nome do personagem dele, na ação e para o modelo |
+| "eu revivo e mato o GustavoGay": o Mestre decidiu a reação dele; a ficha dele não mudou | Verificada: não havia regra para um personagem atacar o outro | Rola dado; acertando, o alvo perde 2 de Vida (3 num crítico), nunca abaixo de 1; o Mestre é instruído a não decidir a reação, as falas nem o destino dele; a vez vai para ele |
+| "Você e GustavoGay chegam ao hotel" (na página do outro jogador, o "você" era outra pessoa) | Verificada | A abertura de uma mesa fala com o grupo: "Vocês chegam ao hotel" |
+| "Abrir uma mesa" pedia vários cliques | Verificada no código: carregar o modelo na memória contava como "ocupado", e o clique era ignorado em silêncio até o fim do carregamento | Carregar o modelo não ocupa mais a janela (a mesa, o carregar partida e o "Começar" da mesa funcionam durante o carregamento) |
+| "Não consegui exportar o PDF: No module named 'reportlab'" | Verificada: o reportlab não estava no ambiente do jogo, e a mensagem de ajuda nunca aparecia (o import era dentro da função). Inferida: o ambiente foi criado antes de ele entrar no requirements.txt | Sem o reportlab, o PDF sai por um escritor simples só com a biblioteca padrão; com ele, como antes |
+| Faltava saber como é o mundo antes de começar | — | Prelúdio por estilo (texto fixo), com o cenário e quem chega; o Mestre recebe o mundo numa linha |
+
+### 15.2 Conferido (sem modelo real)
+
+Revisão do agente com estes consertos: 5ca8b6a588 (a Rodada 14 rápida mediu a 6d3638c616).
+
+- 579 testes passam no Python 3.11, 3.12 e 3.13 (10 a 14 pulados, conforme o que há na máquina). Novos: 28 em
+  `test_mesa_de_10_10.py`, com os trechos do registro; 1 da janela (abrir a mesa com o modelo carregando, num clique
+  só, e o prelúdio antes da abertura). Os 10 da janela passaram sob Xvfb.
+- Trava de equivalência: IGUAL. O v2 medido não mudou: o v4 acrescenta a leitura dele por um gancho (`_analisar`).
+- Com UM jogador, a Mesa continua mandando ao modelo os mesmos prompts e chegando aos mesmos turnos que o v4.
+- Enchimento, nas 25 partidas longas gravadas (de 01/10 à Rodada 14 rápida; 1.643 narrações, 6.676 frases): sairiam
+  57 frases (0,9%); numa amostra lida à mão, quase todas repetições ("A atmosfera dentro da taverna se torna cada vez
+  mais tensa", turno após turno). A primeira versão (o vocabulário das três narrações anteriores todo junto) tiraria
+  237, entre elas acontecimentos novos, e foi descartada.
+- `replay_v4.py` (as 8 partidas longas da Rodada 13) na revisão nova: os mesmos totais da revisão 1da79b6a8b
+  (`replay_v4_mestre.md`), menos "cópia de longe tirada": 21 turnos em vez de 19 (os 2 a mais são frases de
+  enchimento). O arquivo gravado continua o da revisão antiga, que é a citada no trabalho.
+- "Alguém se dirige ao personagem no fim da cena": 254 das 1.643 narrações gravadas (15,5%). É a frequência
+  esperada do "continua" numa mesa (limitado a 3 turnos seguidos).
+- O PDF sem o reportlab passa no `qpdf --check` e no `pdfinfo`; as páginas, renderizadas, saem como as do reportlab.
+
+### 15.3 Não medido e limites
+
+- O que um modelo de verdade escreve com a regra nova ("até o resultado") e com as instruções de munição, saque e
+  pergunta: o v4 mudou depois da Rodada 14 rápida (revisão 6d3638c616); a próxima rodada mede a revisão nova.
+- A mesa reconhece o personagem de outro jogador pelo primeiro nome, sem distinguir maiúsculas: um nome que também
+  é palavra comum ("baba") pode ser lido como o personagem.
+- Gênero: "pronta a atacar" para um personagem masculino (a ficha não registra gênero).
+- Erros de português do próprio modelo ("o ruído da chuva exterior queca no ar") não têm conserto por regra.
+- Um personagem contra o outro: dano fixo e ninguém morre pela mão de outro jogador. É escolha de jogo, não medida.

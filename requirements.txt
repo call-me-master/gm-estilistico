@@ -12,7 +12,8 @@ ollama>=0.4.0
 
 # BackendOpenAI (servidores compatíveis com a API da OpenAI): só biblioteca padrão, nada a instalar.
 
-# Exportar a história em PDF (botão "Exportar PDF"):
+# Exportar a história em PDF (botão "Exportar PDF"): com o reportlab o livro sai composto por ele; sem ele,
+# exportar_pdf.py escreve o PDF só com a biblioteca padrão (o botão funciona dos dois jeitos).
 reportlab>=4.0
 
 # Necessário apenas para gerar o .exe da interface gráfica (ver README):

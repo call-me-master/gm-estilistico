@@ -228,7 +228,9 @@ class TestJogo(unittest.TestCase):
         estado = servidor.atender("GET", "/api/estado", {"desde": "0"}, token)[1]
         json.dumps(estado)
         tipos = [e["tipo"] for e in estado["eventos"]]
-        self.assertEqual(tipos[:4], ["sistema", "sistema", "sistema", "abertura"])
+        self.assertEqual(tipos[:5], ["sistema", "sistema", "sistema", "preludio", "abertura"])
+        preludio = estado["eventos"][3]
+        self.assertTrue(preludio["titulo"].startswith("Prelúdio") and "Ana Prado" in preludio["texto"])
         turnos = [e for e in estado["eventos"] if e["tipo"] == "turno"]
         self.assertEqual(turnos[0]["narrativa"], "Ana se senta junto à lareira e estende as mãos para o fogo.")  # dela
         self.assertEqual(turnos[1]["narrativa"], "Você crava os dentes na pedra. Os fregueses olham para você, chocados.")

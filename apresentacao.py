@@ -32,6 +32,8 @@ CONSERTOS = {
     "voz_do_personagem": "tirou a fala que o Mestre pôs na boca do seu personagem",
     "segunda_pessoa": "trocou o nome do seu personagem por 'você'",
     "repeticao": "tirou frases que repetiam turnos anteriores",
+    "inventario": "manteve no inventário o que a ação não gastou",
+    "municao": "contou as balas",
 }
 
 MENSAGENS_FIM = {
@@ -117,6 +119,11 @@ def descrever_mudanca(u: dict) -> tuple[str, str]:
         return f"{nome}: Vida {delta}", "ruim" if delta.strip().startswith("-") else "bom"
     if campo == "companheiro_sai":
         return f"Deixou o grupo: {valor}", "neutro"
+    if campo == "municao":  # (Agente v4) o item com a contagem nova: "pistola (4 balas)"
+        return f"Munição: {valor}", "neutro"
+    if campo == "personagem_vida":  # (Mesa) o personagem de outro jogador ferido: "Rin Takeda: -2"
+        nome, _, delta = str(valor).rpartition(":")
+        return f"{nome}: Vida {delta.strip()}", "ruim" if delta.strip().startswith("-") else "bom"
     return f"{campo}: {valor}", "neutro"
 
 

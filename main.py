@@ -26,6 +26,7 @@ from gm_estilistico.agente import AGENTES, criar_agente
 from gm_estilistico.estado import EstadoDoMundo
 from gm_estilistico.geracao import BackendClaude, BackendMock, BackendOllama, BackendOpenAI, ErroDeBackend
 from gm_estilistico.narrativa import GrafoDaJornada
+from gm_estilistico.preludio import texto_do_preludio, titulo_do_preludio
 
 
 def main() -> None:
@@ -86,6 +87,9 @@ def main() -> None:
     print("=== Call Me Master ===  (digite 'sair' para encerrar, 'relatorio' para ver a jornada)\n")
     if args.carregar_de and getattr(loop, "recapitulacao", None):
         print(loop.recapitulacao() + "\n")
+    elif not estado.historico_turnos:  # o prelúdio: como é o mundo, antes da primeira ação
+        f = estado.ficha
+        print(titulo_do_preludio(f.sistema) + "\n\n" + texto_do_preludio(f.sistema, estado.cenario, [f]) + "\n")
     fechou = bool(estado.fim_de_jogo)
     while True:
         entrada = input("> ").strip()
