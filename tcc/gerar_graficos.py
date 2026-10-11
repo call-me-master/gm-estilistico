@@ -63,7 +63,8 @@ def dados_v1_v2() -> dict[str, dict[str, dict[str, tuple[int, int]]]]:
 
 
 SERIES_LONGAS = (("v2\nR13", "rodada13", "v2"), ("v3\nR13", "rodada13", "v3"), ("v4\nR14", "rodada14", "v4"),
-                 ("v4\nR14b", "rodada14b", "v4"), ("v4\nR14c", "rodada14c", "v4"), ("v4\nR14d", "rodada14d", "v4"))
+                 ("v4\nR14b", "rodada14b", "v4"), ("v4\nR14c", "rodada14c", "v4"), ("v4\nR14d", "rodada14d", "v4"),
+                 ("v4\nR15", "rodada15", "v4"))
 
 
 def dados_longas() -> dict[str, Counter]:

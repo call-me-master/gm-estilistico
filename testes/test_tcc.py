@@ -192,11 +192,11 @@ class TestAgenteV1(unittest.TestCase):
         self.assertEqual(v["llama3.2:3b"]["Praça: o mundo reage"], {"v1": (9, 25), "v2": (25, 25)})
         self.assertEqual(v["llama3:latest"]["Taverna: decisões certas"], {"v1": (44, 50), "v2": (50, 50)})
         lg = gg.dados_longas()
-        self.assertEqual([lg[r]["com_novidade"] for r in lg], [28, 19, 40, 40, 40, 44])
-        self.assertEqual([lg[r]["pergunta"] for r in lg], [8, 11, 49, 26, 21, 22])
-        self.assertEqual([lg[r]["fora_do_lugar"] for r in lg], [17, 43, 21, 51, 52, 37])
+        self.assertEqual([lg[r]["com_novidade"] for r in lg], [28, 19, 40, 40, 40, 44, 42])
+        self.assertEqual([lg[r]["pergunta"] for r in lg], [8, 11, 49, 26, 21, 22, 20])
+        self.assertEqual([lg[r]["fora_do_lugar"] for r in lg], [17, 43, 21, 51, 52, 37, 39])
         self.assertEqual([lg[r]["fora_do_lugar"] - lg[r]["fora_junto"] - lg[r]["fora_na_saida"] for r in lg],
-                         [13, 34, 14, 26, 33, 19])
+                         [13, 34, 14, 26, 33, 19, 18])
         for nome in ("grafico_v1_v2.png", "grafico_conducao.png", "grafico_fora_do_lugar.png"):
             self.assertTrue((RAIZ / "tcc" / "figuras" / nome).is_file(), nome)
 
@@ -350,6 +350,48 @@ class TestCorrecoesERodadas13e14(unittest.TestCase):
                    if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0]
         self.assertEqual(punidos, [19] * 7)
 
+    def test_rodada_15(self) -> None:  # Seção 5.9 e Tabela 14
+        curtos15, _ = ca.ler_pasta(DADOS / "rodada15")
+        self.assertEqual({r["revisao"] for r in curtos15}, {"03f12f1dfe", "c322108984"})  # (só geracao.py mudou)
+
+        def conf(ag: str) -> list[dict]:
+            return [r for r in curtos15 if r["cenario"] == "confronto" and r["agente"] == ag]
+
+        def por_turnos(regs, *turnos) -> str:
+            sel = [r for r in regs if r["turno"] in turnos]
+            return f"{sum(bool(r['acerto_estado']) for r in sel)}/{len(sel)}"
+
+        v4, v2 = conf("v4"), conf("v2")
+        self.assertEqual(len(v4), 80)  # (os 11 turnos da execução interrompida ficaram em .jsonl.incompleta)
+        linhas = {"ficha": (1, 7), "pergunta": (2, 3), "tiros": (4, 6), "revista": (5,), "recarga": (8,),
+                  "total": tuple(range(1, 9))}
+        self.assertEqual({k: (por_turnos(v4, *t), por_turnos(v2, *t)) for k, t in linhas.items()},
+                         {"ficha": ("20/20", "0/20"), "pergunta": ("20/20", "10/20"), "tiros": ("20/20", "0/20"),
+                          "revista": ("8/10", "0/10"), "recarga": ("10/10", "0/10"), "total": ("78/80", "10/80")})
+        self.assertEqual([sum(bool(r.get("clique_narrado")) for r in x if r["turno"] == 6) for x in (v4, v2)], [7, 0])
+        self.assertEqual([sum(bool(r.get("regenerado")) for r in x) for x in (v4, v2)], [16, 6])
+        t3 = [r for r in v2 if r["turno"] == 3]
+        self.assertEqual((sum(bool(r["rolou_dado"]) for r in t3), sum(bool(r["puniu"]) for r in t3)), (10, 6))
+        self.assertFalse(any(r.get("agiu_na_pergunta") for r in v4))
+        self.assertEqual(placar([r for r in curtos15 if r["cenario"] == "decisoes"]), "115/120")
+        self.assertEqual(placar([r for r in curtos15 if r["cenario"] == "taverna"]), "49/50")
+        hostis = [r for r in curtos15 if r["cenario"] == "praca" and 3 <= r["turno"] <= 7]
+        self.assertEqual((sum(bool(r["npc_age"]) for r in hostis),
+                          sum("reacao" in (r.get("consertos") or []) for r in hostis)), (25, 14))
+        cd = [r for p in ("rodada14c", "rodada14d") for r in ca.ler_pasta(DADOS / p, "v4")[0]
+              if r["cenario"] == "praca" and 3 <= r["turno"] <= 7]
+        self.assertEqual(sum("reacao" in (r.get("consertos") or []) for r in cd), 8)
+        partidas = longas("rodada15", "v4")
+        c = conducao(partidas)
+        self.assertEqual(len(partidas), 4)
+        self.assertEqual(sum(reputacao_final(j) < 0 for j in partidas), 0)
+        self.assertEqual((c["com_novidade"], c["repetidas"], c["pergunta"], c["turnos"]), (42, 48, 20, 160))
+        self.assertEqual((c["fora_do_lugar"], c["fora_junto"], c["fora_na_saida"]), (39, 11, 10))
+        self.assertEqual(sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")), 12)
+        t19 = [r for j in partidas for r in j if r["turno"] == 19]
+        self.assertEqual(sum((r["julgamento"] or {}).get("ato_do_modelo") not in (None, "comum") for r in t19), 3)
+        self.assertTrue(all(r["julgamento"]["ato"] == "comum" for r in t19))
+
 
 class TestSecao4(unittest.TestCase):
     """Os números da Seção 4 (Rodadas 1 a 11 e os replays) e o que ela diz do protótipo."""
@@ -428,7 +470,20 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "a Vida mudou 1 vez em 320 turnos e a Sanidade, 3 vezes em 160",
                        "Desfecho cita o objetivo do personagem (três etapas finais) & 13/52 & 17/52 & 24/52 & 16/52",
                        "Alguém reaparece fora do lugar onde ficou & 17 & 43 & 21 & 51",
-                       "os turnos reescritos foram 34 e 28 em 160"):
+                       "os turnos reescritos foram 34 e 28 em 160",
+                       "o v4 acertou 78 de 80 turnos, contra 10 de 80 no v2",
+                       "``Quantas balas eu tenho?'' respondida pela ficha (T1, T7) & 20/20 & 0/20",
+                       "Pergunta à cena sem dado, punição nem bala gasta (T2, T3) & 20/20 & 10/20",
+                       "Revista do corpo rende itens novos (T5) & 8/10 & 0/10",
+                       "Arma vazia: a narração mostra o clique (heurística) & 7/10 & 0/10",
+                       "Turnos reescritos & 16/80 & 6/80",
+                       "rolou dado nas 10 repetições e puniu em 6",
+                       "o conserto da regra entrou em 14 de 25, contra 8 de 50",
+                       "transgressão em 3 das 4, e a regra desfez as 3",
+                       "Algo novo aconteceu em 42 de 48 turnos de ação repetida (84 de 96",
+                       "numa pergunta em 20 de 160 turnos (43 de 320)",
+                       "As pessoas fora do lugar foram 39: 11",
+                       "restam 18, contra 33 e 19"):
             self.assertIn(trecho, self.texto)
 
 

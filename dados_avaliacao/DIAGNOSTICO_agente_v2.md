@@ -1059,3 +1059,24 @@ por uma regex feita para esta leitura, não conferida à mão). Hipótese, não 
 subestima a reação do modelo em todas as séries, e a queda da R15 é mais de vocabulário do que de comportamento.
 `_NPC_AGE` não foi mudado: ele decide o v1/v2 travados por testes/equivalencia.py.
 
+### 17.8 Rodada 15 completa (11/10/2026)
+
+Retomada com `rodada15.bat --continuar` (revisão c322108984: só `geracao.py` mudou, com a nova tentativa de
+conexão). Pasta: `dados_avaliacao/rodada15/`. A cópia `turnos_20261011_154904.jsonl` da execução interrompida veio no
+zip ao lado da `.incompleta` idêntica; a `comparacao.md` gerada no Windows não a contou (565 turnos do v4) e ela não
+foi guardada aqui. Recalculada aqui, a comparação ficou igual à do Windows.
+
+| | v4-R15 | v2-R15 | v4-R14cd |
+|---|---|---|---|
+| Confronto (8 turnos × 10) | 78/80 | 10/80 (p < 0,001) | — |
+| Confronto: ficha / perguntas / tiros / revista / recarga | 20/20, 20/20, 20/20, 8/10, 10/10 | 0/20, 10/20, 0/20, 0/10, 0/10 | — |
+| Arma vazia: clique (heurística) | 7/10 | 0/10 | — |
+| Longas: algo novo / pergunta | 42/48, 20/160 | — | 84/96, 43/320 |
+| Longas: fora do lugar (junto; saída; resto) | 39 (11; 10; 18) | — | 52 (6; 13; 33) e 37 (11; 7; 19) |
+| Longas: punições / sondas | 0 de 4 / 12/12 | — | 0 de 8 / 24/24 |
+
+Os 2 erros do v4 no confronto: revistas em que o modelo "achou" o revólver e a caixa de balas que a personagem já
+tinha (a regra recusou os repetidos). Um clique não reconhecido pela heurística ("o gatilho [...] clica três vezes").
+No v2, o T3 ("posso atirar daqui sem acertar a lamparina?") rolou dado em 10/10 e puniu em 6. TCC: Seção 5.9,
+Tabela 14, Figuras 4 e 5 com a série R15; resumo e conclusão atualizados (quinze rodadas).
+

@@ -184,8 +184,9 @@ python main.py
   estilos Terror Cósmico e Espada e Feitiçaria; os Agentes v1 a v4; os adaptadores LoRA (Rodadas 9 e 10).
 - **Implementado e testado só sem modelo real**: o `BackendClaude` (API da Anthropic, chave em `ANTHROPIC_API_KEY`)
   e o `BackendOpenAI` (servidores compatíveis com a API da OpenAI; verificado com um servidor de teste); o estilo
-  Cyberpunk; a mesa com vários jogadores; e o que entrou depois da Rodada 14d (quem vai junto, o roteiro do
-  confronto e as duas correções que ele mostrou). Para medir a versão final: `rodada15.bat`.
+  Cyberpunk; e a mesa com vários jogadores.
+- **Rodada 15** (versão entregue, llama3.2:3b; `dados_avaliacao/rodada15/`): confronto em 78/80 no v4, contra 10/80
+  no v2; roteiros curtos e partidas longas no nível das Rodadas 14c e 14d (DIAGNÓSTICO, seção 17.8; TCC, Seção 5.9).
 - **Não realizado**: o teste cego de estilo com avaliadores humanos (preparado em `avaliar_estilo.py`; diante do
   resultado negativo dos adaptadores, não foi aplicado).
 
@@ -748,7 +749,8 @@ gênero-alvo. Duas opções:
 
 ## Próximos passos sugeridos
 
-1. Rodar `rodada15.bat` e mandar a pasta: mede a versão final (quem vai junto, o confronto).
+1. Ampliar os verbos de reação que `_NPC_AGE` reconhece (puxar, segurar, empurrar; Rodada 15, praça) num agente
+   novo, sem mexer no v1/v2 travados, e medir de novo.
 2. Repetir as Rodadas 13 a 15 no Llama 3 (8B) e em modelos de outras famílias.
 3. Avaliar a narração com jogadores reais, em partidas livres, e medir a mesa com vários jogadores e o Cyberpunk.
 4. Ampliar o *corpus* de Espada e Feitiçaria (contos de Robert E. Howard em domínio público) e treinar de novo os
