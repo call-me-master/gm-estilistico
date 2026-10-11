@@ -119,6 +119,22 @@ class TestSintese(unittest.TestCase):
 
 
 class TestArquivos(ComPasta):
+    def test_arquivo_em_uso_no_windows_nao_desliga_o_som(self) -> None:
+        # (o antivírus abre o .tmp recém-gravado: os.replace falha com "acesso negado" e, na tentativa seguinte, passa)
+        replace, falhas = os.replace, []
+
+        def replace_ocupado(origem, destino):
+            if len(falhas) < 2:
+                falhas.append(origem)
+                raise PermissionError(13, "acesso negado", str(origem))
+            replace(origem, destino)
+
+        with mock.patch.object(sons.os, "replace", replace_ocupado), mock.patch.object(sons.time, "sleep"):
+            duracao = sons.gravar_wav(self.pasta / "x.wav", [0.0] * 100, sons.TAXA)
+        self.assertEqual(len(falhas), 2)
+        self.assertTrue((self.pasta / "x.wav").exists())
+        self.assertAlmostEqual(duracao, 100 / sons.TAXA)
+
     def test_wav_valido_e_cache(self) -> None:
         arquivos = self.som._preparar("sucesso")
         self.assertEqual(len(arquivos), 1)
@@ -221,18 +237,32 @@ class TestPrioridade(ComPasta):
         self.assertFalse(self.som.ligado)  # desistiu dos sons, sem derrubar o jogo
 
 
+# Gerar o laço (síntese em Python puro) e abrir o processo auxiliar: no Windows, com o antivírus e a máquina ocupada,
+# passou dos 5 s de esperar() (11/10/2026, i3-9100F, test_encerrar_para_tudo). A espera acaba assim que o laço vive.
+LIMITE_DO_LACO = 30.0
+
+
 class TestAmbiente(ComPasta):
     def _vivo(self) -> bool:
         return self.som._laco is not None and self.som._laco.poll() is None
 
+    def esperar_o_laco(self, condicao=None) -> None:
+        """Espera o laço de ambiente ficar vivo; se não ficar, diz por quê (para quem roda os testes no Windows)."""
+        if esperar(condicao or self._vivo, LIMITE_DO_LACO):
+            return
+        laco = self.som._laco
+        self.fail(f"o laço de ambiente não ficou vivo em {LIMITE_DO_LACO:.0f} s: laço={laco!r}, "
+                  f"código de saída={laco.poll() if laco is not None else None}, "
+                  f"ambiente_ligado={self.som.ambiente_ligado}, arquivos={sorted(x.name for x in self.pasta.iterdir())}")
+
     def test_liga_troca_e_desliga(self) -> None:
         self.som.definir_ambiente("terror")
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         primeiro = self.som._laco
         self.som.definir_ambiente("terror")  # o mesmo estilo: nada muda
         self.assertIs(self.som._laco, primeiro)
         self.som.definir_ambiente("cyberpunk")
-        self.assertTrue(esperar(lambda: self._vivo() and self.som._laco is not primeiro))
+        self.esperar_o_laco(lambda: self._vivo() and self.som._laco is not primeiro)
         self.assertIsNotNone(primeiro.poll())  # o laço antigo terminou
         self.assertTrue((self.pasta / "ambiente_cyberpunk_v100.wav").exists())
         segundo = self.som._laco
@@ -250,7 +280,7 @@ class TestAmbiente(ComPasta):
     def test_trocas_rapidas_deixam_um_laco_so(self) -> None:
         for estilo in ("terror", "fantasia", "cyberpunk", "geral", "terror"):
             self.som.definir_ambiente(estilo)
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         time.sleep(0.5)
         self.assertEqual(self.som._estilo_do_laco, "terror")
         # Windows, 08/10: cada pedido ultrapassado gerava o seu arquivo antes de desistir, e o laço do último
@@ -264,10 +294,10 @@ class TestAmbiente(ComPasta):
 
     def test_mudar_o_volume_recomeca_o_laco(self) -> None:
         self.som.definir_ambiente("geral")
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         antigo = self.som._laco
         self.som.definir_volumes(ambiente=40)
-        self.assertTrue(esperar(lambda: self._vivo() and self.som._laco is not antigo))
+        self.esperar_o_laco(lambda: self._vivo() and self.som._laco is not antigo)
         self.assertIsNotNone(antigo.poll())  # o laço no volume antigo terminou
         self.assertEqual(self.som._estilo_do_laco, "geral")
         self.assertTrue((self.pasta / "ambiente_geral_v40.wav").exists())
@@ -277,7 +307,7 @@ class TestAmbiente(ComPasta):
 
     def test_ambiente_no_zero_para_e_volta_no_tema_certo(self) -> None:
         self.som.definir_ambiente("geral")
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         laco = self.som._laco
         self.som.definir_volumes(ambiente=0)
         self.assertIsNone(self.som._laco)
@@ -286,7 +316,7 @@ class TestAmbiente(ComPasta):
         time.sleep(0.2)
         self.assertIsNone(self.som._laco)
         self.som.definir_volumes(ambiente=60)  # ...e, quando o volume volta, toca o tema de agora
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         self.assertEqual(self.som._estilo_do_laco, "terror")
         self.assertTrue((self.pasta / "ambiente_terror_v60.wav").exists())
         self.som.definir_ambiente(None)  # (desligado pelo jogo: mudar o volume não o religa)
@@ -296,7 +326,7 @@ class TestAmbiente(ComPasta):
 
     def test_encerrar_para_tudo(self) -> None:
         self.som.definir_ambiente("fantasia")
-        self.assertTrue(esperar(self._vivo))
+        self.esperar_o_laco()
         processo = self.som._laco
         self.som.encerrar()
         self.assertIsNotNone(processo.poll())

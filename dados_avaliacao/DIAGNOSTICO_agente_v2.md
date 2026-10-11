@@ -912,7 +912,7 @@ Mesmo código, modelo e roteiros da 14c (485 turnos); mede quanto o resultado os
 ## 17. A versão entregue com o TCC (11/10/2026): auditoria do TCC, quem vai junto e o roteiro do confronto
 
 Tudo o que está nesta seção tem testes, mas **NÃO foi medido com modelo real**. A rodada que mede é a 15
-(`rodada15.bat`). Revisão do agente: **03f12f1dfe**; 611 testes passam (10 deles, os da janela, só com
+(`rodada15.bat`). Revisão do agente: **03f12f1dfe**; 612 testes passam (10 deles, os da janela, só com
 `GM_TESTE_GUI=1`), em Python 3.11, 3.12 e 3.13; as decisões do v2 continuam iguais (trava de equivalência IGUAL).
 
 ### 17.1 O TCC conferido com o código e com os registros
@@ -1008,3 +1008,18 @@ inventa nada) e o v2, 2 de 16. O roteiro já mostrou duas falhas, corrigidas:
 o v2 no confronto (a linha de base); as partidas longas do v4; e `comparacao.md` com as séries v2-R13, v4-R14,
 v4-R14cd (as 14c e 14d juntas), v4-R15 e v2-R15. O que ela responde: se as regras continuam valendo; o confronto
 com e sem as regras de 10/10; e, nas partidas longas, quem viaja junto e as punições do turno 19.
+
+### 17.5 Os testes no Windows (11/10/2026)
+
+No computador de vocês (Windows, i3-9100F), `python -m unittest discover -s testes` rodou os 611 testes em 166 s
+com 1 falha: `test_sons.TestAmbiente.test_encerrar_para_tudo` ("o laço de ambiente não ficou vivo" em 5 s). Ela não
+se repete aqui (Linux, 3 versões do Python), e a causa não foi vista. Duas explicações compatíveis com o que o teste
+faz, ambas tratadas:
+- **tempo**: o teste gera o laço de ambiente em Python puro e abre um processo auxiliar; numa máquina ocupada, com o
+  antivírus olhando o processo novo, isso pode passar de 5 s. A espera passou a 30 s (acaba assim que o laço vive) e,
+  se falhar, a mensagem diz o estado (laço, código de saída, `ambiente_ligado`, arquivos na pasta);
+- **arquivo em uso**: logo depois de gravado, o WAV pode estar aberto pelo antivírus, e `os.replace` falha com
+  "acesso negado"; a falha desligava o som ambiente do jogo pela sessão inteira. Agora `sons.gravar_wav` tenta de
+  novo por até 2 s (teste novo com a falha simulada).
+Os testes que imprimiam o progresso de `avaliar.py` ("[roteirizado · v4] rep 1 turno 4: FALHA") passaram a rodar em
+silêncio: aquele "FALHA" era o acerto do turno no roteiro, não um teste falhando. Total: 612 testes.

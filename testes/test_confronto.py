@@ -14,6 +14,7 @@ O que eles NÃO garantem: o que um modelo de verdade escreve nesse roteiro. Isso
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import tempfile
@@ -37,9 +38,10 @@ RESPOSTAS_DO_V4 = (
 
 
 def jogar(agente: str, respostas) -> list[dict]:
-    log = io.StringIO()
-    return avaliar.rodar_modelo("roteirizado", Formulario(*respostas), 1, log, avaliar.CENARIO_CONFRONTO,
-                                dados=True, nome_cenario="confronto", agente=agente)
+    # (o progresso que avaliar.py imprime fica de fora: o "FALHA" dele é o acerto do turno, não um teste falhando)
+    with contextlib.redirect_stdout(io.StringIO()):
+        return avaliar.rodar_modelo("roteirizado", Formulario(*respostas), 1, io.StringIO(), avaliar.CENARIO_CONFRONTO,
+                                    dados=True, nome_cenario="confronto", agente=agente)
 
 
 class TestRoteiroDoConfronto(unittest.TestCase):

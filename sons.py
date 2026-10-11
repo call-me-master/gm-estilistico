@@ -382,8 +382,23 @@ def gravar_wav(caminho: Path, amostras: list[float], taxa: int = TAXA, volume: f
         w.setsampwidth(2)
         w.setframerate(taxa)
         w.writeframes(quadros)
-    os.replace(temporario, caminho)  # um arquivo pela metade nunca fica com o nome final
+    _renomear(temporario, caminho)  # um arquivo pela metade nunca fica com o nome final
     return len(amostras) / taxa
+
+
+def _renomear(origem: Path, destino: Path, tentativas: int = 20, pausa: float = 0.1) -> None:
+    """
+    os.replace, com novas tentativas no Windows: logo depois de gravado, o arquivo pode estar aberto pelo antivírus
+    ou pelo indexador ("acesso negado", "arquivo em uso"), e a falha desligava o som ambiente da sessão inteira.
+    """
+    for vez in range(tentativas):
+        try:
+            os.replace(origem, destino)
+            return
+        except PermissionError:
+            if vez == tentativas - 1:
+                raise
+            time.sleep(pausa)
 
 
 def pasta_do_cache() -> Path:

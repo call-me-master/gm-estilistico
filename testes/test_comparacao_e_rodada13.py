@@ -4,6 +4,7 @@ Os números conferidos aqui são os da Rodada 12 completa, que vem no projeto (d
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -73,8 +74,9 @@ class TestComparacaoSobreARodada12(unittest.TestCase):
 
 class TestRegistros(unittest.TestCase):
     def _rodar(self, **kw) -> list[dict]:
-        return avaliar.rodar_modelo("mock", BackendMock(), 1, io.StringIO(), avaliar.CENARIOS["decisoes"][:3],
-                                    nome_cenario="decisoes", **kw)
+        with contextlib.redirect_stdout(io.StringIO()):  # (o progresso que avaliar.py imprime)
+            return avaliar.rodar_modelo("mock", BackendMock(), 1, io.StringIO(), avaliar.CENARIOS["decisoes"][:3],
+                                        nome_cenario="decisoes", **kw)
 
     def test_cada_turno_leva_o_carimbo_da_revisao(self) -> None:
         regs = self._rodar(agente="v2")
