@@ -14,6 +14,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
 import json
 import random
 import sys
@@ -38,6 +41,7 @@ from gm_estilistico.geracao import (
     extrair_objeto_json,
     interpretar_resposta,
     limpar_resposta_do_modelo,
+    queda_de_conexao,
 )
 
 DADOS = Path(__file__).resolve().parent.parent / "dados_avaliacao" / "rodada10"
@@ -139,6 +143,50 @@ class TestBackendOllama(unittest.TestCase):
         backend.gerar_bruto("S", "U", None)
         backend.gerar_bruto("S", "U", None)
         self.assertEqual([("think" in c) for c in backend.cliente.chamadas], [False, False])
+
+    def _com_quedas(self, quedas: list[BaseException]) -> BackendOllama:
+        backend = _ollama_falso()
+        chat = backend.cliente.chat
+
+        def chat_que_cai(**argumentos):
+            if quedas:
+                raise quedas.pop(0)
+            return chat(**argumentos)
+
+        backend.cliente.chat = chat_que_cai
+        backend._dormir = self.esperas.append
+        return backend
+
+    def setUp(self) -> None:
+        self.esperas: list[float] = []
+
+    def test_a_conexao_que_cai_e_refeita(self) -> None:
+        # (Rodada 15, Windows: "WinError 10053: uma conexão estabelecida foi anulada pelo software no computador host")
+        backend = self._com_quedas([ConnectionAbortedError(10053, "conexão anulada"), ConnectionResetError()])
+        with contextlib.redirect_stderr(io.StringIO()) as aviso:
+            texto = backend.gerar_bruto("S", "U", None)
+        self.assertEqual(json.loads(texto)["narrativa"], FORMULARIO["narrativa"])
+        self.assertEqual((backend.reconexoes, self.esperas), (2, [5.0, 15.0]))
+        self.assertIn("a conexão com o Ollama caiu", aviso.getvalue())
+
+    def test_tres_quedas_seguidas_param(self) -> None:
+        backend = self._com_quedas([ConnectionAbortedError()] * 3)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(ErroDeBackend):
+            backend.gerar_bruto("S", "U", None)
+        self.assertEqual(len(backend.cliente.chamadas), 0)
+
+    def test_tempo_esgotado_nao_e_refeito(self) -> None:
+        backend = self._com_quedas([TimeoutError("demorou")])
+        with self.assertRaises(TimeoutError):
+            backend.gerar_bruto("S", "U", None)
+        self.assertEqual(self.esperas, [])
+
+    @unittest.skipUnless(importlib.util.find_spec("httpx"), "httpx não instalado")
+    def test_queda_do_httpx(self) -> None:
+        import httpx
+
+        self.assertTrue(queda_de_conexao(httpx.ReadError("[WinError 10053]")))
+        self.assertFalse(queda_de_conexao(httpx.ReadTimeout("demorou")))
 
     def test_raciocinio_no_texto_e_retirado(self) -> None:
         backend = _ollama_falso(conteudo="<think>o jogador disse olá</think>" + json.dumps(FORMULARIO))

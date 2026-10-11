@@ -167,6 +167,20 @@ class TestRodada15(unittest.TestCase):
             self.assertIn("## Confronto: perguntas, tiros, revista e recarga", tabela)
             self.assertIn("p (v4-R14cd × v4-R15)", tabela)
 
+            # --continuar: o confronto que parou no meio (sem o resumo .md) é refeito; o resto, pulado
+            for md in (saida / "confronto_v4").glob("*.md"):
+                md.unlink()
+            antes = sorted((saida / "decisoes_v4").iterdir())
+            r = subprocess.run([sys.executable, str(RAIZ / "rodada15.py"), "--mock", "--rapida", "--continuar", str(saida)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=RAIZ,
+                               env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+            self.assertIn("mock · decisoes · agente v4: já terminou nesta pasta, pulando", r.stdout)
+            self.assertIn("parou no meio", r.stdout)
+            self.assertEqual(sorted((saida / "decisoes_v4").iterdir()), antes)
+            confronto = sorted(p.suffix for p in (saida / "confronto_v4").iterdir())
+            self.assertEqual(confronto, [".incompleta", ".jsonl", ".md"])
+
 
 class TestRodada13(unittest.TestCase):
     def test_a_rodada_inteira_roda_com_o_modelo_de_teste(self) -> None:

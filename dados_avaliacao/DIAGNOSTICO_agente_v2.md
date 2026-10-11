@@ -1038,3 +1038,24 @@ Ficaram "--", com a razão na legenda: modelos que não jogaram uma rodada (Tabe
 
 Gráficos (`python tcc/gerar_graficos.py`): Figura 3, v1 × v2 na Rodada 12 (5 indicadores, 2 modelos); Figura 4, condução nas partidas longas (v2/v3 R13, v4 R14 a 14d); Figura 5, fora do lugar decomposto em resto / junto / na saída. A Rodada 15 entra nas figuras quando os registros chegarem.
 
+### 17.7 Rodada 15, primeira execução (11/10/2026, interrompida)
+
+Revisão 03f12f1dfe, llama3.2:3b, Windows. Rodaram até o fim: garantias, decisões, taverna, memória, praça e dados
+(336 turnos). O confronto parou no turno 3 da 2ª repetição: `httpx.ReadError: [WinError 10053] Uma conexão
+estabelecida foi anulada pelo software no computador host`, e o `rodada15.py` desistia do modelo inteiro na primeira
+falha (o confronto do v2 e as partidas longas não rodaram). Correções: o backend do Ollama tenta de novo depois de 5 s
+e de 15 s quando a conexão cai (`geracao.queda_de_conexao`; tempo esgotado não é refeito), e `rodada15.py
+--continuar <pasta>` pula as partes com resumo e refaz as que pararam no meio (os turnos dessas vão para
+`*.jsonl.incompleta`, fora da comparação). A causa da queda (Ollama reiniciado, antivírus, suspensão) não foi
+identificada.
+
+Leitura dos roteiros completos, contra v4-R14cd (14c + 14d): decisões avulsas 115/120 (228/240); taverna 49/50
+(100/100; o erro é o T4, "Eu entro na loja", com sanidade -2 "abalada" aceita); memória 10/10 (só pelo modelo 8/10,
+contra 20/20); dados 8/8 coerentes; praça: NPC age em 25/25, mas só pelo modelo em 11/25, contra 42/50 (Fisher
+p < 0,001) e 19/25 na R14 (p = 0,04). Nos 14 turnos da praça consertados pela regra, 10 narrações já mostravam um guarda
+ou a multidão segurando, puxando ou empurrando o personagem ("O guarda o puxa pela garganta, puxando-o para fora da
+cidade"), verbos que `_NPC_AGE` (agente.py) não lista; o mesmo vale para 6 de 8 na R14cd e 5 de 6 na R14 (contagem
+por uma regex feita para esta leitura, não conferida à mão). Hipótese, não verificada: a coluna "só pelo modelo"
+subestima a reação do modelo em todas as séries, e a queda da R15 é mais de vocabulário do que de comportamento.
+`_NPC_AGE` não foi mudado: ele decide o v1/v2 travados por testes/equivalencia.py.
+

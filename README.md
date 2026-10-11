@@ -480,7 +480,9 @@ Depois das Rodadas 14c e 14d (DIAGNÓSTICO, seção 17; NÃO MEDIDO com modelo r
 O jogo (janela, `main.py` e Mesa) usa o v4, que é também o agente medido nas Rodadas 14 a 14d (o v2 segue como
 linha de base; `--agente v3` ou `--agente v2` na janela para jogar com os outros). Para medir a versão final:
 `rodada15.bat` (ou `python rodada15.py`): o v4 em todos os roteiros, o confronto também com o v2, e a comparação com
-o v2 da Rodada 13, o v4 da Rodada 14 e o das Rodadas 14c e 14d. `python replay_v4.py` mostra o que o v4 faria com
+o v2 da Rodada 13, o v4 da Rodada 14 e o das Rodadas 14c e 14d. Se a execução parar no meio, `rodada15.bat
+--continuar <pasta>` refaz só o que faltou (e o backend do Ollama já tenta de novo, duas vezes, quando a conexão
+cai). `python replay_v4.py` mostra o que o v4 faria com
 as narrações gravadas. Detalhes e limites: DIAGNÓSTICO, seções 13, 16 e 17.
 
 **Rodada 14** (completa, llama3.2:3b, revisão 1da79b6a8b; `dados_avaliacao/rodada14/`): as regras do v2

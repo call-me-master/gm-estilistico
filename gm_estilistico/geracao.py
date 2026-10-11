@@ -52,6 +52,8 @@ import json
 import os
 import re
 import socket
+import sys
+import time
 import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
@@ -206,6 +208,23 @@ def recuperar_json_parcial(conteudo: str) -> tuple[str, list[dict]] | None:
     if not narrativa and not atualizacoes:
         return None
     return str(narrativa).strip(), atualizacoes
+
+
+# Esperas (s) antes de cada nova tentativa quando a conexão com o Ollama cai no meio de uma chamada. Na Rodada 15,
+# uma única queda ("WinError 10053: uma conexão estabelecida foi anulada pelo software no computador host")
+# derrubou o roteiro do confronto e, com ele, o resto da execução.
+ESPERAS_DE_RECONEXAO = (5.0, 15.0)
+
+
+def queda_de_conexao(erro: BaseException) -> bool:
+    """A conexão caiu ou o servidor reiniciava: vale tentar de novo (um tempo esgotado ou um erro do modelo, não)."""
+    if isinstance(erro, ConnectionError):  # (o pacote ollama troca a falha de conexão por ConnectionError)
+        return True
+    try:
+        import httpx
+    except ImportError:
+        return False
+    return isinstance(erro, (httpx.ReadError, httpx.WriteError, httpx.RemoteProtocolError, httpx.ConnectError))
 
 
 class ErroDeBackend(RuntimeError):
@@ -555,6 +574,8 @@ class BackendOllama(ModuloDeGeracao):
             self._opcoes["num_ctx"] = num_ctx
         self._pensa: bool | None = None  # o modelo tem "raciocínio" a desligar? (descoberto na 1ª chamada)
         self.ultimo_uso: dict = {}  # tokens da última chamada, como o Ollama informou
+        self.reconexoes = 0  # quedas de conexão superadas com uma nova tentativa (Rodada 15: WinError 10053)
+        self._dormir = time.sleep
 
     @property
     def cliente(self):
@@ -585,6 +606,14 @@ class BackendOllama(ModuloDeGeracao):
                 self._pensa = False  # Ollama antigo ou modelo desconhecido: nada a desligar
         return self._pensa
 
+    def _chamar(self, argumentos: dict):
+        if self._desliga_raciocinio():
+            try:
+                return self._cliente.chat(think=False, **argumentos)
+            except TypeError:  # pacote 'ollama' antigo, sem o parâmetro: segue sem ele
+                self._pensa = False
+        return self._cliente.chat(**argumentos)
+
     def _conversar(self, sistema: str, usuario: str, esquema: dict | None, opcoes: dict) -> str:
         """Uma chamada de chat; devolve o texto do modelo, já sem o raciocínio."""
         argumentos = dict(
@@ -596,14 +625,17 @@ class BackendOllama(ModuloDeGeracao):
         if esquema is not None:
             argumentos["format"] = esquema
         try:
-            if self._desliga_raciocinio():
+            for espera in (*ESPERAS_DE_RECONEXAO, None):
                 try:
-                    resposta = self._cliente.chat(think=False, **argumentos)
-                except TypeError:  # pacote 'ollama' antigo, sem o parâmetro: segue sem ele
-                    self._pensa = False
-                    resposta = self._cliente.chat(**argumentos)
-            else:
-                resposta = self._cliente.chat(**argumentos)
+                    resposta = self._chamar(argumentos)
+                    break
+                except Exception as erro:
+                    if espera is None or not queda_de_conexao(erro):
+                        raise
+                    print(f"[aviso] a conexão com o Ollama caiu ({erro}); nova tentativa em {espera:.0f} s",
+                          file=sys.stderr, flush=True)
+                    self.reconexoes += 1
+                    self._dormir(espera)
         except ConnectionError as erro:
             raise ErroDeBackend(
                 f"Não consegui conectar ao Ollama em {self._host}. Abra o aplicativo do "
