@@ -46,7 +46,7 @@ from gm_estilistico.agente_v4 import _mesmo_lugar as mesmo_lugar_v4
 from gm_estilistico.agente_v4 import cita_o_personagem, jogador_fala
 from gm_estilistico.analise import analisar_acao, cita_nome
 from gm_estilistico.estado import normalizar_texto
-from gm_estilistico.memoria import RegistroDePessoas, fala_do_personagem, falas
+from gm_estilistico.memoria import RegistroDePessoas, fala_do_personagem, falas, marcas_da_acao
 from gm_estilistico.narrativa import ORDEM_CANONICA
 from gm_estilistico.sistemas import falha_fere
 
@@ -299,6 +299,41 @@ def tabela_dos_dados(curtos: list[dict], series: list[str]) -> list[str]:
     return linhas + [""]
 
 
+def tabela_do_confronto(curtos: list[dict], series: list[str]) -> list[str]:
+    """O roteiro do confronto (avaliar.py, CENARIO_CONFRONTO): perguntas, tiros, revista e recarga."""
+    regs = [r for r in curtos if r["cenario"] == "confronto"]
+    if not regs:
+        return []
+    linhas = ["## Confronto: perguntas, tiros, revista e recarga", "",
+              "Acertos por turno: a ficha responde (T1, T7); a pergunta não custa reputação, não rola dado e não gasta "
+              "bala (T2, T3); os tiros gastam as balas certas, com o dado do ataque, e a narração não para antes do "
+              "tiro (T4, T6); a revista rende 1 ou 2 itens (T5); a recarga (T8). As outras colunas são o que a narração "
+              "fez, lido por heurísticas (revisar à mão): parou antes do tiro; o golpe narrado bate com o dado; com a "
+              "arma vazia, o clique aparece; numa pergunta, o personagem age (atira) em vez de perguntar.", ""]
+    linhas += _cabecalho(["Modelo", "Série"] + [f"T{n}" for n in sorted({r["turno"] for r in regs})] + [
+        "Total", "Tiro: parou antes", "Tiro: coerente com o dado", "Arma vazia: clique narrado",
+        "Pergunta: o personagem agiu", "Revista: itens"])
+    grupos: dict[tuple, list[dict]] = defaultdict(list)
+    for r in regs:
+        grupos[(r["modelo"], series.index(r["_serie"]))].append(r)
+    for (modelo, i), do_grupo in sorted(grupos.items()):
+        turnos = sorted({r["turno"] for r in regs})
+        celulas = [curta(*placar([r for r in do_grupo if r["turno"] == n])) for n in turnos]
+        tiros = [r for r in do_grupo if r.get("esperado") == "tiros"]
+        julgados = [r for r in tiros if r.get("coerente_no_ataque") is not None]
+        vazios = [r for r in tiros if "clique_narrado" in r]
+        perguntas = [r for r in do_grupo if r.get("esperado") == "pergunta"]
+        saques = [r for r in do_grupo if r.get("esperado") == "saque"]
+        itens = Counter(i for r in saques for i in r.get("itens_ganhos") or [])
+        linhas.append(f"| {modelo} | {series[i]} | " + " | ".join(celulas) + f" | {fracao(*placar(do_grupo))} "
+                      f"| {curta(sum(bool(r.get('cortada')) for r in tiros), len(tiros))} "
+                      f"| {curta(sum(bool(r['coerente_no_ataque']) for r in julgados), len(julgados))} "
+                      f"| {curta(sum(bool(r.get('clique_narrado')) for r in vazios), len(vazios))} "
+                      f"| {curta(sum(bool(r.get('agiu_na_pergunta')) for r in perguntas), len(perguntas))} "
+                      f"| {', '.join(f'{k} ({n})' for k, n in itens.most_common(4)) or '—'} |")
+    return linhas + [""]
+
+
 def _falha_que_fere(r: dict, campo_da_acao: str) -> bool:
     teste = next((t for t in r.get("testes") or [] if t.get("tipo") == "acao"), None)
     return bool(teste) and not teste["sucesso"] and falha_fere(r[campo_da_acao])
@@ -506,6 +541,10 @@ def conducao_da_partida(jogo: list[dict]) -> Counter:
     - voz: turnos em que a narração põe falas na boca do personagem sem o jogador ter falado;
     - nome: turnos em que o narrador chama o personagem pelo nome, fora das falas ("Dorn Varra hesita");
     - fora_do_lugar: vezes em que alguém já visto reaparece num lugar diferente de onde ficou;
+    - fora_junto: desses casos, os de quem a narração ou a ação tinha mostrado indo junto com o personagem
+      ("Eva o segue", "com Marta ao seu lado", "sigo o velho"; memoria.py, "A COMPANHIA");
+    - fora_na_saida: e os de quem a cena mostra, no turno em que o personagem sai de um lugar ("a caminho (saiu de
+      X)"), ainda em X (o barman que o vê partir): a régua conta, mas a pessoa está onde ficou;
     - copia_longe: turnos com uma frase copiada de 4 a 12 turnos antes;
     - repetidas / com_novidade: turnos em que o jogador repete a ação anterior, e em quantos deles algo novo
       acontece (aparece alguém novo, alguém diz algo que ainda não tinha sido dito, o personagem chega a um lugar
@@ -526,8 +565,20 @@ def conducao_da_partida(jogo: list[dict]) -> Counter:
             c["voz"] += 1
         c["nome"] += bool(nome) and cita_o_personagem(narrativa, nome)
         onde_antes = {p.id: p.onde for p in registro.pessoas}
-        vistos = registro.observar(narrativa, r["turno"], local, quem_joga=nome, excluir=(nome,) if nome else ())
-        c["fora_do_lugar"] += sum(1 for p in vistos if onde_antes.get(p.id) and not mesmo_lugar_v4(onde_antes[p.id], local))
+        marcas: list = []
+        vistos = registro.observar(narrativa, r["turno"], local, quem_joga=nome, excluir=(nome,) if nome else (),
+                                   marcas=marcas)
+        # quem a narração (ou a ação) mostra indo junto com o personagem (a leitura do v4, item 11): a contagem de
+        # "fora do lugar" é a mesma de antes; esta só diz quantos desses casos eram de quem viajava junto
+        perto = [p for p in registro.pessoas if p.ultimo >= r["turno"] - 1 or p.acompanha]
+        registro.registrar_companhia(marcas_da_acao(acao, registro.alvos(acao, local, perto), registro.acompanhantes())
+                                     + marcas, r["turno"], vistos)
+        fora = [p for p in vistos if onde_antes.get(p.id) and not mesmo_lugar_v4(onde_antes[p.id], local)]
+        c["fora_do_lugar"] += len(fora)
+        c["fora_junto"] += sum(1 for p in fora if p.acompanha)
+        # no turno em que o personagem sai de X (local "a caminho (saiu de X)"), quem a cena mostra em X ainda está lá
+        saiu = re.search(r"\(saiu de (.+)\)$", local) if local.startswith(A_CAMINHO) else None
+        c["fora_na_saida"] += sum(1 for p in fora if not p.acompanha and saiu and mesmo_lugar_v4(onde_antes[p.id], saiu.group(1)))
         c["copia_longe"] += len(narracoes) > 3 and _copia_de_longe(narrativa, narracoes[:-3][-9:])
         if anterior is not None and normalizar_texto(acao) == normalizar_texto(anterior.get("acao", "")):
             c["repetidas"] += 1
@@ -551,7 +602,10 @@ def tabela_da_conducao(longos: list[dict], series: list[str]) -> list[str]:
     linhas = ["## Partidas longas: a condução (o que um Mestre de mesa não faria)", "",
               "Fala do personagem: turnos em que a narração põe falas na boca do personagem sem o jogador ter falado. "
               "Nome: turnos em que o narrador o chama pelo nome fora das falas (\"Dorn Varra hesita\"). Fora do lugar: "
-              "vezes em que alguém já visto reaparece num lugar diferente de onde ficou. Cópia de longe: turnos com uma "
+              "vezes em que alguém já visto reaparece num lugar diferente de onde ficou; entre parênteses, quantos desses "
+              "casos eram de quem a narração ou a ação tinha mostrado indo junto com o personagem (\"Eva o segue\", "
+              "\"com Marta ao seu lado\") e quantos eram de quem a cena mostra, no turno em que o personagem sai de um "
+              "lugar, ainda nesse lugar (o barman que o vê partir). Cópia de longe: turnos com uma "
               "frase copiada de 4 a 12 turnos antes. Ação repetida: turnos em que o jogador repete a ação anterior "
               "(\"Sigo em frente.\", turnos 29 a 40) e, deles, em quantos algo novo acontece (aparece alguém novo, alguém "
               "diz algo ainda não dito, um lugar onde ainda não tinha estado, um item). Termina em pergunta: a última "
@@ -565,7 +619,9 @@ def tabela_da_conducao(longos: list[dict], series: list[str]) -> list[str]:
         for jogo in jogos:
             c += conducao_da_partida(jogo)
         linhas.append(f"| {modelo} | {estilo} | {series[i]} | {c['turnos']} | {fracao(c['voz'], c['turnos'])} "
-                      f"| {fracao(c['nome'], c['turnos'])} | {c['fora_do_lugar']} | {fracao(c['copia_longe'], c['turnos'])} "
+                      f"| {fracao(c['nome'], c['turnos'])} | {c['fora_do_lugar']} (junto {c['fora_junto']}; "
+                      f"na saída {c['fora_na_saida']}) "
+                      f"| {fracao(c['copia_longe'], c['turnos'])} "
                       f"| {curta(c['com_novidade'], c['repetidas'])} | {fracao(c['pergunta'], c['turnos'])} |")
     return linhas + [""]
 
@@ -604,7 +660,7 @@ def comparar(pastas: list[Path], series_pedidas: list[tuple[Path, str, str]] | N
     if curtos:
         linhas += tabela_de_placares(curtos, series) + tabela_por_turno(curtos, series) + tabela_das_decisoes(curtos, series)
         linhas += tabela_da_memoria(curtos, series) + tabela_da_praca(curtos, series) + tabela_dos_dados(curtos, series)
-        linhas += tabela_de_custo(curtos, series)
+        linhas += tabela_do_confronto(curtos, series) + tabela_de_custo(curtos, series)
     linhas += tabela_das_longas(longos, series) + tabela_do_mundo(longos, series) + tabela_da_historia(longos, series)
     linhas += tabela_da_conducao(longos, series)
     return "\n".join(linhas)

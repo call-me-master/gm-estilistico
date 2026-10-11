@@ -1,21 +1,21 @@
 # Replay do Agente v4 (Mestre de mesa) sobre partidas longas gravadas — rodada13
 
-Código: revisão 1da79b6a8b. Cada partida é jogada de novo pelo v3 e pelo v4; o "modelo" responde com o que foi gravado (no turno que tinha sido reescrito, o rascunho na 1ª chamada e a narração final na 2ª). Mede o que é regra; NÃO mede o que o modelo escreveria lendo o prompt do v4.
+Código: revisão af75b0e9b7. Cada partida é jogada de novo pelo v3 e pelo v4; o "modelo" responde com o que foi gravado (no turno que tinha sido reescrito, o rascunho na 1ª chamada e a narração final na 2ª). Mede o que é regra; NÃO mede o que o modelo escreveria lendo o prompt do v4.
 
-Colunas: turnos; consertos do v4 (frase em que o personagem fala sem o jogador ter falado; nome do personagem trocado por 'você'; frase copiada de 4 a 12 turnos antes); reescritas que o v4 pediria a mais por 'terceira pessoa' (o nome sobrou porque a cena fala dele por ele/ela); turnos com instrução de condução (ação repetida); prompts em que alguém já conhecido está listado como 'em outro lugar'; caracteres a mais no prompt em relação ao v3 (média).
+Colunas: turnos; consertos do v4 (frase em que o personagem fala sem o jogador ter falado; nome do personagem trocado por 'você'; frase copiada de 4 a 12 turnos antes); reescritas que o v4 pediria a mais por 'terceira pessoa' (o nome sobrou porque a cena fala dele por ele/ela); turnos com instrução de condução (ação repetida); prompts em que alguém já conhecido está listado como 'em outro lugar'; prompts em que alguém está na cena porque viaja junto com o personagem (item 11 do v4); caracteres a mais no prompt em relação ao v3 (média).
 
-| Modelo | Agente gravado | Estilo | Rep. | Turnos | Fala do personagem tirada | Nome → você | Cópia de longe tirada | Reescritas a mais (3ª pessoa) | Condução | Prompts com gente em outro lugar | Caracteres a mais |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| llama3.2:3b | v2 | fantasia | 1 | 40 | 0 | 5 | 3 | 0 | 12 | 19 | 103 |
-| llama3.2:3b | v2 | fantasia | 2 | 40 | 1 | 5 | 2 | 1 | 12 | 18 | 87 |
-| llama3.2:3b | v2 | terror | 1 | 40 | 1 | 0 | 1 | 1 | 12 | 30 | 127 |
-| llama3.2:3b | v2 | terror | 2 | 40 | 0 | 1 | 0 | 0 | 12 | 27 | 113 |
-| llama3.2:3b | v3 | fantasia | 1 | 40 | 0 | 1 | 4 | 1 | 12 | 22 | 70 |
-| llama3.2:3b | v3 | fantasia | 2 | 40 | 0 | 0 | 2 | 0 | 12 | 23 | 136 |
-| llama3.2:3b | v3 | terror | 1 | 40 | 0 | 1 | 5 | 3 | 12 | 22 | -8 |
-| llama3.2:3b | v3 | terror | 2 | 40 | 1 | 2 | 2 | 0 | 12 | 27 | 75 |
+| Modelo | Agente gravado | Estilo | Rep. | Turnos | Fala do personagem tirada | Nome → você | Cópia de longe tirada | Reescritas a mais (3ª pessoa) | Condução | Prompts com gente em outro lugar | Prompts com quem viaja junto | Caracteres a mais |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| llama3.2:3b | v2 | fantasia | 1 | 40 | 0 | 5 | 3 | 0 | 12 | 19 | 0 | 103 |
+| llama3.2:3b | v2 | fantasia | 2 | 40 | 1 | 5 | 2 | 1 | 12 | 18 | 0 | 87 |
+| llama3.2:3b | v2 | terror | 1 | 40 | 1 | 0 | 1 | 1 | 12 | 26 | 9 | 126 |
+| llama3.2:3b | v2 | terror | 2 | 40 | 0 | 1 | 0 | 0 | 12 | 26 | 7 | 104 |
+| llama3.2:3b | v3 | fantasia | 1 | 40 | 0 | 1 | 5 | 1 | 12 | 23 | 0 | 47 |
+| llama3.2:3b | v3 | fantasia | 2 | 40 | 0 | 0 | 2 | 0 | 12 | 23 | 0 | 136 |
+| llama3.2:3b | v3 | terror | 1 | 40 | 0 | 1 | 6 | 3 | 12 | 22 | 0 | -17 |
+| llama3.2:3b | v3 | terror | 2 | 40 | 1 | 2 | 2 | 0 | 12 | 27 | 0 | 75 |
 
-Total: 320 turnos; fala do personagem tirada em 3, nome trocado em 15, cópia de longe tirada em 19, 6 reescritas a mais, condução em 96.
+Total: 320 turnos; fala do personagem tirada em 3, nome trocado em 15, cópia de longe tirada em 21, 6 reescritas a mais, condução em 96, alguém viajando junto em 16 prompts.
 
 ## Fala do personagem tirada (exemplos: antes, no v3 → depois, no v4)
 

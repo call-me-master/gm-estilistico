@@ -394,15 +394,25 @@ def acao_cortada(narrativa: str) -> str:
     precisa mostrá-lo ("e dispara", "o guarda cai", "a lâmina erra").
     """
     texto = _minusculas_sem_acento(re.sub(r"'[^']*'|\"[^\"]*\"|“[^”]*”", " ", narrativa))
+    # todas as orações de antecipação saem: em "aponta o revólver para o cultista, pronta a atirar", a segunda
+    # ("pronta a atirar") não é o tiro (roteiro do confronto, depois da Rodada 14d)
+    trechos: list[tuple[int, int]] = []
     achado = _ANTECIPACAO.search(texto)
-    if not achado:
+    while achado:
+        fim = _FIM_DA_ORACAO.search(texto, achado.end())
+        corte = fim.start() if fim else len(texto)
+        trechos.append((achado.start(), corte))
+        achado = _ANTECIPACAO.search(texto, max(corte, achado.end()))
+    if not trechos:
         return ""
-    fim = _FIM_DA_ORACAO.search(texto, achado.end())
-    corte = fim.start() if fim else len(texto)
-    resto = normalizar_texto(texto[:achado.start()] + " " + texto[corte:])
-    if _RESOLUCAO.search(resto):
+    partes, inicio = [], 0
+    for a, b in trechos:
+        partes.append(texto[inicio:a])
+        inicio = b
+    partes.append(texto[inicio:])
+    if _RESOLUCAO.search(normalizar_texto(" ".join(partes))):
         return ""
-    return normalizar_texto(texto[achado.start():corte])
+    return normalizar_texto(texto[trechos[0][0]:trechos[0][1]])
 
 
 _VAZIAS = frozenset(

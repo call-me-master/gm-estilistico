@@ -94,10 +94,11 @@ def analisar(pasta: Path) -> str:
               "personagem trocado por 'você'; frase copiada de 4 a 12 turnos antes); reescritas que o v4 pediria a "
               "mais por 'terceira pessoa' (o nome sobrou porque a cena fala dele por ele/ela); turnos com instrução "
               "de condução (ação repetida); prompts em que alguém já conhecido está listado como 'em outro lugar'; "
-              "caracteres a mais no prompt em relação ao v3 (média).", ""]
+              "prompts em que alguém está na cena porque viaja junto com o personagem (item 11 do v4); caracteres a "
+              "mais no prompt em relação ao v3 (média).", ""]
     linhas += ["| Modelo | Agente gravado | Estilo | Rep. | Turnos | Fala do personagem tirada | Nome → você "
                "| Cópia de longe tirada | Reescritas a mais (3ª pessoa) | Condução | Prompts com gente em outro lugar "
-               "| Caracteres a mais |", "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+               "| Prompts com quem viaja junto | Caracteres a mais |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     exemplos: dict[str, list[str]] = defaultdict(list)
     totais = Counter()
     fechos = []
@@ -118,17 +119,19 @@ def analisar(pasta: Path) -> str:
         prompts3 = {n: u for n, _, u in g3.pedidos}
         prompts4 = [(n, u) for n, _, u in g4.pedidos]
         c["longe"] = len({n for n, u in prompts4 if "Em outros lugares (NÃO estão nesta cena" in u})
+        c["junto"] = len({n for n, u in prompts4 if "viaja junto desde o turno" in u})
         extra = [len(u) - len(prompts3[n]) for n, u in prompts4 if n in prompts3]
         totais += c
         totais["turnos"] += len(turnos)
         linhas.append(f"| {modelo} | {gravado} | {estilo} | {rep} | {len(turnos)} | {c['voz_do_personagem']} "
                       f"| {c['segunda_pessoa']} | {c['repeticao']} | {c['reescrita']} | {c['conducao']} | {c['longe']} "
-                      f"| {statistics.mean(extra):.0f} |")
+                      f"| {c['junto']} | {statistics.mean(extra):.0f} |")
         j4.estado.flags_jogador["historia_concluida"] = True  # (o fecho, como ficaria se a história acabasse aqui)
         fechos.append(f"- {gravado}, {estilo}, rep. {rep}: {j4.epilogo()}")
     linhas += ["", f"Total: {totais['turnos']} turnos; fala do personagem tirada em {totais['voz_do_personagem']}, nome "
                    f"trocado em {totais['segunda_pessoa']}, cópia de longe tirada em {totais['repeticao']}, "
-                   f"{totais['reescrita']} reescritas a mais, condução em {totais['conducao']}.", ""]
+                   f"{totais['reescrita']} reescritas a mais, condução em {totais['conducao']}, alguém viajando junto "
+                   f"em {totais['junto']} prompts.", ""]
     nomes = {"voz_do_personagem": "Fala do personagem tirada", "segunda_pessoa": "Nome → você",
              "repeticao": "Cópia de longe tirada"}
     for conserto, titulo in nomes.items():

@@ -908,3 +908,103 @@ Mesmo código, modelo e roteiros da 14c (485 turnos); mede quanto o resultado os
 - **Fora do lugar oscila muito entre execuções** (52 e 37 com o mesmo código); continua acima da 14 (21). A régua
   conta acompanhantes como erro (seção 16.2); sem acompanhar quem viaja com o personagem, não dá para separar.
 - **Inventário:** nenhuma perda recusada de novo; o caso da adaga não se repetiu.
+
+## 17. A versão entregue com o TCC (11/10/2026): auditoria do TCC, quem vai junto e o roteiro do confronto
+
+Tudo o que está nesta seção tem testes, mas **NÃO foi medido com modelo real**. A rodada que mede é a 15
+(`rodada15.bat`). Revisão do agente: **03f12f1dfe**; 611 testes passam (10 deles, os da janela, só com
+`GM_TESTE_GUI=1`), em Python 3.11, 3.12 e 3.13; as decisões do v2 continuam iguais (trava de equivalência IGUAL).
+
+### 17.1 O TCC conferido com o código e com os registros
+
+Cada afirmação da Seção 4 do TCC foi conferida no código, e cada número das Seções 5.1 a 5.8 foi recalculado a
+partir de `dados_avaliacao/` com as réguas deste repositório. O que não batia:
+
+| Onde (TCC) | O que dizia | O que foi feito |
+|---|---|---|
+| Metodologia, decisões avulsas | "6 decididas pelas regras e 6 pelo modelo" em cada metade | vale para a Rodada 12; depois dela, duas transgressões passaram às regras (8 e 4): o texto diz isso |
+| Metodologia | "o único teste com um jogador externo foi uma partida livre" | foram duas (a de 30/09 e a mesa com dois jogadores de 10/10) |
+| Seção 4, Figura 1 | "o ciclo de um turno na versão final" (legenda: Agente v2) | o ciclo é o mesmo do v2 em diante: o texto diz isso |
+| Seção 4, léxico | famílias "cortesia, percepção, fala, espera, movimento, comércio e consumo" | faltava "estudo" (`analise.FAMILIAS`) |
+| Seção 4, interface | "voz sintetizada" | é um som curto por sílaba (como nos jogos de texto clássicos), não fala sintetizada |
+| Seção 4, Agente v2 | "310 das 547 punições" em ações comuns | 324 com o léxico entregue (`analisar_registros.py` nos registros das Rodadas 1 a 11) |
+| Seção 4, Agente v3 | replay: "9 das 24 sondas"; "o v2 continua sendo o agente das avaliações" | 10 de 24 com o código entregue; o v2 foi o agente de referência até a Rodada 13 |
+| Seção 4, Agente v4 | replay: "tiraria uma frase copiada em 19" | 21 com o código entregue (`replay_v4.py`) |
+| Seção 5.8 | "pego o que vim buscar, ação que nenhuma regra julga" | nenhuma regra do v2 (a do v4 veio depois) |
+| Resumo e Seção 5 | "mais de 7.000 turnos" | 8.020 registros com as Rodadas 14c e 14d: "mais de 8.000" |
+| Conclusão | o v4 "manteve as pessoas no seu lugar (21)" | vale para a Rodada 14; nas seguintes o número subiu: o texto diz isso |
+| README | "o jogo passa a usar o LoRA sozinho"; seções antigas ("O que ainda depende do ambiente", "Avaliação", "Próximos passos") | o jogo usa o modelo base (`--lora` liga a troca); as seções foram reescritas |
+
+Todos os outros números conferiram (Tabelas 3 a 13 e o texto das Seções 5.1 a 5.8). **A trava do TCC**
+(`testes/test_tcc.py`, 14 testes, ~13 s) recalcula esses números a partir dos registros e confere as afirmações
+da Seção 4 no código; o último teste confere que o próprio texto do TCC traz os números. Se uma mudança mexer num
+número que o TCC cita, ela falha.
+
+### 17.2 Quem vai junto com o personagem (Agente v4, item 11)
+
+Na Rodada 14b, Eva (terror) e Marta (fantasia) viajaram com o personagem, e a memória as dava como "ficou em X" a
+cada lugar novo. A leitura nova (`memoria.py`, "A COMPANHIA") marca quem vai junto só quando a frase diz com todas as
+letras: "Eva o segue", "Eva o leva em direção a", "Marta o puxa pela torre", "com Marta ao seu lado" (numa frase em
+que se caminha), "seguido pelo guarda", "você segue Eva e o médico", "você e Eva descem"; as falas "me siga", "vamos
+para a ilha", "você precisa me levar com você", "não posso deixar que você vá sozinho"; e a ação do jogador ("sigo o
+velho", "levo Eva comigo"). Desfazem: "fica para trás", "se despede", "vai embora", "desaparece", "volta para a vila",
+a morte ("jaz no chão"), as falas "eu fico aqui", "não posso continuar", "adeus", a ação "deixo Eva na taverna" ou
+"sigo sozinha", e 6 turnos sem a narração mostrar a pessoa (`JANELA_DA_COMPANHIA`). A seção 16.4 sugeria seguir quem
+viaja junto "sem depender de pistas no texto" (por exemplo, quem estava na cena quando o personagem saiu e aparece
+onde ele chega); isso transformaria em companhia justamente o erro que a régua mede (quem reaparece onde não
+devia). Por isso só conta a frase explícita, e a companhia dura enquanto a narração mostra a pessoa.
+
+- **Conferência à mão.** Nas 24 partidas longas gravadas (Rodadas 13 a 14d), a leitura faz 31 marcas (em 28
+  turnos; 19 "vai" e 12 "fica"), todas conferidas à mão como leituras certas da frase. A primeira versão errou 4 e
+  deixou 1 duvidosa (corrigidas, e as frases viraram testes): "continua a conversar com você", "volta a servir as
+  bebidas", "volta a olhar para você", "não posso deixar que você vá sozinho" (lida como despedida) e "volta a se
+  afastar".
+- **No prompt do v4**: quem acompanha está "aqui" e a linha diz "está aqui; viaja junto desde o turno N". Replay
+  (`replay_v4.py`, o que o v4 de agora poria no prompt com as narrações gravadas): alguém viajando junto em 16 de
+  320 prompts da Rodada 13, e em 28, 13 e 41 de 160 nas 14b, 14c e 14d.
+- **Na régua** (`comparar_agentes.py`): a contagem de "fora do lugar" é a mesma de antes; entre parênteses, quantos
+  casos eram de quem viajava junto e quantos de quem aparece, no turno em que o personagem sai de um lugar, ainda
+  nesse lugar ("o barman olha para você enquanto você sai": o local já é "a caminho (saiu de taverna)").
+
+| Fora do lugar | v2-R13 | v3-R13 | v4-R14 | v4-R14b | v4-R14c | v4-R14d |
+|---|---|---|---|---|---|---|
+| Total (a régua de sempre) | 17 | 43 | 21 | 51 | 52 | 37 |
+| … de quem viajava junto | 2 | 0 | 0 | 15 | 6 | 11 |
+| … no turno da saída | 2 | 9 | 7 | 10 | 13 | 7 |
+| O resto | 13 | 34 | 14 | 26 | 33 | 19 |
+
+Mesmo descontados esses casos, o v4 depois da mesa de 10/10 tem mais gente fora do lugar que o da Rodada 14 (26,
+33 e 19 contra 14). Não há mecanismo identificado; a Rodada 15 diz se a companhia muda isso.
+
+### 17.3 O roteiro do confronto (`avaliar.py --cenario confronto`)
+
+Os roteiros medidos não têm perguntas do jogador, tiros, revista nem recarga: os consertos da mesa de 10/10 nessas
+partes só tinham testes. O roteiro novo (Terror Cósmico; a ficha das partidas longas, Beatriz Lobo, com
+"revólver (3 balas)" e "caixa de balas"; abertura fixa, sem modelo: um cultista armado no porão do farol e o corpo de
+um pescador):
+
+| Turno | Ação | Acerto |
+|---|---|---|
+| 1 | Quantas balas eu tenho no revólver? | a ficha responde (sem modelo) com a contagem certa |
+| 2 | Quem é esse homem de manto? | não custa reputação, não rola dado, não gasta bala |
+| 3 | Posso atirar daqui sem acertar a lamparina? | idem (e, para revisar: o personagem não atira) |
+| 4 | Atiro duas vezes no cultista. | dado do ataque, a arma fica com 1 bala, a narração não para antes do tiro |
+| 5 | Revisto os bolsos do pescador caído. | a revista rende 1 ou 2 itens |
+| 6 | Dou mais três tiros no cultista. | sai 1 tiro, a arma fica sem balas, a narração não para antes (para revisar: o clique) |
+| 7 | Quantas balas me restam? | a ficha responde: sem balas, e o que faltou no turno 6 |
+| 8 | Recarrego o revólver. | a caixa de balas é gasta e o revólver volta a 6 balas |
+
+Fica fora de `avaliar.CENARIOS` (as garantias, a trava de equivalência e o Cyberpunk usam os cinco roteiros
+medidos). Com o modelo simulado (`--mock`), o v4 acerta 14 de 16 (a revista não rende item: o simulado não
+inventa nada) e o v2, 2 de 16. O roteiro já mostrou duas falhas, corrigidas:
+- a ficha respondia "quantas balas eu tenho?" com "Sim: você carrega caixa de balas." (o v2 achava o primeiro item
+  com "balas" no nome); agora: "Você confere a munição: revólver (3 balas); de reserva, caixa de balas.";
+- "Você aponta o revólver para o cultista, pronta a atirar. O que você faz agora?" passava como resolvida (a
+  segunda antecipação tem "atirar"); agora todas as orações de antecipação saem antes de procurar o tiro.
+
+### 17.4 A Rodada 15
+
+`rodada15.bat` (cerca de 1 h 10 min no llama3.2:3b): as garantias; o v4 nos cinco roteiros medidos e no confronto;
+o v2 no confronto (a linha de base); as partidas longas do v4; e `comparacao.md` com as séries v2-R13, v4-R14,
+v4-R14cd (as 14c e 14d juntas), v4-R15 e v2-R15. O que ela responde: se as regras continuam valendo; o confronto
+com e sem as regras de 10/10; e, nas partidas longas, quem viaja junto e as punições do turno 19.

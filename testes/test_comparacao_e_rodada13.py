@@ -147,6 +147,25 @@ class TestRodada14(unittest.TestCase):
             self.assertIn("## Partidas longas: a condução", tabela)
 
 
+class TestRodada15(unittest.TestCase):
+    def test_a_rodada_roda_com_o_modelo_de_teste(self) -> None:
+        with tempfile.TemporaryDirectory() as pasta:
+            saida = Path(pasta) / "r15"
+            r = subprocess.run([sys.executable, str(RAIZ / "rodada15.py"), "--mock", "--rapida", "--saida", str(saida)],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=RAIZ,
+                               env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+            self.assertEqual(r.returncode, 0, r.stdout[-2000:] + r.stderr[-2000:])
+            pastas = sorted(p.name for p in saida.iterdir() if p.is_dir())
+            self.assertEqual(pastas, sorted([f"{c}_v4" for c in ("dados", "decisoes", "memoria", "praca", "taverna",
+                                                                  "confronto")] + ["confronto_v2", "longa_fantasia_v4",
+                                                                                   "longa_terror_v4"]))
+            tabela = (saida / "comparacao.md").read_text(encoding="utf-8")
+            for serie in ("v2-R13", "v4-R14", "v4-R14cd", "v4-R15", "v2-R15"):
+                self.assertIn(serie, tabela)
+            self.assertIn("## Confronto: perguntas, tiros, revista e recarga", tabela)
+            self.assertIn("p (v4-R14cd × v4-R15)", tabela)
+
+
 class TestRodada13(unittest.TestCase):
     def test_a_rodada_inteira_roda_com_o_modelo_de_teste(self) -> None:
         with tempfile.TemporaryDirectory() as pasta:

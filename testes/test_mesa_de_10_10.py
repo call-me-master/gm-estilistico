@@ -152,6 +152,9 @@ class TestLeituraDaAcao(unittest.TestCase):
         self.assertEqual(acao_cortada(
             "Você segura o cabo de fibra com firmeza, pronta a atacar o guarda do hotel. O ambiente está tenso e "
             "sombrio. O que você faz agora?"), "pronta a atacar o guarda do hotel")
+        # duas antecipações: a segunda ("pronta a atirar") também não é o tiro (roteiro do confronto)
+        self.assertEqual(acao_cortada("Você aponta o revólver para o cultista, pronta a atirar. O que você faz agora?"),
+                         "aponta o revolver para o cultista")
         for narrativa in ("Você mira no guarda e dispara.", "Você está prestes a golpear quando o guarda recua.",
                           "Você aponta a pistola para o guarda, que se aproxima. Você dispara, e os tiros ecoam."):
             self.assertEqual(acao_cortada(narrativa), "", narrativa)

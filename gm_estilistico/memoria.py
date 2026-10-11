@@ -137,6 +137,9 @@ _PALAVRA = re.compile(r"[\wÀ-ÿ]+(?:-[\wÀ-ÿ]+)*|[^\w\s]", re.UNICODE)
 MAX_FALAS_POR_PESSOA = 24  # no estado; no prompt vão no máximo 2 (a que mais fala do assunto da ação e a última)
 TAMANHO_MAX_FALA = 240
 MAX_PESSOAS = 40
+# A COMPANHIA: quem a narração (ou a ação) mostra indo junto com o personagem passa a acompanhá-lo; acaba quando
+# a cena a deixa para trás, ela se despede ou morre, ou depois de tantos turnos sem a narração a mostrar junto
+JANELA_DA_COMPANHIA = 6
 
 
 # ------------------------------------------------------------ dados ---
@@ -156,6 +159,8 @@ class Pessoa:
     atos: list[dict] = field(default_factory=list)  # [{"n", "ato", "acao", "quem"}]: o que o personagem fez com ela
     conhece: list[str] = field(default_factory=list)  # personagens com quem já falou
     onde: str = ""  # onde a narração a mostrou por último (mesmo "a caminho"): é lá que ela ficou
+    acompanha: int = 0  # turno em que passou a acompanhar o personagem (0 = não acompanha; ver "A COMPANHIA")
+    junto: int = 0  # último turno em que a narração (ou a ação) a mostrou junto dele
 
     @property
     def chamada(self) -> str:
@@ -501,6 +506,132 @@ def fala_do_personagem(frase: str) -> bool:
     return _quem_fala(fora, mencoes(fora))[0] == "voce"
 
 
+# ---------------------------------------------------------- a companhia ---
+# Rodada 14b (llama3.2:3b, v4): duas pessoas viajaram com o personagem por quase toda a partida (Eva, numa de
+# terror; Marta, a criada da torre, numa de fantasia), e a memória as dava como "ficou em X" a cada lugar novo. Só
+# conta o que a frase diz com todas as letras (na dúvida, fica de fora): "Eva o segue", "Marta o puxa pela torre",
+# "com Marta ao seu lado", "seguido pelo guarda", "você segue Eva e o médico pela porta", "você e Eva seguem", e as
+# falas "me siga", "vamos para a ilha", "você precisa me levar com você". E o que a desfaz: "fica para trás", "se
+# despede", "vai embora", "desaparece", "volta para a vila", a morte, e as falas "eu fico aqui", "não posso
+# continuar", "adeus". (As marcas foram conferidas à mão nas 24 partidas longas das Rodadas 13 a 14d.)
+_ADVERBIOS = (r"(?:(?:ainda|tambem|logo|entao|ja|agora|sempre|silenciosamente|lentamente|rapidamente|calmamente|"
+              r"imediatamente|prontamente|apenas|so) )*")
+_ANTES_DO_VERBO = _ADVERBIOS + r"(?:se (?:levanta|ergue|vira|volta)(?: e)? )?"
+# ("continua a conversar com você" não é ir junto; "continua a caminhar ao seu lado" é)
+_MOVIMENTO = (r"(?:(?:segue|seguem|acompanha|acompanham|vai|vem|caminha|anda|avanca|corre|desce|sobe|entra|sai|parte|"
+              r"marcha|cavalga|atravessa|nada|rema|navega)|(?:continua|prossegue|segue) a (?:caminhar|andar|seguir|"
+              r"avancar|correr|descer|subir|marchar|cavalgar|nadar|remar|navegar))"
+              r"(?: (?:lentamente|silenciosamente|devagar|rapidamente|calmamente|tambem|sempre))?")
+_VAI_DEPOIS_DO_SUJEITO = re.compile(
+    "^" + _ANTES_DO_VERBO + r"(?:"
+    r"(?:o|a|te|lhe) (?:segue|seguem|acompanha|acompanham)\b"
+    r"|(?:segue|seguem|acompanha|acompanham) voce\b"
+    rf"|{_MOVIMENTO} (?:com voce|ao seu lado|a seu lado|ao lado de voce|junto(?: (?:com|de|a) voce)?|"
+    r"atras de voce|logo atras|bem atras|em seu encalco)\b"
+    r"|(?:(?:o|a|te) (?:leva|conduz|guia|puxa)|(?:leva|conduz|guia) voce)(?: \w+){0,2}? "
+    r"(?:em direcao|na direcao|ate|para|pelo|pela|por|rumo)\b)")
+_FICA_DEPOIS_DO_SUJEITO = re.compile(
+    "^" + _ANTES_DO_VERBO + r"(?:"
+    r"(?:fica|ficam|permanece|permanecem) (?:para tras|aqui|ali|la|esperando|de guarda)\b"
+    r"|(?:se despede|despede se|vai embora|foi embora|desaparece|desapareceu|some|sumiu|se separa|deixa voce|"
+    r"abandona voce)\b"
+    r"|(?:volta|retorna) (?:para|ao|a) (?!voce|se\b|\w+r\b)"  # ("volta a servir", "volta para você": não)
+    r"|(?:morre|morreu|cai morto|cai morta|tomba morto|tomba morta|esta morto|esta morta|jaz)\b)")
+# "você e Eva seguem", "Eva e você descem"
+_JUNTOS = re.compile("^" + _ADVERBIOS + r"(?:se )?(?:seguem|caminham|avancam|partem|saem|entram|chegam|descem|sobem|"
+                     r"atravessam|continuam|prosseguem|andam|correm|deixam|cruzam|voltam|retornam|vao|vem|dirigem|"
+                     r"aproximam|embarcam|navegam|remam|fogem|escapam)\b")
+_MOVIMENTO_NA_FRASE = re.compile(r"\b(?:caminh\w*|segue|seguir|avanc\w*|continua|prossegu\w*|anda|andar|corre|desce|sobe|"
+                                 r"atravess\w*|entra|sai|parte|chega|cavalga|marcha|nada|rema|navega)\b")
+_VAI_NA_FALA = re.compile(
+    r"\b(?:vou com voce|irei com voce|vou junto|vou te acompanhar|vou acompanha l[oa]|te acompanho|acompanho voce|"
+    r"eu te levo|te levo ate|venha comigo|vem comigo|siga me|me siga|me sigam|me acompanhe|me leve com voce|"
+    r"me levar com voce|leve me com voce|vamos juntos|vamos juntas|vamos (?:para|ate|embora|encontrar|procurar)|"
+    r"nao (?:posso|vou) (?:deixar|permitir) (?:que )?voce (?:va|ir|siga|seguir) sozinh[oa])\b")
+_FICA_NA_FALA = re.compile(
+    r"\b(?:fico aqui|eu fico|vou ficar aqui|nao posso ir|nao vou com voce|nao posso (?:te )?acompanhar|"
+    r"nao posso continuar|siga sem mim|adeus)\b")
+
+
+def _janela(ps: list[tuple[str, str]], i: int, n: int = 9) -> str:
+    """As palavras depois da posição i, sem a pontuação do meio ("Eva, a criada, o segue"), até o fim da oração."""
+    saida: list[str] = []
+    for bruto, norma in ps[i:]:
+        if bruto in (".", ";", "!", "?", "¶", ":"):
+            break
+        if bruto[:1].isalnum():
+            saida.append(norma)
+            if len(saida) >= n:
+                break
+    return " ".join(saida)
+
+
+def _companhia_na_frase(palavras: list[tuple[str, str]], pessoas_da_frase: list, falante, trechos: list,
+                        ultima_antes) -> list[tuple["Pessoa", str]]:
+    """
+    O que esta frase diz sobre quem vai junto com o personagem: [(pessoa, "vai" | "fica")]. palavras: a frase fora
+    das falas (memoria._palavras); pessoas_da_frase: [(menção, pessoa)]; falante: quem diz as falas (ou None);
+    ultima_antes: quem estava em foco antes da frase (para "Ela o segue").
+    """
+    normas = [n for _, n in palavras]
+    marcas: list[tuple[Pessoa, str]] = []
+
+    def depois_do_sujeito(p, fim: int) -> None:
+        resto = _janela(palavras, fim)
+        if _VAI_DEPOIS_DO_SUJEITO.search(resto):
+            marcas.append((p, "vai"))
+        elif _FICA_DEPOIS_DO_SUJEITO.search(resto):
+            marcas.append((p, "fica"))
+
+    # "Ela o segue", "Ele se despede": quem estava em foco
+    primeira = next((i for i, (b, _) in enumerate(palavras) if b[:1].isalnum()), None)
+    if primeira is not None and normas[primeira] in ("ele", "ela") and ultima_antes is not None:
+        depois_do_sujeito(ultima_antes, primeira + 1)
+    brutos = [b for b, _ in palavras]
+    achadas = [m for m, _ in pessoas_da_frase]
+    seguida = None  # a menção anterior, se a frase a deu como seguida: "você segue Eva e o médico"
+    for m, p in pessoas_da_frase:
+        antes = [n for b, n in palavras[:m.inicio] if b[:1].isalnum()]
+        entre = [n for b, n in palavras[seguida.fim:m.inicio] if b[:1].isalnum()] if seguida is not None else None
+        verbo = m.inicio - 1
+        # "você segue Eva", "você acompanha o velho" (você é o sujeito: "ela olha para você e segue o guarda", não)
+        if entre == ["e"] or (verbo >= 0 and normas[verbo] in ("segue", "acompanha")
+                              and _voce_e_o_sujeito(normas, verbo, achadas, brutos)):
+            marcas.append((p, "vai"))
+            seguida = m
+            continue
+        seguida = None
+        # "você e Eva seguem" / "Eva e você descem"
+        if antes[-2:] == ["voce", "e"] and _JUNTOS.search(_janela(palavras, m.fim)):
+            marcas.append((p, "vai"))
+            continue
+        depois = _janela(palavras, m.fim)
+        if depois.startswith("e voce ") and _JUNTOS.search(depois[len("e voce "):]):
+            marcas.append((p, "vai"))
+            continue
+        # "com Marta ao seu lado", numa frase em que se caminha; "acompanhado de Eva"
+        if antes[-1:] == ["com"] and re.match(r"(?:ao|a) seu lado\b", depois) and \
+                _MOVIMENTO_NA_FRASE.search(" ".join(normas)):
+            marcas.append((p, "vai"))
+            continue
+        # "acompanhado de Eva", "seguido pelo guarda" (o personagem, na voz passiva)
+        if antes[-2:] in (["acompanhado", "de"], ["acompanhada", "de"], ["acompanhado", "por"], ["acompanhada", "por"],
+                          ["seguido", "por"], ["seguida", "por"]) or antes[-1:] in (["seguido"], ["seguida"]):
+            marcas.append((p, "vai"))
+            seguida = m  # ("seguido pelo feiticeiro e pelo guardião")
+            continue
+        if not _e_objeto(normas, m):
+            depois_do_sujeito(p, m.fim)
+    # o que quem fala diz: "me siga", "vamos para a ilha"; "eu fico aqui", "adeus"
+    if falante is not None and trechos:
+        dito = normalizar_texto(" ".join(t for _, _, t in trechos))
+        if _VAI_NA_FALA.search(dito):
+            marcas.append((falante, "vai"))
+        elif _FICA_NA_FALA.search(dito):
+            marcas.append((falante, "fica"))
+    return marcas
+
+
 # ------------------------------------------------------------ registro ---
 
 class RegistroDePessoas:
@@ -609,11 +740,12 @@ class RegistroDePessoas:
 
     # ---- leitura de uma narração
     def observar(self, narrativa: str, n: int, local: str, quem_joga: str = "",
-                 excluir: tuple[str, ...] = ()) -> list[Pessoa]:
+                 excluir: tuple[str, ...] = (), marcas: list | None = None) -> list[Pessoa]:
         """
         Lê a narração do turno n: quem aparece e o que cada um diz. `excluir`: nomes que não são de NPC (o
         personagem, os companheiros, os personagens dos outros jogadores, lugares e objetos com nome próprio).
-        Devolve quem apareceu, na ordem.
+        Devolve quem apareceu, na ordem. `marcas` (opcional, Agente v4): recebe o que a narração diz sobre quem
+        vai junto com o personagem, [(pessoa, "vai" | "fica")]; a leitura em si não muda com ele.
         """
         from .agente import frases_com_falas  # (import tardio: agente.py não depende deste módulo)
 
@@ -632,6 +764,8 @@ class RegistroDePessoas:
         for frase in frases_com_falas(narrativa):
             trechos = falas(frase)
             fora = _fora_das_falas(frase, trechos)
+            ultima_antes = ultima
+            falante: Pessoa | None = None
             pessoas_da_frase: list[tuple[Mencao, Pessoa]] = []
             # quem a frase cita por último decide de quem é o "ele diz" seguinte; se é alguém que a regra não
             # sabe quem é ("um deles", "uma voz", "um homem" sem mais nada), fica sem dono
@@ -664,7 +798,6 @@ class RegistroDePessoas:
                         ver(p)
             if trechos:
                 tipo, m = _quem_fala(fora, [m for m, _ in pessoas_da_frase])
-                falante: Pessoa | None = None
                 if m is not None:
                     falante = next(p for mm, p in pessoas_da_frase if mm is m)
                 elif tipo == "pronome":
@@ -689,6 +822,10 @@ class RegistroDePessoas:
                         if falante is not None:
                             ver(falante)
                             self._ouvir(falante, n, texto, quem_joga)
+                if tipo in ("voce", "desconhecido"):
+                    falante = None  # (as falas são do personagem, ou de quem a regra não sabe quem é)
+            if marcas is not None:
+                marcas += _companhia_na_frase(palavras_fora, pessoas_da_frase, falante, trechos, ultima_antes)
             if sujeito_vago:
                 ultima = None  # "ele diz", depois de "um deles se aproxima", não é quem estava em cena antes
             elif ultimo_citado is not None:
@@ -740,6 +877,32 @@ class RegistroDePessoas:
             saida = list(presentes)
         return saida
 
+    # ---- quem vai junto com o personagem (Agente v4; ver "A COMPANHIA")
+    def registrar_companhia(self, marcas: list[tuple[Pessoa, str]], n: int, vistos: list[Pessoa] = ()) -> None:
+        """
+        Aplica as marcas do turno n (na ordem: a última decide) e encerra a companhia de quem passou
+        JANELA_DA_COMPANHIA turnos sem aparecer junto. Quem acompanha e aparece na narração (vistos) segue junto.
+        """
+        for p, tipo in marcas:
+            if tipo == "vai":
+                p.acompanha = p.acompanha or n
+                p.junto = n
+            else:
+                p.acompanha = 0
+        for p in self.pessoas:
+            if p.acompanha and p in vistos:
+                p.junto = max(p.junto, n)
+            if p.acompanha and n - p.junto > JANELA_DA_COMPANHIA:
+                p.acompanha = 0
+
+    def acompanhantes(self) -> list[Pessoa]:
+        return [p for p in self.pessoas if p.acompanha]
+
+    def seguir(self, local: str) -> None:
+        """Quem acompanha o personagem está onde ele está, mesmo que a narração deste turno não o tenha citado."""
+        for p in self.acompanhantes():
+            p.onde = local
+
     @staticmethod
     def registrar_ato(p: Pessoa, n: int, ato: str, acao: str, quem: str) -> None:
         p.atos.append({"n": n, "ato": ato, "acao": " ".join(acao.split())[:90], "quem": quem})
@@ -749,12 +912,13 @@ class RegistroDePessoas:
     def relevantes(self, acao: str, local: str, n: int, assunto: set[str], limite: int = 4) -> list[Pessoa]:
         """
         Quem importa neste turno, nesta ordem: quem a ação cita; quem está neste lugar (a mais recente
-        primeiro); quem já disse algo sobre o assunto da ação (`assunto`: palavras-chave da ação e dos fatos
-        que ela retoma), esteja onde estiver.
+        primeiro; quem acompanha o personagem está onde ele está); quem já disse algo sobre o assunto da ação
+        (`assunto`: palavras-chave da ação e dos fatos que ela retoma), esteja onde estiver.
         """
-        perto = [p for p in self.pessoas if p.ultimo >= n - 2 and local in p.locais]
+        perto = [p for p in self.pessoas if (p.ultimo >= n - 2 and local in p.locais) or p.acompanha]
         citadas = self.alvos(acao, local, perto)
-        aqui = sorted((p for p in self.pessoas if local in p.locais and p not in citadas), key=lambda p: -p.ultimo)
+        aqui = sorted((p for p in self.pessoas if (local in p.locais or p.acompanha) and p not in citadas),
+                      key=lambda p: (not p.acompanha, -p.ultimo))
         sobre: list[Pessoa] = []
         if assunto:
             for p in sorted(self.pessoas, key=lambda p: -p.ultimo):
@@ -763,6 +927,30 @@ class RegistroDePessoas:
                 if any(assunto & raizes(f["texto"]) for f in p.falas):
                     sobre.append(p)
         return (citadas + aqui[:3] + sobre[:2])[:limite]
+
+
+def marcas_da_acao(acao: str, alvos: list[Pessoa], acompanhantes: list[Pessoa]) -> list[tuple[Pessoa, str]]:
+    """
+    O que a ação do jogador diz sobre quem vai junto: "sigo o velho", "levo Eva comigo" -> ("vai"); "deixo Eva na
+    taverna", "me despeço do pescador" -> ("fica"); "sigo sozinho" -> todos ficam. Só vale para a pessoa que é o
+    objeto do verbo ("levo a carta ao velho" não leva o velho junto). alvos: as pessoas que a ação cita.
+    """
+    texto = normalizar_texto(acao)
+    if re.search(r"\b(?:sigo|vou|continuo) sozinh[oa]\b", texto):
+        return [(p, "fica") for p in acompanhantes]
+    marcas: list[tuple[Pessoa, str]] = []
+    for p in alvos:
+        chave = normalizar_texto(p.nome).split()[-1] if p.nome else p.nucleo
+        if not chave:
+            continue
+        objeto = rf"(?:(?:o|a|os|as) )?(?:\w+ )?{re.escape(chave)}\b"
+        if re.search(rf"\b(?:deixo|abandono) {objeto}|\bdespeco d[oae]s? (?:\w+ )?{re.escape(chave)}\b|"
+                     rf"\bmando {objeto}.*\b(?:embora|voltar|ficar)\b", texto):
+            marcas.append((p, "fica"))
+        elif re.search(rf"\b(?:sigo|acompanho|levo|trago|guio|conduzo) {objeto}", texto) or (
+                re.search(r"\bcomigo\b", texto) and re.search(rf"\b{re.escape(chave)}\b", texto)):
+            marcas.append((p, "vai"))
+    return marcas
 
 
 def raizes(texto: str) -> set[str]:

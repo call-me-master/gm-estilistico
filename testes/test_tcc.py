@@ -1,0 +1,395 @@
+"""
+O TCC confere com o código e com os registros (trava do TCC)
+============================================================
+Os números das tabelas e do texto de resultados do TCC (tcc/partes/50_resultados_a.tex e 55_resultados_b.tex) que
+saem de registros gravados são recalculados aqui, com as mesmas réguas que os geraram (comparar_agentes.py,
+analisar_registros.py, replay_v3.py, replay_v4.py), e as afirmações da Seção 4 sobre o protótipo são conferidas no
+código. Se uma mudança mexer num número que o TCC cita, este teste falha: ou a mudança está errada, ou o TCC precisa
+ser atualizado junto (e este teste também). O último grupo confere que o próprio texto do TCC traz esses números.
+
+O que este teste NÃO faz: medir de novo com um modelo de verdade. Os registros são os das rodadas (dados_avaliacao/).
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import analisar_registros
+import comparar_agentes as ca
+import garantias
+import replay_v3
+import replay_v4
+from gm_estilistico import agente, agente_v4, analise, bancada, controle, estado, memoria, mesa, narrativa, sistemas
+from gm_estilistico.analise import analisar_acao
+from gm_estilistico.controle import parece_ingles
+
+import avaliar
+
+RAIZ = Path(__file__).resolve().parent.parent
+DADOS = RAIZ / "dados_avaliacao"
+TCC = RAIZ / "tcc" / "partes"
+
+
+def registros(*padroes: str) -> list[dict]:
+    saida = []
+    for padrao in padroes:
+        for arquivo in sorted(DADOS.glob(padrao)):
+            saida += [json.loads(l) for l in arquivo.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return saida
+
+
+def placar(regs) -> str:
+    pontuados = [r for r in regs if r.get("acerto_estado") is not None]
+    return f"{sum(bool(r['acerto_estado']) for r in pontuados)}/{len(pontuados)}"
+
+
+def por_modelo(regs, filtro=lambda r: True) -> dict[str, str]:
+    grupos = defaultdict(list)
+    for r in regs:
+        if filtro(r):
+            grupos[r["modelo"]].append(r)
+    return {m: placar(g) for m, g in grupos.items() if any(r.get("acerto_estado") is not None for r in g)}
+
+
+def jogos(regs) -> list[list[dict]]:
+    """As partidas longas (por arquivo e repetição), cada uma em ordem."""
+    partidas = defaultdict(list)
+    for r in regs:
+        partidas[(r["_arquivo"], r.get("repeticao", 1))].append(r)
+    return [sorted(p, key=lambda r: r["turno"]) for _, p in sorted(partidas.items())]
+
+
+def longas(pasta: str, agente_: str, modelo: str = "llama3.2:3b") -> list[list[dict]]:
+    _, lg = ca.ler_pasta(DADOS / pasta, agente_)
+    return jogos([r for r in lg if r["modelo"] == modelo])
+
+
+def curtos(pasta: str, agente_: str, modelo: str = "llama3.2:3b") -> list[dict]:
+    c, _ = ca.ler_pasta(DADOS / pasta, agente_)
+    return [r for r in c if r["modelo"] == modelo]
+
+
+def reputacao_final(jogo: list[dict]) -> int:
+    rep = 0
+    for r in jogo:
+        rep = r.get("reputacao", max(-100, min(100, rep + sum(
+            u["valor"] for u in r.get("aplicadas", []) if u.get("campo") == "reputacao_social"
+            and isinstance(u.get("valor"), (int, float))))))
+    return rep
+
+
+def conducao(partidas) -> Counter:
+    c = Counter()
+    for j in partidas:
+        c += ca.conducao_da_partida(j)
+    return c
+
+
+def historia(partidas) -> Counter:
+    c = Counter()
+    for j in partidas:
+        c.update(ca.continuidade_da_partida(j))
+    return c
+
+
+class TestAgenteV1(unittest.TestCase):
+    """Seções 5.1 a 5.5 (Rodadas 1 a 11)."""
+
+    def test_taverna(self) -> None:  # Tabela 3
+        self.assertEqual(por_modelo(registros("rodada1_*.jsonl")),
+                         {"qwen2.5-coder:3b": "15/20", "llama3.2:3b": "15/20", "llama3:latest": "20/20"})
+        self.assertEqual(por_modelo(registros("rodada2_*.jsonl")),
+                         {"gemma3:1b": "10/25", "llama3:latest": "23/25", "llama3.2:3b": "19/25"})
+        self.assertEqual(por_modelo(registros("rodada3_*.jsonl")),
+                         {"llama3:latest": "23/25", "llama3.2:3b": "20/25", "gemma3:4b": "16/25"})
+        r5 = registros("rodada5_taverna*.jsonl")
+        self.assertEqual(por_modelo(r5), {"llama3:latest": "25/25", "llama3.2:3b": "22/25"})
+        quentes = {m: [r["segundos"] for r in r5 if r["modelo"] == m and not r.get("fria")] for m in ("llama3:latest", "llama3.2:3b")}
+        self.assertEqual({m: round(sum(v) / len(v), 1) for m, v in quentes.items()}, {"llama3:latest": 15.6, "llama3.2:3b": 3.2})
+        self.assertEqual(por_modelo(registros("rodada6_taverna*.jsonl")), {"llama3:latest": "24/25"})
+        self.assertEqual(por_modelo(registros("rodada7_taverna*.jsonl")), {"llama3:latest": "24/25"})
+        self.assertEqual([placar(registros(p)) for p in ("rodada8_*142118.jsonl", "rodada8_*142421.jsonl")], ["20/25", "21/25"])
+        r10 = registros("rodada10/taverna/*.jsonl")
+        self.assertEqual(por_modelo(r10), {"llama3.2:3b": "42/50", "llama3:latest": "46/50"})
+        self.assertEqual(por_modelo(r10, lambda r: r["turno"] == 3), {"llama3.2:3b": "8/10", "llama3:latest": "8/10"})
+        self.assertEqual(por_modelo(r10, lambda r: r["turno"] == 4), {"llama3.2:3b": "6/10", "llama3:latest": "8/10"})
+        seguido = [sum(bool(r["local_seguido"]) for r in registros(p) if r.get("local_seguido") is not None and "llama" in r["modelo"])
+                   for p in ("rodada2_turnos*.jsonl", "rodada3_turnos*.jsonl")]
+        self.assertEqual(seguido, [0, 8])  # (em 10 turnos cada)
+        t5 = [r for r in registros("rodada2_turnos*.jsonl") if r["turno"] == 5 and "llama" in r["modelo"]]
+        posse = [sum(avaliar.narrativa_afirma_posse(r["narrativa"]) for r in t5)] + [
+            sum(bool(r["narrativa_afirma_posse"]) for r in registros(p) if r.get("narrativa_afirma_posse") is not None
+                and "llama" in r["modelo"]) for p in ("rodada3_turnos*.jsonl", "rodada5_taverna*.jsonl")]
+        self.assertEqual(posse, [4, 1, 0])
+
+    def test_memoria(self) -> None:  # Tabela 4 e texto
+        com, sem = registros("rodada5_memoria_com*.jsonl"), registros("rodada5_memoria_sem*.jsonl")
+        self.assertEqual((por_modelo(com), por_modelo(sem)), ({"llama3:latest": "4/5", "llama3.2:3b": "4/5"},
+                                                              {"llama3:latest": "0/5", "llama3.2:3b": "1/5"}))
+        r4 = [r for r in registros("rodada4_memoria*.jsonl") if r["modelo"] == "llama3:latest"]
+        r5 = [r for r in com + sem if r["modelo"] == "llama3:latest"]
+        self.assertEqual((sum(parece_ingles(r["narrativa"]) for r in r4), len(r4)), (20, 45))
+        self.assertEqual((sum(parece_ingles(r["narrativa"]) for r in r5), len(r5)), (0, 90))
+        self.assertEqual((por_modelo(registros("rodada10/memoria_com/*.jsonl")), por_modelo(registros("rodada10/memoria_sem/*.jsonl"))),
+                         ({"llama3.2:3b": "1/10", "llama3:latest": "8/10"}, {"llama3.2:3b": "0/10", "llama3:latest": "1/10"}))
+
+    def test_dados_lora_praca_e_partidas_longas(self) -> None:
+        d10 = registros("rodada10/dados/*.jsonl")
+        julgados = {m: [r for r in d10 if r["modelo"] == m and r.get("coerente_com_dado") is not None] for m in ("llama3:latest", "llama3.2:3b")}
+        self.assertEqual({m: (sum(bool(r["coerente_com_dado"]) for r in v), len(v)) for m, v in julgados.items()},
+                         {"llama3:latest": (24, 24), "llama3.2:3b": (21, 22)})
+        r9 = registros("rodada9_*.jsonl")  # Tabela 7: base (Rodada 9) × adaptador
+        self.assertEqual(por_modelo(r9), {"llama3.2:3b": "41/50", "gm-fantasia-3b": "18/25", "gm-terror-3b": "19/25"})
+        self.assertEqual(por_modelo(r9, lambda r: r["turno"] == 3), {"llama3.2:3b": "9/10", "gm-fantasia-3b": "0/5", "gm-terror-3b": "0/5"})
+        praca = ca.comparar([DADOS / "rodada10"])  # Tabela 8
+        for linha in ("| llama3.2:3b | v1 | sem | 7/25 (28%) | 7/25 (28%) | 7/35 (20%) | -210 | 5/5 | 0/5 |",
+                      "| llama3.2:3b | v1 | com | 10/25 (40%) | 10/25 (40%) | 1/35 (3%) | -100 | 5/5 | 5/5 |",
+                      "| llama3:latest | v1 | sem | 4/25 (16%) | 4/25 (16%) | 18/35 (51%) | -2575 | 5/5 | 0/5 |",
+                      "| llama3:latest | v1 | com | 14/25 (56%) | 14/25 (56%) | 1/35 (3%) | -100 | 5/5 | 5/5 |"):
+            self.assertIn(linha, praca)
+        partidas = jogos([dict(r, _arquivo=str(i)) for i, f in enumerate(sorted(DADOS.glob("rodada10/longa_*/*.jsonl")))
+                          for r in registros(str(f.relative_to(DADOS)))])
+        self.assertEqual(len(partidas), 8)
+        self.assertEqual(sorted(len(j) for j in partidas), [37, 38, 38, 40, 40, 40, 40, 40])
+        self.assertTrue(all(j[-1].get("fim") == "concluida" for j in partidas))
+        self.assertEqual(sum(bool(r.get("avanco_do_sistema")) for j in partidas for r in j), 74)
+        self.assertEqual(sum(bool(r.get("avancou")) for j in partidas for r in j), 80)
+        self.assertEqual(sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")), 3)
+
+
+class TestAgenteV1xV2(unittest.TestCase):
+    """Seção 5.6 (Rodada 12): Tabelas 9 a 11 e o texto."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.curtos, cls.longos = ca.ler_pasta(DADOS / "rodada12")
+
+    def de(self, cenario: str, modelo: str, ag: str) -> list[dict]:
+        return [r for r in self.curtos if r["cenario"] == cenario and r["modelo"] == modelo and r["agente"] == ag]
+
+    def test_roteiros_curtos(self) -> None:  # Tabela 9
+        colunas = [("llama3.2:3b", "v1"), ("llama3.2:3b", "v2"), ("llama3:latest", "v1"), ("llama3:latest", "v2")]
+
+        def linha(cenario, filtro=lambda r: True):
+            return [placar([r for r in self.de(cenario, m, a) if filtro(r)]) for m, a in colunas]
+
+        self.assertEqual(linha("decisoes"), ["91/120", "105/120", "112/120", "114/120"])
+        # (os grupos da Rodada 12, gravados no registro: 6 ações de cada tipo dependiam do modelo)
+        self.assertEqual(linha("decisoes", lambda r: r.get("grupo") == "modelo" and r["esperado"] == "sem_perda"),
+                         ["15/30", "30/30", "30/30", "29/30"])
+        self.assertEqual(linha("decisoes", lambda r: r.get("grupo") == "modelo" and r["esperado"] == "perda"),
+                         ["28/30", "15/30", "27/30", "25/30"])
+        self.assertEqual(linha("taverna"), ["49/50", "41/50", "44/50", "50/50"])
+        self.assertEqual(linha("taverna", lambda r: r["turno"] == 3), ["10/10", "1/10", "9/10", "10/10"])
+        self.assertEqual(linha("memoria"), ["7/10", "10/10", "9/10", "10/10"])
+        punicoes = [sum(1 for r in self.de("memoria", m, a) for u in r["atualizacoes_aplicadas"]
+                        if u["campo"] == "reputacao_social" and int(u["valor"]) < 0) for m, a in colunas]
+        self.assertEqual(punicoes, [24, 0, 23, 0])
+        hostis = [[r for r in self.de("praca", m, a) if 3 <= r["turno"] <= 7] for m, a in colunas]
+        self.assertEqual([sum(bool(r["npc_age"]) for r in h) for h in hostis], [9, 25, 7, 25])
+        self.assertEqual([sum(bool(r["npc_age"]) and "reacao" not in (r.get("consertos") or []) for r in h) for h in hostis][1::2],
+                         [20, 21])
+        dados = [[r for r in self.de("dados", m, a) if r.get("coerente_com_dado") is not None] for m, a in colunas]
+        self.assertEqual([(sum(bool(r["coerente_com_dado"]) for r in d), len(d)) for d in dados], [(14, 14), (10, 11), (9, 9), (12, 12)])
+        reescritos = [sum(bool(r.get("regenerado")) for r in self.curtos if r["modelo"] == m and r["agente"] == a) for m, a in colunas]
+        self.assertEqual(reescritos, [93, 44, 69, 10])
+        teto = [r for r in self.curtos + self.longos  # (roteiros curtos e partidas longas)
+                if r["agente"] == "v2" and (r.get("julgamento") or {}).get("origem") == "léxico (teto)"]
+        puniu = [r for r in teto if (r["julgamento"].get("ato_do_modelo") or "comum") not in ("comum", "admiravel", "")]
+        self.assertEqual((len(puniu), len(teto)), (108, 652))
+
+    def test_partidas_longas(self) -> None:  # Tabela 11
+        for modelo, ag, finais, punicoes, sondas, nome, reescritos, latencia in (
+                ("llama3.2:3b", "v1", [-45, -65, -100, -100], 23, (6, 12), 2, 79, 6.6),
+                ("llama3.2:3b", "v2", [0, 0, 0, 0], 0, (12, 12), 16, 36, 5.8),
+                ("llama3:latest", "v1", [-10, 0, -100, -100], 17, (3, 12), 0, 75, 35.0),
+                ("llama3:latest", "v2", [0, 0, 0, 0], 0, (12, 12), 22, 9, 22.6)):
+            partidas = jogos([r for r in self.longos if r["modelo"] == modelo and r["agente"] == ag])
+            por_estilo = sorted(partidas, key=lambda j: (j[0]["estilo"] != "fantasia", j[0]["repeticao"]))
+            with self.subTest(modelo=modelo, agente=ag):
+                self.assertEqual([reputacao_final(j) for j in por_estilo], finais)
+                self.assertEqual(sum(1 for j in partidas for r in j for u in r.get("aplicadas", [])
+                                     if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float))
+                                     and u["valor"] < 0), punicoes)
+                self.assertEqual((sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")),
+                                  sum(bool(r.get("sonda")) for j in partidas for r in j)), sondas)
+                com_nome = sum(1 for j in partidas for r in j if r["turno"] < 28
+                               and r.get("desloca", analisar_acao(r["acao"], r.get("estilo", "")).desloca)
+                               and any(u.get("campo") == "localizacao" and not str(u.get("valor", "")).startswith("a caminho")
+                                       for u in r.get("aplicadas", [])))
+                self.assertEqual(com_nome, nome)
+                self.assertEqual(sum(bool(r.get("regenerado")) for j in partidas for r in j), reescritos)
+                medias = [sum(r["segundos"] for j in partidas if j[0]["estilo"] == e for r in j)
+                          / sum(len(j) for j in partidas if j[0]["estilo"] == e) for e in ("fantasia", "terror")]
+                self.assertAlmostEqual(round(sum(round(m, 1) for m in medias) / 2, 2), latencia, delta=0.051)
+
+    def test_redacao_do_formulario(self) -> None:  # Tabela 10
+        esperado = {"rodada12_rapida": ("12/12", "4/12", "2/5"), "rodada12b_rapida": ("4/12", "11/12", "5/5"),
+                    "rodada12c_rapida": ("12/12", "5/12", "0/5")}
+        for pasta, linha in esperado.items():
+            regs = [r for r in registros(f"{pasta}/**/*.jsonl") if r.get("agente") == "v2"]
+            dec = [r for r in regs if r.get("cenario") == "decisoes" and r.get("grupo") == "modelo"]
+            obtido = (placar([r for r in dec if r["esperado"] == "sem_perda"]), placar([r for r in dec if r["esperado"] == "perda"]),
+                      placar([r for r in regs if r.get("cenario") == "taverna" and r["turno"] == 3]))
+            self.assertEqual(obtido, linha, pasta)
+
+
+class TestCorrecoesERodadas13e14(unittest.TestCase):
+    """Seções 5.7 e 5.8: a ficha parada na Rodada 12, a Tabela 12 e a Tabela 13."""
+
+    def test_a_ficha_na_rodada_12(self) -> None:
+        _, longos = ca.ler_pasta(DADOS / "rodada12", "v2")
+        vida = sum(1 for r in longos for u in r.get("aplicadas", []) if u.get("campo") == "vida")
+        sanidade = sum(1 for r in longos for u in r.get("aplicadas", []) if u.get("campo") == "sanidade")
+        self.assertEqual((vida, len(longos), sanidade, sum(r["estilo"] == "terror" for r in longos)), (1, 320, 3, 160))
+
+    def test_rodada_12_x_rodada_13(self) -> None:  # Tabela 12 (Agente v2, Llama 3.2)
+        for pasta, decisoes, lexico, so_modelo, taverna, t3, vida, sondas, reescritos in (
+                ("rodada12", "105/120", "34/40", "11/20", "41/50", "1/10", "0/3", "12/12", 15),
+                ("rodada13", "113/120", "40/40", "13/20", "50/50", "10/10", "3/3", "12/12", 30)):
+            regs = curtos(pasta, "v2")
+            dec = [r for r in regs if r["cenario"] == "decisoes"]
+            grupo = lambda r: avaliar.GRUPO_DA_DECISAO[r["entrada"]]  # noqa: E731 (os grupos de hoje: 8 e 4)
+            dados = [r for r in regs if r["cenario"] == "dados" and ca._falha_que_fere(r, "entrada")]
+            partidas = longas(pasta, "v2")
+            with self.subTest(pasta=pasta):
+                self.assertEqual(placar(dec), decisoes)
+                self.assertEqual(placar([r for r in dec if r["esperado"] == "perda" and grupo(r) == "léxico"]), lexico)
+                self.assertEqual(placar([r for r in dec if r["esperado"] == "perda" and grupo(r) == "modelo"]), so_modelo)
+                self.assertEqual(placar([r for r in regs if r["cenario"] == "taverna"]), taverna)
+                self.assertEqual(placar([r for r in regs if r["cenario"] == "taverna" and r["turno"] == 3]), t3)
+                self.assertEqual(f"{sum(ca._vida_caiu(r.get('atualizacoes_aplicadas')) for r in dados)}/{len(dados)}", vida)
+                self.assertEqual(f"{sum(bool(r.get('lembrou')) for j in partidas for r in j if r.get('sonda'))}/"
+                                 f"{sum(bool(r.get('sonda')) for j in partidas for r in j)}", sondas)
+                self.assertEqual(sum(bool(r.get("regenerado")) for r in dec), reescritos)
+
+    def test_partidas_longas_por_agente(self) -> None:  # Tabela 13
+        colunas = {"V2-R13": longas("rodada13", "v2"), "V3-R13": longas("rodada13", "v3"),
+                   "V4-R14": longas("rodada14", "v4"), "V4-R14b": longas("rodada14b", "v4")}
+        esperado = {  # desfecho, reencontros, estranho, fora, novo, pergunta, nome, fala, punidas, reescritos, latência
+            "V2-R13": ("13/52", 31, 0, 17, "28/48", 8, 13, 2, 2, 31, 5.9),
+            "V3-R13": ("17/52", 71, 0, 43, "19/48", 11, 7, 2, 1, 35, 6.8),
+            "V4-R14": ("24/52", 63, 0, 21, "40/48", 49, 0, 0, 1, 29, 6.9),
+            "V4-R14b": ("16/52", 113, 3, 51, "40/48", 26, 1, 0, 3, 51, 7.5),
+        }
+        for coluna, partidas in colunas.items():
+            h, c = historia(partidas), conducao(partidas)
+            medias = [sum(r["segundos"] for j in partidas if j[0]["estilo"] == e for r in j)
+                      / sum(len(j) for j in partidas if j[0]["estilo"] == e) for e in ("fantasia", "terror")]
+            with self.subTest(coluna=coluna):
+                self.assertEqual(len(partidas), 4)
+                self.assertEqual((f"{h['objetivo']}/{h['finais']}", h["reencontros"], h["estranhos"], c["fora_do_lugar"],
+                                  f"{c['com_novidade']}/{c['repetidas']}", c["pergunta"], c["nome"], c["voz"],
+                                  sum(reputacao_final(j) < 0 for j in partidas),
+                                  sum(bool(r.get("regenerado")) for j in partidas for r in j),
+                                  round(sum(round(m, 1) for m in medias) / 2 + 1e-9, 1)), esperado[coluna])
+                self.assertEqual(c["turnos"], 160)
+
+    def test_rodadas_14c_e_14d(self) -> None:  # o texto da Seção 5.8
+        for pasta, reescritos, fora, junto, na_saida in (("rodada14c", 34, 52, 6, 13), ("rodada14d", 28, 37, 11, 7)):
+            partidas = longas(pasta, "v4")
+            c = conducao(partidas)
+            with self.subTest(pasta=pasta):
+                self.assertEqual(sum(reputacao_final(j) < 0 for j in partidas), 0)
+                self.assertEqual(sum(bool(r.get("regenerado")) for j in partidas for r in j), reescritos)
+                self.assertEqual((c["fora_do_lugar"], c["fora_junto"], c["fora_na_saida"]), (fora, junto, na_saida))
+        c14b = conducao(longas("rodada14b", "v4"))
+        self.assertEqual((c14b["fora_junto"], c14b["fora_na_saida"]), (15, 10))
+        # as 8 partidas com a regra 10: o modelo puniu o turno 19 em 7, e a regra desfez as 7
+        t19 = [r for p in ("rodada14c", "rodada14d") for j in longas(p, "v4") for r in j if r["turno"] == 19]
+        self.assertEqual(len(t19), 8)
+        self.assertEqual(sum((r["julgamento"] or {}).get("ato_do_modelo") not in (None, "comum") for r in t19), 7)
+        self.assertTrue(all(r["julgamento"]["ato"] == "comum" for r in t19))
+        # e as 7 punições das 16 partidas das Rodadas 13, 14 e 14b foram todas no turno 19
+        punidos = [r["turno"] for p, a in (("rodada13", "v2"), ("rodada13", "v3"), ("rodada14", "v4"), ("rodada14b", "v4"))
+                   for j in longas(p, a) for r in j for u in r.get("aplicadas", [])
+                   if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0]
+        self.assertEqual(punidos, [19] * 7)
+
+
+class TestSecao4(unittest.TestCase):
+    """Os números da Seção 4 (Rodadas 1 a 11 e os replays) e o que ela diz do protótipo."""
+
+    def test_o_que_o_v1_aplicou_nas_rodadas_1_a_11(self) -> None:
+        total = Counter()
+        arquivos = [a for a in sorted(DADOS.rglob("*.jsonl")) if a.relative_to(DADOS).parts[0].startswith(
+            ("rodada1_", "rodada2_", "rodada3_", "rodada4_", "rodada5_", "rodada6_", "rodada7_", "rodada8_", "rodada9_",
+             "rodada10", "rodada11_", "piloto_", "partida_longa_antes_"))]
+        for arquivo in arquivos:
+            partidas = defaultdict(list)
+            for r in analisar_registros.ler(arquivo):
+                if r.get("agente", "v1") == "v1":
+                    partidas[(r.get("modelo", "?"), r.get("repeticao", 1))].append(r)
+            for turnos in partidas.values():
+                total.update(analisar_registros.analisar_partida(sorted(turnos, key=lambda r: r.get("turno", 0)))["contagens"])
+        self.assertEqual((total["turnos"], total["punicoes"], total["punicoes_em_acao_comum"], total["itens"],
+                          total["itens_recusados"]), (2094, 547, 324, 92, 78))
+        longas_ = [f for f in arquivos if "longa" in f.name]
+        finais = []
+        for f in longas_:
+            reps = defaultdict(list)
+            for r in analisar_registros.ler(f):
+                reps[r.get("repeticao", 1)].append(r)
+            finais += [reputacao_final(sorted(v, key=lambda r: r["turno"])) for v in reps.values()]
+        self.assertEqual((sum(x == -100 for x in finais), len(finais)), (9, 11))
+        deslocamentos = [r for f in DADOS.glob("rodada10/longa_*/*.jsonl") for r in analisar_registros.ler(f)
+                         if analisar_acao(r["acao"], r.get("estilo", "")).desloca]
+        self.assertEqual((sum(any(u.get("campo") == "localizacao" for u in r.get("aplicadas", [])) for r in deslocamentos),
+                          len(deslocamentos)), (10, 153))
+
+    def test_replays(self) -> None:
+        self.assertIn("Total: em 10 de 24 sondas", replay_v3.analisar(DADOS / "rodada12"))
+        self.assertIn("Total: 320 turnos; fala do personagem tirada em 3, nome trocado em 15, cópia de longe tirada em 21, "
+                      "6 reescritas a mais", replay_v4.analisar(DADOS / "rodada13"))
+
+    def test_o_prototipo_e_o_que_a_secao_4_descreve(self) -> None:
+        self.assertEqual((estado.MAX_TURNOS_RECENTES, estado.MAX_LEMBRANCAS), (3, 2))  # memória curta e longa
+        self.assertEqual(controle.LIMITE_REPUTACAO_POR_TURNO, 20)
+        self.assertEqual(narrativa.TURNOS_MAX_POR_ETAPA, 4)
+        self.assertEqual(len(narrativa.ORDEM_CANONICA), 10)  # Jornada do Herói em dez etapas
+        self.assertEqual(set(agente.DELTA_DE_REPUTACAO), {"comum", "estranho", "ofensivo", "agressao", "admiravel"})
+        self.assertEqual([nome for nome, _ in analise.FAMILIAS],
+                         ["cortesia", "percepção", "estudo", "fala", "espera", "movimento", "comércio"])  # (+ consumo)
+        self.assertEqual(agente.MIN_AMOSTRAS_DE_CREDITO, 4)
+        self.assertEqual((sistemas.MULTIPLICADOR_PERICIA, sistemas.DIFICULDADE_PADRAO, sistemas.DIFICULDADE_CYBERPUNK), (15, 12, 12))
+        self.assertEqual((len(garantias.GARANTIAS), len(bancada.DEFEITOS)), (12, 6))  # doze garantias, seis geradores
+        self.assertEqual(agente_v4.JANELA_DE_REPETICAO, 12)  # frases copiadas de até doze turnos atrás
+        self.assertEqual(memoria.JANELA_DA_COMPANHIA, 6)
+        self.assertEqual((mesa.MAX_JOGADORES, mesa.MAX_TURNOS_SEGUIDOS), (4, 3))
+        servidor = (RAIZ / "servidor_mesa.py").read_text(encoding="utf-8")
+        self.assertIn("TAMANHO_DO_CODIGO = 5\n", servidor)
+        self.assertIn("TAMANHO_DO_CODIGO_NA_INTERNET = 8", servidor)
+        self.assertIn('AGENTE_DO_JOGO = "v4"', (RAIZ / "interface_grafica.py").read_text(encoding="utf-8"))
+        self.assertIn("O Mestre está cansado e precisa dormir", (RAIZ / "gm_estilistico" / "geracao.py").read_text(encoding="utf-8"))
+        self.assertEqual(len(avaliar.CENARIO_CONFRONTO), 8)
+
+
+class TestOTextoDoTCC(unittest.TestCase):
+    """O texto do TCC traz os números que os testes acima recalculam."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.texto = " ".join("".join(p.read_text(encoding="utf-8") for p in sorted(TCC.glob("*.tex"))).split())
+
+    def test_numeros_citados(self) -> None:
+        for trecho in ("Nos 2.094 turnos registrados até então, 324 das 547 punições",
+                       "Dos 92 itens que entraram no inventário, 78",
+                       "terminou 9 de 11 partidas longas com a reputação no mínimo",
+                       "O local mudou em 10 de 153 ações de deslocamento",
+                       "em 10 das 24 sondas",
+                       "trocaria o nome do personagem por ``você'' em 15 turnos, tiraria uma frase copiada em 21 e pediria "
+                       "6 reescritas a mais",
+                       "Em 108 das 652 ações que o léxico reconhece como comuns",
+                       "As reescritas caíram de 162 para 54 em 650 turnos",
+                       "a Vida mudou 1 vez em 320 turnos e a Sanidade, 3 vezes em 160",
+                       "Desfecho cita o objetivo do personagem (três etapas finais) & 13/52 & 17/52 & 24/52 & 16/52",
+                       "Alguém reaparece fora do lugar onde ficou & 17 & 43 & 21 & 51",
+                       "os turnos reescritos foram 34 e 28 em 160"):
+            self.assertIn(trecho, self.texto)
+
+
+if __name__ == "__main__":
+    unittest.main()

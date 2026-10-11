@@ -17,7 +17,7 @@ gm_estilistico/
 ├── agente.py         # Módulo de Controle — Agente v2 (formulário, política e laço de jogo)
 ├── memoria.py        # Memória do mundo: as pessoas da história, o que disseram, o objetivo do personagem
 ├── agente_v3.py      # Agente v3 = v2 + memória do mundo
-├── agente_v4.py      # Agente v4 = v3 + condução de mesa (o agente do jogo; o v2 é o das avaliações)
+├── agente_v4.py      # Agente v4 = v3 + condução de mesa (o agente do jogo, medido nas Rodadas 14 a 14d)
 ├── leitura_da_acao.py # o que o v4 lê além do léxico medido: pergunta, ataque, tiros, saque, perda de item
 ├── preludio.py       # o prelúdio: como é o mundo de cada estilo, antes da cena de abertura
 ├── mesa.py           # Mesa (multijogador, protótipo): vários personagens, um por vez, sobre o Agente v4
@@ -28,17 +28,20 @@ sons.py               # efeitos sonoros sintetizados (sem arquivos de áudio) e 
 servidor_mesa.py, pagina_da_mesa.py, qr.py   # a mesa na rede local: servidor, página do navegador e código QR
 internet_da_mesa.py   # a mesa pela internet: túnel da Cloudflare (cloudflared) ou porta aberta no roteador (UPnP)
 main.py               # CLI para jogar/testar manualmente
-avaliar.py, autojogar.py        # roteiros curtos e partida longa (--agente v1|v2|v3|v4)
+avaliar.py, autojogar.py        # roteiros curtos (6, com o confronto) e partida longa (--agente v1|v2|v3|v4)
+avaliar_estilo.py               # estilometria (léxico do corpus, palavras por frase, TTR) e o teste cego
 replay_v3.py                    # o que a memória do mundo poria no prompt das partidas longas gravadas
 replay_v4.py                    # o que o Agente v4 faria com as narrações gravadas da Rodada 13
 comparar_agentes.py             # tabelas por série (agente × rodada) a partir das pastas de resultados
 analisar_registros.py           # replay das regras do v2 sobre registros já gravados
 garantias.py                    # as doze garantias com os modelos de bancada
 rodada13.bat / rodada13.py      # mede o agente atual e compara com a Rodada 12 (rodada12.bat: como ela foi medida)
-rodada14.bat / rodada14.py      # mede o Agente v4 e compara com o v2 e o v3 da Rodada 13
-testes/                # Avaliação objetiva (Fase 4)
-finetuning/
-└── treinar_estilo.py  # Script de fine-tuning LoRA (Fase 2 — rodar fora deste ambiente)
+rodada14.bat / rodada14.py      # mede o Agente v4 e compara com o v2 e o v3 da Rodada 13 (Rodadas 14 a 14d)
+rodada15.bat / rodada15.py      # mede a versão final (o v4 com "quem vai junto" e o roteiro do confronto)
+testes/                # testes automatizados; test_tcc.py confere os números do TCC nos registros
+dados_avaliacao/       # os registros de todas as rodadas (um turno por linha) e o DIAGNÓSTICO
+tcc/                   # o TCC: partes em .tex e gerar_docx.py, que monta o .docx no modelo da Fatec
+finetuning/            # Fase 2: montar_dataset.py, treinar_lora_colab.ipynb (Colab), instalar_lora.py
 ```
 
 ## Configurar no VS Code
@@ -154,7 +157,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 582 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 611 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -174,25 +177,16 @@ python -m unittest discover -s testes -v
 python main.py
 ```
 
-## O que ainda depende do ambiente de vocês
+## O que foi medido com modelo real e o que não foi
 
-Três partes do sistema **foram escritas e revisadas, mas não puderam
-ser executadas** no ambiente usado para montar este protótipo (sem GPU
-e sem acesso à internet) — precisam ser testadas na máquina de vocês:
-
-1. **`BackendClaude` (`geracao.py`)** — chamada real à API da Anthropic
-   com *tool use* para atualizações de estado estruturadas. Para testar:
-   `pip install anthropic`, defina `ANTHROPIC_API_KEY` e rode
-   `python main.py --claude`.
-
-2. **`BackendOllama` (`geracao.py`)** — usa um modelo rodando localmente
-   via [Ollama](https://ollama.com), sem custo e sem internet. Veja a
-   seção "Usando o Ollama" abaixo.
-
-3. **`finetuning/treinar_estilo.py`** — fine-tuning LoRA de um modelo
-   LLaMA/Mistral sobre um corpus estilístico (Fase 2). Precisa rodar em
-   Google Colab ou outra máquina com GPU; o script já está pronto,
-   faltando apenas montar o corpus (`corpus/estilo.jsonl`) e rodar.
+- **Medido** (Rodadas 1 a 14d, `dados_avaliacao/`): o `BackendOllama` com Llama 3 (8B) e Llama 3.2 (3B), nos
+  estilos Terror Cósmico e Espada e Feitiçaria; os Agentes v1 a v4; os adaptadores LoRA (Rodadas 9 e 10).
+- **Implementado e testado só sem modelo real**: o `BackendClaude` (API da Anthropic, chave em `ANTHROPIC_API_KEY`)
+  e o `BackendOpenAI` (servidores compatíveis com a API da OpenAI; verificado com um servidor de teste); o estilo
+  Cyberpunk; a mesa com vários jogadores; e o que entrou depois da Rodada 14d (quem vai junto, o roteiro do
+  confronto e as duas correções que ele mostrou). Para medir a versão final: `rodada15.bat`.
+- **Não realizado**: o teste cego de estilo com avaliadores humanos (preparado em `avaliar_estilo.py`; diante do
+  resultado negativo dos adaptadores, não foi aplicado).
 
 ## Usando o Ollama
 
@@ -354,7 +348,7 @@ python autojogar.py --modelo llama3.2:3b --estilo fantasia --repeticoes 3
 1. Monte os dados com `python finetuning/montar_dataset.py`. São gerados `dataset_terror*.jsonl` (100 exemplos de jogo + 86 pares TST do corpus) e `dataset_fantasia*.jsonl` (98 exemplos de jogo).
 2. Treine no Colab com `finetuning/treinar_lora_colab.ipynb` (GPU T4 gratuita). A base pode ser 3B (`llama3.2:3b`) ou 8B (`llama3:latest`).
 3. No PC, rode `python finetuning/instalar_lora.py finetuning/adaptadores/lora_gm-terror-3b`. Isso cria `gm-terror-3b` no Ollama.
-4. O jogo passa a usar esse modelo sozinho quando o estilo e a base combinam. O log mostra qual modelo está em uso.
+4. O jogo continua no modelo base: na Rodada 9, os adaptadores erraram mais decisões de estado que ele (TCC, Seção 5.4). Com `--lora`, ele passa a usar o adaptador quando o estilo e a base combinam; o log mostra qual modelo está em uso.
 5. Avalie com `python avaliar.py --modelos llama3.2:3b gm-terror-3b` (coerência) e `python avaliar_estilo.py <turnos...>` (estilometria + teste cego).
 
 ### Exportar a história (PDF)
@@ -455,7 +449,8 @@ Depois da mesa de 10/10/2026 (llama3:latest, Cyberpunk, dois jogadores; DIAGNÓS
 - **Não redescreve o ambiente** (prompt + regra): a frase que só rediz, com outras palavras, uma frase dos turnos
   anteriores sai (0,9% das frases nas 25 partidas longas gravadas).
 
-Depois das Rodadas 14 e 14b (DIAGNÓSTICO, seção 16; não medido com modelo real):
+Depois das Rodadas 14 e 14b (DIAGNÓSTICO, seção 16; a primeira regra foi medida nas Rodadas 14c e 14d, a segunda
+tem testes, mas o caso que a motivou não se repetiu):
 
 - **Não pune quem só pega o que veio buscar** (regra): nas 16 partidas longas das Rodadas 13, 14 e 14b, as 7
   punições do jogador cooperativo foram todas do modelo em "Pego o que vim buscar."; pegar o que não é de ninguém da
@@ -463,11 +458,29 @@ Depois das Rodadas 14 e 14b (DIAGNÓSTICO, seção 16; não medido com modelo re
 - **O destino do item é o que a narração conta por último** (regra): "você segura o cabo" o mantém; "alguém pega a
   adaga e a entrega ao guarda" o tira (na Rodada 14b, a regra anterior o mantinha).
 
-O jogo (janela, `main.py` e Mesa) usa o v4; as avaliações continuam no v2, o agente medido (`--agente v3` ou
-`--agente v2` na janela para jogar com os outros). Para medir: `rodada14.bat` (ou `python rodada14.py`): o v4 em
-todos os roteiros, comparado com o v2 e o v3 da Rodada 13, com a tabela nova "a condução" (fala do personagem,
-nome do personagem, gente fora do lugar, frases repetidas de longe, a cena andando). `python replay_v4.py` mostra
-o que o v4 faria com as narrações gravadas. Detalhes e limites: DIAGNÓSTICO, seção 13.
+Depois das Rodadas 14c e 14d (DIAGNÓSTICO, seção 17; NÃO MEDIDO com modelo real — é o que a Rodada 15 mede):
+
+- **Quem vai junto, vai junto** (regra + prompt): quem a narração mostra indo junto com o personagem ("Eva o segue",
+  "com Marta ao seu lado", "seguido pelo guarda", "me siga") ou a ação leva junto ("sigo o velho", "levo Eva
+  comigo") acompanha o personagem: está onde ele está, e o prompt diz "está aqui; viaja junto desde o turno N", até
+  a cena a deixar para trás, ela se despedir ou morrer, ou passar 6 turnos sem aparecer (`memoria.py`, "A
+  COMPANHIA"). Na Rodada 14b, Eva e Marta viajaram com o personagem e a memória as dava como "ficou em X". As
+  marcas foram conferidas à mão nas 24 partidas longas gravadas (Rodadas 13 a 14d). A régua de "fora do lugar"
+  (`comparar_agentes.py`) continua contando igual e agora diz, entre parênteses, quantos casos eram de quem viajava
+  junto e quantos de quem aparece no turno em que o personagem sai de um lugar (o barman que o vê partir).
+- **O roteiro do confronto** (`python avaliar.py --agente v4 --cenario confronto`): 8 turnos, com a cena de
+  abertura fixa (um cultista no porão do farol e o corpo de um pescador) e a ficha das partidas longas com um
+  revólver de 3 balas e uma caixa de balas: duas perguntas sobre balas, duas perguntas à cena, dois turnos de tiro
+  (o segundo esvazia a arma), a revista do corpo e a recarga. Ele já mostrou duas falhas, corrigidas: a ficha
+  respondia "quantas balas eu tenho?" com a caixa de balas (agora: "Você confere a munição: revólver (3 balas); de
+  reserva, caixa de balas."), e a narração que parava antes do tiro passava como resolvida quando tinha duas
+  antecipações ("aponta o revólver para o cultista, pronta a atirar").
+
+O jogo (janela, `main.py` e Mesa) usa o v4, que é também o agente medido nas Rodadas 14 a 14d (o v2 segue como
+linha de base; `--agente v3` ou `--agente v2` na janela para jogar com os outros). Para medir a versão final:
+`rodada15.bat` (ou `python rodada15.py`): o v4 em todos os roteiros, o confronto também com o v2, e a comparação com
+o v2 da Rodada 13, o v4 da Rodada 14 e o das Rodadas 14c e 14d. `python replay_v4.py` mostra o que o v4 faria com
+as narrações gravadas. Detalhes e limites: DIAGNÓSTICO, seções 13, 16 e 17.
 
 **Rodada 14** (completa, llama3.2:3b, revisão 1da79b6a8b; `dados_avaliacao/rodada14/`): as regras do v2
 continuaram valendo; com o jogador só repetindo "Sigo em frente.", algo novo aconteceu em 40 de 48 turnos (19/48 no
@@ -488,6 +501,10 @@ continuaram valendo. Detalhes: DIAGNÓSTICO, seção 16.5.
 
 **Rodada 14d** (a 14c repetida, mesma revisão; `dados_avaliacao/rodada14d/`): de novo nenhuma partida longa com
 punição (0 de 8 nas duas, contra 4 de 8 antes da regra); reescritas 28 em 160 (na 14b eram 51). Seção 16.6.
+
+**A trava do TCC** (`testes/test_tcc.py`): os números das tabelas e do texto de resultados do TCC que saem dos
+registros são recalculados a partir de `dados_avaliacao/` com as réguas deste repositório, e as afirmações da Seção
+4 sobre o protótipo são conferidas no código. Se uma mudança mexer num número que o TCC cita, o teste falha.
 
 ## Memória de longo prazo
 
@@ -716,26 +733,20 @@ gênero-alvo. Duas opções:
 
 ## Avaliação (Fase 4)
 
-- **Objetiva (coerência):** implementada em `testes/` — 15 casos,
-  cobrindo atualização de estado, condições de término da jornada e o
-  cenário de ponta a ponta da pedra.
-- **Objetiva com LLM real:** `python avaliar.py --modelos <m1> <m2> --repeticoes 5`
-  roda o cenário da taverna N vezes por modelo e grava em `resultados/`
-  o dado bruto (`.jsonl`) e uma tabela-resumo (`.md`) com acerto das
-  decisões de estado por turno e latência.
-- **Subjetiva (estilo e imersão):** ainda não realizada — depende do
-  modelo fine-tuned da Fase 2 e de avaliação qualitativa (humana ou por
-  um segundo LLM como juiz) das narrativas geradas, como descrito na
-  Seção 3.
+- **Roteiros curtos** (`avaliar.py`): taverna, memória, dados, praça, decisões avulsas e, depois da Rodada 14, o
+  confronto; cada um com N repetições por modelo, um registro por turno em `resultados/` (`.jsonl`) e um resumo
+  (`.md`). **Partida longa** (`autojogar.py`): 40 turnos com um jogador roteirizado.
+- **Comparação** (`comparar_agentes.py`): tabelas por série (agente × rodada), com o teste exato de Fisher.
+- **Rodadas**: `rodada13.bat`, `rodada14.bat` e `rodada15.bat` rodam tudo e comparam com as rodadas anteriores.
+- **Sem modelo**: `garantias.py` (as doze garantias com os seis modelos simulados), os *replays*
+  (`analisar_registros.py`, `replay_v3.py`, `replay_v4.py`) e os testes (`testes/`, com a trava de equivalência e a
+  trava do TCC).
+- **Estilo** (`avaliar_estilo.py`): estilometria; o teste cego com avaliadores humanos não foi aplicado.
 
 ## Próximos passos sugeridos
 
-1. Rodar `python main.py --ollama` e comparar com o `BackendMock` — é o
-   passo mais rápido para ver um LLM de verdade gerando a narrativa.
-2. Montar o corpus de domínio público (ver "Onde buscar o corpus") e
-   testar os exemplos de estilo por *prompting* no `BackendOllama`.
-3. Quando fizer sentido, rodar `treinar_estilo.py` no Colab para o
-   fine-tuning real da Fase 2.
-4. Expandir os módulos de NPC/inventário e o parser de entrada (hoje
-   bem simples) conforme os casos de teste do RPGBench.
-5. Rodar a avaliação subjetiva com o modelo estilizado.
+1. Rodar `rodada15.bat` e mandar a pasta: mede a versão final (quem vai junto, o confronto).
+2. Repetir as Rodadas 13 a 15 no Llama 3 (8B) e em modelos de outras famílias.
+3. Avaliar a narração com jogadores reais, em partidas livres, e medir a mesa com vários jogadores e o Cyberpunk.
+4. Ampliar o *corpus* de Espada e Feitiçaria (contos de Robert E. Howard em domínio público) e treinar de novo os
+   adaptadores, usando-os só na redação da cena.

@@ -20,8 +20,8 @@ d35e7cb689; contagens e exemplos no DIAGNÓSTICO, seção 13):
    continuar uma partida salva, um "da última vez". Os dois saem da crônica e da memória, sem modelo.
 
 O julgamento, a ficha, os itens, o lugar e a Jornada são os do v2, intactos (o v2 é o que as Rodadas 12 e 13
-mediram; a trava de equivalência garante que ele não mudou). A Rodada 14 rápida mediu o v4 até aqui (revisão
-6d3638c616). NÃO MEDIDO com modelo real: `python rodada14.py`.
+mediram; a trava de equivalência garante que ele não mudou). Os itens 1 a 5 foram medidos na Rodada 14 (DIAGNÓSTICO,
+seção 16); os itens 6 a 9 que os roteiros exercitam, na 14b; o 10, nas 14c e 14d.
 
 Depois da mesa de 10/10/2026 (llama3, Cyberpunk, dois jogadores; casos em leitura_da_acao.py e no DIAGNÓSTICO,
 seção 15), o v4 também:
@@ -36,6 +36,11 @@ seção 15), o v4 também:
 9. NÃO REDIZ O AMBIENTE. A frase que só repete o clima dos turnos anteriores com outras palavras sai.
 10. NÃO PUNE QUEM SÓ PEGA O QUE É SEU DE BUSCAR. Depois das Rodadas 14 e 14b (seção 16 do DIAGNÓSTICO): pegar o que
    não é de ninguém da cena só custa reputação se a narração mostrar a reação de quem assiste.
+11. QUEM VAI JUNTO, VAI JUNTO. Na Rodada 14b, duas pessoas viajaram com o personagem por quase toda a partida, e a
+   memória as dava como "ficou em X" a cada lugar novo. Quem a narração mostra indo junto ("Eva o segue", "com
+   Marta ao seu lado", "me siga") ou a ação leva junto ("sigo o velho") acompanha o personagem: está onde ele está,
+   e o prompt diz que viaja junto, até a cena a deixar para trás, ela se despedir ou morrer, ou passar
+   JANELA_DA_COMPANHIA turnos sem aparecer (memoria.py, "A COMPANHIA"). NÃO MEDIDO com modelo real.
 """
 
 from __future__ import annotations
@@ -60,6 +65,7 @@ from .leitura_da_acao import (
     acao_cortada,
     arma_com_municao,
     ataque_a_distancia,
+    balas_do_item,
     capacidade,
     com_balas,
     destino_na_narracao,
@@ -75,7 +81,7 @@ from .leitura_da_acao import (
     tiro_sem_alvo,
     verbo_de_ataque,
 )
-from .memoria import Pessoa, fala_do_personagem, falas, mencoes
+from .memoria import Pessoa, fala_do_personagem, falas, marcas_da_acao, mencoes
 from .preludio import MUNDO_NO_PROMPT
 from .sistemas import CYBERPUNK, FANTASIA, TERROR
 from .sistemas import rolar_teste as rolar_teste_de_atributo
@@ -248,6 +254,18 @@ def em_segunda_pessoa(narrativa: str, nome: str) -> tuple[str, bool]:
     return _reconstruir(narrativa, frases, novas), False
 
 
+def coerencia_do_ataque(narrativa: str, sucesso: bool) -> bool | None:
+    """
+    Num ataque, "o guarda cai" é o golpe dando certo (a leitura do v2 toma "cai" por falha de quem age, e pedia
+    outra narração); "ele desvia" e "você erra" são o golpe falhando. None se a narração não diz, ou diz os dois.
+    """
+    texto = normalizar_texto(narrativa)
+    falha, exito = bool(_ATAQUE_FALHOU.search(texto)), bool(_ATAQUE_ACERTOU.search(texto))
+    if falha == exito:
+        return None
+    return exito if sucesso else falha
+
+
 def _marcante(p: Pessoa) -> bool:
     return bool(p.nome or p.falas)
 
@@ -276,6 +294,7 @@ class AgenteV4(AgenteV3):
         self._trecho_cortado = ""
         self._inventario_antes: list[str] = []
         self._pega_sem_dono = False
+        self._marcas_da_acao: list = []
 
     # ------------------------------------------------------------ turnos ---
 
@@ -463,16 +482,45 @@ class AgenteV4(AgenteV3):
         # (antes da crônica do v3: ela registra "perdeu ou usou X" a partir do que o turno aplicou)
         self._conferir_perdas(turno, entrada)
         self._gastar_municao(turno)
+        # 11. quem vai junto: o que a ação diz ("sigo o velho", "deixo Eva na taverna") vale antes do que a cena
+        # conta (as duas marcas são aplicadas em _observar, que o v3 chama; a da cena decide)
+        n = self.estado.historico_turnos[-1]["n"]
+        perto = [p for p in self.pessoas.pessoas if p.ultimo >= n - 1 or p.acompanha]
+        self._marcas_da_acao = marcas_da_acao(entrada, self.pessoas.alvos(entrada, self.estado.localizacao_atual, perto),
+                                              self.pessoas.acompanhantes())
         super()._depois_do_turno(entrada, turno)
+        self.pessoas.seguir(self.estado.localizacao_atual)
+        self._guardar()
+
+    def _observar(self, narrativa: str, n: int) -> list[Pessoa]:
+        """A leitura do v3, mais quem vai junto com o personagem (11): as marcas da ação e as da narração."""
+        lidas: list = []
+        vistos = self.pessoas.observar(narrativa, n, self.estado.localizacao_atual, quem_joga=self._quem_joga(),
+                                       excluir=self._nao_sao_npcs(), marcas=lidas)
+        marcas, self._marcas_da_acao = self._marcas_da_acao + lidas, []
+        self.pessoas.registrar_companhia(marcas, n, vistos)
+        return vistos
 
     def _resposta_de_posse(self, objeto: str) -> str | None:
-        """A ficha responde "quantas balas eu tenho?"; e explica os tiros que não saíram por falta de bala."""
-        texto = super()._resposta_de_posse(objeto)
+        """
+        A ficha responde "quantas balas eu tenho?" com a contagem de cada arma e a munição de reserva (o v2 achava
+        só o primeiro item com "balas" no nome: "Sim: você carrega caixa de balas", no roteiro do confronto); e
+        explica os tiros que não saíram por falta de bala.
+        """
+        municao = bool(set(normalizar_texto(objeto).split()) & _PALAVRAS_DE_MUNICAO)
+        inventario = self.estado.inventario_jogador
+        armas = [i for i in inventario if balas_do_item(i) is not None]
+        if municao and armas:
+            reserva = municao_avulsa(inventario)
+            texto = "Você confere a munição: " + ", ".join(armas) + (f"; de reserva, {reserva[1]}" if reserva else "") + "."
+        else:
+            texto = super()._resposta_de_posse(objeto)
         faltou = self.estado.flags_jogador.get("municao_faltou")
         recente = isinstance(faltou, dict) and len(self.estado.historico_turnos) - int(faltou.get("turno") or 0) <= 5
-        if texto and recente and set(normalizar_texto(objeto).split()) & _PALAVRAS_DE_MUNICAO:
+        if texto and recente and municao:
+            saiu = int(faltou.get("saiu") or 0)
             texto += (f" No turno {faltou.get('turno')} você tentou {faltou.get('pedidos')} disparos, mas só "
-                      f"{faltou.get('saiu')} saíram: depois disso, o gatilho só fez clique.")
+                      f"{saiu} {'saiu' if saiu == 1 else 'saíram'}: depois disso, o gatilho só fez clique.")
         return texto
 
     def _objeto_visivel(self, item: str) -> bool:
@@ -480,17 +528,9 @@ class AgenteV4(AgenteV3):
         return self._saque or super()._objeto_visivel(item)
 
     def _coerencia_com_dado(self, narrativa: str, sucesso: bool) -> bool | None:
-        """
-        Num ataque, "o guarda cai" é o golpe dando certo (a leitura do v2 toma "cai" por falha de quem age, e pedia
-        outra narração); "ele desvia" e "você erra" são o golpe falhando.
-        """
         if not self._ataque:
             return super()._coerencia_com_dado(narrativa, sucesso)
-        texto = normalizar_texto(narrativa)
-        falha, exito = bool(_ATAQUE_FALHOU.search(texto)), bool(_ATAQUE_ACERTOU.search(texto))
-        if falha == exito:
-            return None
-        return exito if sucesso else falha
+        return coerencia_do_ataque(narrativa, sucesso)
 
     # ------------------------------------------------- o texto do Mestre ---
 
@@ -584,7 +624,7 @@ class AgenteV4(AgenteV3):
     def _onde_da_pessoa(self, p: Pessoa) -> str:
         """Onde ela está AGORA (o v3 dizia só onde tinha aparecido): aqui, ou onde ficou."""
         if self._esta_aqui(p):
-            return "está aqui"
+            return f"está aqui; viaja junto desde o turno {p.acompanha}" if p.acompanha else "está aqui"
         lugar = self._onde(p)
         if lugar.startswith(A_CAMINHO):
             saiu = re.search(r"\(saiu de (.+)\)$", lugar)
@@ -606,6 +646,9 @@ class AgenteV4(AgenteV3):
             partes += [_LONGE] + [l for _, l in longe]
         self._presenca = {"aqui": [_minuscula(p.chamada) for p, _ in aqui],
                           "longe": [_minuscula(p.chamada) for p, _ in longe]}
+        juntos = [_minuscula(p.chamada) for p, _ in aqui if p.acompanha]
+        if juntos:
+            self._presenca["acompanham"] = juntos
         return "\n".join(partes), [p for p, _ in aqui] + [p for p, _ in longe]
 
     def _contexto(self, consulta: str, orcamento: int) -> str:

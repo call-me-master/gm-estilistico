@@ -38,12 +38,12 @@ Dois contratos de resposta convivem:
   texto puro. Um backend que não implemente `gerar_bruto` continua
   servindo: o agente cai no `gerar()` e converte a resposta.
 
-O modelo estilizado pela Fase 2 da metodologia (fine-tuning sobre o
-corpus literário — ver finetuning/treinar_estilo.py) é o candidato
-natural para substituir estes backends de demonstração, servido via
-Ollama, vLLM ou HF Inference Endpoints: basta implementar um novo
-`ModuloDeGeracao`, sem alterar o Módulo de Controle nem o Módulo de
-Memória.
+O modelo ajustado pela Fase 2 da metodologia (LoRA sobre o corpus
+literário: finetuning/treinar_lora_colab.ipynb) é instalado no Ollama
+por finetuning/instalar_lora.py e servido pelo mesmo BackendOllama; o
+jogo só troca para ele com --lora (TCC, Seção 4). Outro servidor
+(vLLM, HF Inference Endpoints) pede só um novo `ModuloDeGeracao`, sem
+alterar o Módulo de Controle nem o Módulo de Memória.
 """
 
 from __future__ import annotations

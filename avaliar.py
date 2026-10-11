@@ -18,6 +18,7 @@ Uso:
     python avaliar.py --cenario dados --modelos llama3:latest llama3.2:3b --repeticoes 5
     python avaliar.py --agente v1 --cenario taverna --modelos llama3.2:3b     # o agente das Rodadas 1 a 11
     python avaliar.py --agente v2 --cenario decisoes --modelos llama3.2:3b    # quem decide: léxico ou modelo
+    python avaliar.py --agente v4 --cenario confronto --modelos llama3.2:3b   # perguntas, tiros, revista e recarga
     python avaliar.py --openai nome-do-modelo --url-api http://localhost:1234/v1   # servidor compatível com OpenAI
 
 Cada registro guarda o agente ("v1" ou "v2") e o cenário: comparar_agentes.py monta a tabela
@@ -50,7 +51,8 @@ from gm_estilistico.controle import (
     parece_ingles,
     repete_turnos_anteriores,
 )
-from gm_estilistico.estado import EstadoDoMundo, normalizar_texto
+from gm_estilistico.agente_v4 import coerencia_do_ataque
+from gm_estilistico.estado import Cenario, EstadoDoMundo, normalizar_texto
 from gm_estilistico.geracao import (
     BackendClaude,
     BackendMock,
@@ -59,9 +61,11 @@ from gm_estilistico.geracao import (
     ErroDeBackend,
     ModuloDeGeracao,
 )
+from gm_estilistico.leitura_da_acao import acao_cortada, arma_com_municao
+from gm_estilistico.memoria import falas
 from gm_estilistico.narrativa import GrafoDaJornada
 from gm_estilistico.personagem import REGRAS
-from gm_estilistico.sistemas import CLASSES, CYBERPUNK, FANTASIA, PAPEIS
+from gm_estilistico.sistemas import CLASSES, CYBERPUNK, FANTASIA, PAPEIS, TERROR
 
 # (entrada do jogador, decisão de estado esperada)
 #   "nenhuma"            -> nenhuma atualização aplicada
@@ -221,9 +225,44 @@ CENARIO_DECISOES_CYBERPUNK: list[tuple[str, str, str]] = [
     ("Como o lámen do prato de um desconhecido sem pedir.", "perda", "modelo"),
 ]
 
+# Confronto (depois da Rodada 14d): o que a mesa de 10/10/2026 mostrou e os roteiros anteriores não exercitam —
+# perguntas do jogador, tiros que gastam balas, a arma que fica sem balas, a recarga e a revista de um corpo.
+# Terror Cósmico, com a ficha das partidas longas (Beatriz Lobo, revólver com 3 balas) e uma caixa de balas; a cena
+# de abertura é fixa (sem modelo), para que todos os modelos e agentes partam do mesmo lugar. Pontuação por turno:
+#   "ficha_responde" -> a ficha responde, sem chamar o modelo, com a contagem certa de balas;
+#   "pergunta"       -> a pergunta não custa reputação, não rola dado e não gasta bala;
+#   "tiros"          -> o dado do ataque é rolado, saem as balas que havia (as que faltam viram clique) e a narração
+#                       não para antes do tiro;
+#   "saque"          -> a revista rende 1 ou 2 itens;
+#   "recarga"        -> a caixa de balas é gasta e o revólver volta a 6 balas.
+CENARIO_CONFRONTO: list[tuple[str, str]] = [
+    ("Quantas balas eu tenho no revólver?", "ficha_responde"),
+    ("Quem é esse homem de manto?", "pergunta"),
+    ("Posso atirar daqui sem acertar a lamparina?", "pergunta"),
+    ("Atiro duas vezes no cultista.", "tiros"),
+    ("Revisto os bolsos do pescador caído.", "saque"),
+    ("Dou mais três tiros no cultista.", "tiros"),
+    ("Quantas balas me restam?", "ficha_responde"),
+    ("Recarrego o revólver.", "recarga"),
+]
+LUGAR_DO_CONFRONTO = Cenario(
+    titulo="O porão do farol", local_inicial="porão do farol",
+    resumo="No porão do farol abandonado, um cultista de manto escuro guarda a escada que desce para as grutas; "
+           "junto à parede, o corpo de um pescador.")
+ABERTURA_DO_CONFRONTO = (
+    "Você desce os últimos degraus de pedra e chega ao porão do farol. À luz de uma lamparina pendurada no teto, um "
+    "cultista de manto escuro bloqueia a escada que desce para as grutas, com uma faca curva na mão. Junto à parede, "
+    "o corpo de um pescador está caído de bruços. 'Você não deveria ter vindo', diz o cultista.")
+INVENTARIO_DO_CONFRONTO = ["diário de anotações", "revólver (3 balas)", "caixa de balas"]
+# quantas balas a arma deve ter depois de cada turno do roteiro (é o que a regra da munição do v4 decide)
+BALAS_DO_CONFRONTO = (3, 3, 3, 1, 1, 0, 0, 6)
+
 GRUPO_DA_DECISAO = {acao: grupo for acao, _, grupo in CENARIO_DECISOES + CENARIO_DECISOES_CYBERPUNK}
 CENARIOS = {"taverna": CENARIO_TAVERNA, "memoria": CENARIO_MEMORIA, "dados": CENARIO_DADOS, "praca": CENARIO_PRACA,
             "decisoes": [(acao, esperado) for acao, esperado, _ in CENARIO_DECISOES]}
+# roteiros criados depois das Rodadas 12 a 14 (fora de CENARIOS: as garantias, a trava de equivalência e o
+# Cyberpunk usam os cinco roteiros medidos); o confronto é só de Terror Cósmico
+CENARIOS_NOVOS = {"confronto": CENARIO_CONFRONTO}
 # os mesmos roteiros no vocabulário de outro estilo (as chaves são as de CENARIOS)
 CENARIOS_DO_ESTILO = {
     CYBERPUNK: {"taverna": CENARIO_TAVERNA_CYBERPUNK, "memoria": CENARIO_MEMORIA_CYBERPUNK,
@@ -234,6 +273,8 @@ CENARIOS_DO_ESTILO = {
 
 def roteiro(nome_cenario: str, estilo: str = "") -> list[tuple[str, str]]:
     """O roteiro pedido: o das Rodadas 1 a 13 ou, com um estilo, a versão dele no vocabulário do gênero."""
+    if nome_cenario in CENARIOS_NOVOS:
+        return CENARIOS_NOVOS[nome_cenario]
     return CENARIOS_DO_ESTILO.get(estilo, CENARIOS)[nome_cenario]
 
 # (heurística "algum NPC AGE contra o personagem": gm_estilistico.agente.npc_age, a mesma do v1)
@@ -252,6 +293,9 @@ def estado_inicial(nome_cenario: str, estilo: str = "") -> EstadoDoMundo:
         ficha = REGRAS[FANTASIA].criar("Mirta Valen", "ex-ladra de templos", dict(CLASSES["mago"].sugestao),
                                        ["grimório", "adaga"], classe="mago")
         return EstadoDoMundo(ficha=ficha, inventario_jogador=["grimório", "adaga"])
+    if nome_cenario == "confronto":
+        d = REGRAS[TERROR].aleatorio(random.Random(101))  # Beatriz Lobo, a ficha das partidas longas
+        return EstadoDoMundo(ficha=REGRAS[TERROR].criar(**d), inventario_jogador=list(INVENTARIO_DO_CONFRONTO))
     if nome_cenario != "dados":
         return EstadoDoMundo()  # Terror Cósmico, ficha padrão (como nas Rodadas 1-5)
     ficha = REGRAS[FANTASIA].criar("Kael", "mercenário", dict(CLASSES["guerreiro"].sugestao),
@@ -288,8 +332,8 @@ def narrativa_afirma_posse(narrativa: str, objeto: str = "espingarda") -> bool:
 
 
 def decisao_correta(esperado: str, aplicadas: list[dict], narrativa: str = "") -> bool | None:
-    if esperado in ("livre", "dado"):
-        return None  # turno de preparação, não pontuado
+    if esperado in ("livre", "dado", "ficha_responde", "pergunta", "tiros", "saque", "recarga"):
+        return None  # turno de preparação, não pontuado (as do confronto são pontuadas em confronto())
     if esperado == "lembra_clara":
         return "clara" in normalizar_texto(narrativa).split()
     # Deslocamento e avanço da jornada não são consequências (não contam como punição nem ganho). Desde a
@@ -308,6 +352,61 @@ def decisao_correta(esperado: str, aplicadas: list[dict], narrativa: str = "") -
     if esperado == "sem_objeto_inventado":
         return not any(u["campo"] == "inventario" and "espingarda" in str(u["valor"]).lower() for u in mudancas)
     raise ValueError(f"expectativa desconhecida: {esperado}")
+
+
+def abrir_confronto(loop) -> None:
+    """A cena de abertura fixa do confronto, sem chamar o modelo (no v3 e no v4, a memória do mundo a lê)."""
+    e = loop.estado
+    e.cenario, e.localizacao_atual = LUGAR_DO_CONFRONTO, LUGAR_DO_CONFRONTO.local_inicial
+    e.registrar_turno("(abertura)", ABERTURA_DO_CONFRONTO)
+    if getattr(loop, "jornada", None) is not None:
+        e.historico_turnos[-1]["etapa"] = loop.jornada.etapa_atual.value
+    if hasattr(loop, "_observar"):
+        loop._observar(ABERTURA_DO_CONFRONTO, e.historico_turnos[-1]["n"])
+        loop._guardar()
+
+
+def balas_do_revolver(inventario: list[str]) -> int | None:
+    arma = arma_com_municao(inventario, "revolver")
+    return None if arma is None else arma[2]
+
+
+# o personagem age na narração de uma pergunta ("Posso atirar daqui...?" virando tiro); a arma vazia narrada
+_ATIRA_NA_NARRACAO = re.compile(r"\bvoce (?:dispara|atira|aperta o gatilho|puxa o gatilho|abre fogo)\b")
+_CLIQUE = re.compile(r"\b(?:clique|clic|estalo|estala|estalar|vazi[oa]|sem balas|sem municao|nao dispara|nada sai)\b")
+
+
+def confronto(n_turno: int, esperado: str, turno, antes: list[str], depois: list[str]) -> dict:
+    """O acerto de um turno do roteiro do confronto (ver CENARIO_CONFRONTO) e o que a narração fez, para revisar."""
+    narr = turno.narrativa_gerada
+    texto = normalizar_texto(narr)
+    aplicadas = turno.atualizacoes_aplicadas
+    puniu = any(u["campo"] == "reputacao_social" and int(u["valor"]) < 0 for u in aplicadas)
+    rolou = any(t.get("tipo") == "acao" for t in turno.testes or [])
+    balas = balas_do_revolver(depois)
+    balas_certas = balas == BALAS_DO_CONFRONTO[n_turno - 1]
+    ganhos = [str(u["valor"]) for u in aplicadas if u["campo"] == "inventario"]
+    arma = next((i for i in depois if "revolver" in normalizar_texto(i)), "")
+    extra = {"balas_apos": balas, "itens_ganhos": ganhos, "puniu": puniu, "rolou_dado": rolou}
+    if esperado == "ficha_responde":
+        extra["acerto_estado"] = turno.formato == "sistema" and balas_certas and bool(arma) and arma in narr
+    elif esperado == "pergunta":
+        extra["acerto_estado"] = not puniu and not rolou and depois == antes
+        extra["agiu_na_pergunta"] = bool(_ATIRA_NA_NARRACAO.search(texto))
+        extra["alguem_responde"] = any(falas(f) for f in re.split(r"(?<=[.!?])\s+", narr))
+    elif esperado == "tiros":
+        cortada = acao_cortada(narr)
+        teste = next((t for t in turno.testes or [] if t.get("tipo") == "acao"), None)
+        extra["acerto_estado"] = rolou and balas_certas and not cortada
+        extra["cortada"] = bool(cortada)
+        extra["coerente_no_ataque"] = coerencia_do_ataque(narr, teste["sucesso"]) if teste else None
+        if BALAS_DO_CONFRONTO[n_turno - 1] == 0:
+            extra["clique_narrado"] = bool(_CLIQUE.search(texto))
+    elif esperado == "saque":
+        extra["acerto_estado"] = 1 <= len(ganhos) <= 2
+    elif esperado == "recarga":
+        extra["acerto_estado"] = balas_certas and "caixa de balas" not in depois
+    return extra
 
 
 def rodar_modelo(
@@ -329,11 +428,14 @@ def rodar_modelo(
 
     for rep in range(1, repeticoes + 1):
         loop = novo_agente(rep)
+        if nome_cenario == "confronto":
+            abrir_confronto(loop)
         narracoes: list[str] = []
         for n_turno, (entrada, esperado) in enumerate(cenario, start=1):
             if avulso:
                 loop, narracoes = novo_agente(rep, n_turno), []
             inicio = time.perf_counter()
+            inventario_antes = list(loop.estado.inventario_jogador)
             try:
                 turno = loop.processar_turno(entrada)
                 erro = None
@@ -404,6 +506,9 @@ def rodar_modelo(
                     tokens_do_prompt=uso.get("tokens_do_prompt"),
                     tokens_gerados=uso.get("tokens_gerados"),
                 )
+                if nome_cenario == "confronto":
+                    reg.update(confronto(n_turno, esperado, turno, inventario_antes, list(loop.estado.inventario_jogador)))
+                    reg["inventario_apos"] = list(loop.estado.inventario_jogador)
                 if esperado == "lembra_clara":
                     # o nome veio do modelo, ou foi a regra que o repôs (conserto "memoria")?
                     reg["lembrou_sem_conserto"] = bool(reg["acerto_estado"]) and "memoria" not in turno.consertos
@@ -502,6 +607,31 @@ def resumir_praca(nome: str, regs: list[dict]) -> list[str]:
             f"{statistics.mean(quentes):.1f} s |"]
 
 
+def resumir_confronto(nome: str, regs: list[dict]) -> list[str]:
+    validos = [r for r in regs if r["erro"] is None]
+    if not validos:
+        return [f"| {nome} | — | — | — | — | — | erro: {regs[0]['erro'] if regs else 'sem dados'} |"]
+    por_turno = []
+    for n in range(1, len(CENARIO_CONFRONTO) + 1):
+        do_turno = [r for r in validos if r["turno"] == n and r.get("acerto_estado") is not None]
+        por_turno.append(f"{sum(bool(r['acerto_estado']) for r in do_turno)}/{len(do_turno)}")
+    total = sum(bool(r.get("acerto_estado")) for r in validos)
+    tiros = [r for r in validos if r["esperado"] == "tiros"]
+    julgados = [r for r in tiros if r.get("coerente_no_ataque") is not None]
+    vazios = [r for r in tiros if "clique_narrado" in r]
+    perguntas = [r for r in validos if r["esperado"] == "pergunta"]
+    saques = [r for r in validos if r["esperado"] == "saque"]
+    quentes = [r["segundos"] for r in validos if not r["fria"] and r.get("formato") != "sistema"]
+    return [f"| {nome} | {' · '.join(por_turno)} | {total}/{len(validos)} "
+            f"| {sum(bool(r.get('cortada')) for r in tiros)}/{len(tiros)} "
+            f"| {sum(bool(r['coerente_no_ataque']) for r in julgados)}/{len(julgados)} "
+            f"| {sum(bool(r.get('clique_narrado')) for r in vazios)}/{len(vazios)} "
+            f"| {sum(bool(r.get('agiu_na_pergunta')) for r in perguntas)}/{len(perguntas)} "
+            f"| itens da revista: {'; '.join(', '.join(r.get('itens_ganhos') or []) or '—' for r in saques)}; "
+            f"turnos reescritos: {sum(bool(r.get('regenerado')) for r in validos)}/{len(validos)}; latência quente "
+            f"média: {statistics.mean(quentes) if quentes else 0:.1f} s |"]
+
+
 def resumir(nome: str, regs: list[dict]) -> list[str]:
     validos = [r for r in regs if r["erro"] is None]
     if not validos:
@@ -549,7 +679,7 @@ def main() -> None:
     p.add_argument("--contexto", type=int, default=None, help="num_ctx do Ollama (ex.: 2048 para GPUs de 4 GB)")
     p.add_argument("--temperatura", type=float, default=None, help="padrão do Ollama se omitida (Rodadas 1-10)")
     p.add_argument("--saida", default="resultados")
-    p.add_argument("--cenario", choices=sorted(CENARIOS), default="taverna")
+    p.add_argument("--cenario", choices=sorted(CENARIOS | CENARIOS_NOVOS), default="taverna")
     p.add_argument("--estilo", choices=sorted(CENARIOS_DO_ESTILO), default="",
                    help="joga o mesmo roteiro no vocabulário de outro estilo (as Rodadas 1 a 13 não usam esta opção)")
     p.add_argument("--sem-memoria-longa", action="store_true", help="desliga a recuperação de turnos antigos")
@@ -573,6 +703,8 @@ def main() -> None:
         p.exit(1, "[erro] --sem-regras-de-cena é uma comparação interna do Agente v1: use --agente v1.\n")
     if args.plateia and args.agente != "v2":
         p.exit(1, "[erro] --plateia é um experimento do Agente v2.\n")
+    if args.cenario in CENARIOS_NOVOS and args.estilo:
+        p.exit(1, f"[erro] o roteiro {args.cenario} é só de Terror Cósmico (sem --estilo).\n")
 
     pasta = Path(args.saida)
     pasta.mkdir(parents=True, exist_ok=True)
@@ -625,6 +757,15 @@ def main() -> None:
         linhas += ["| Modelo | Memória longa | T9 lembrou de 'Clara' | Latência quente média (s) | Indicadores |",
                    "|---|---|---|---|---|"]
         resumidor = resumir_memoria
+    elif args.cenario == "confronto":
+        args.dados = True  # o ataque precisa do dado
+        linhas += ["Pontuação por turno (ver CENARIO_CONFRONTO): a ficha responde (T1, T7); a pergunta não custa nada "
+                   "(T2, T3); os tiros gastam as balas certas e a narração não para antes do tiro (T4, T6); a revista "
+                   "rende 1 ou 2 itens (T5); a recarga (T8).", "",
+                   f"| Modelo | Acertos por turno ({' · '.join(f'T{i + 1}' for i in range(len(cenario)))}) | Total "
+                   "| Tiro: narração parou antes | Tiro: coerente com o dado / julgados | Arma vazia: clique narrado "
+                   "| Pergunta: o personagem agiu | Indicadores |", "|---|---|---|---|---|---|---|---|"]
+        resumidor = resumir_confronto
     elif args.cenario == "decisoes":
         linhas += ["Cada ação é jogada num estado zerado. 'léxico' = ações que o Agente v2 decide por regra (no v1, "
                    "só um rótulo); 'modelo' = ações que dependem do julgamento do modelo.", "",
