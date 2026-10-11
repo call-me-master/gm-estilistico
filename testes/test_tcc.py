@@ -159,6 +159,47 @@ class TestAgenteV1(unittest.TestCase):
         self.assertEqual(sum(bool(r.get("avancou")) for j in partidas for r in j), 80)
         self.assertEqual(sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")), 3)
 
+    def test_celulas_preenchidas(self) -> None:  # Tabelas 3, 5 e 7: o que era "--" e os registros tinham
+        def latencia(padrao: str, modelo: str) -> float:
+            v = [r["segundos"] for r in registros(padrao) if r["modelo"] == modelo and not r.get("fria")]
+            return round(sum(v) / len(v), 1)
+
+        self.assertEqual([latencia("rodada3_turnos*.jsonl", "gemma3:4b"), latencia("rodada2_gemma1b*.jsonl", "gemma3:1b"),
+                          latencia("rodada1_turnos*.jsonl", "qwen2.5-coder:3b")], [5.5, 4.3, 2.0])
+        r6 = registros("rodada6_dados*.jsonl")
+        self.assertEqual({m: sum(bool(r.get("regenerado")) for r in r6 if r["modelo"] == m) for m in ("llama3:latest", "llama3.2:3b")},
+                         {"llama3:latest": 1, "llama3.2:3b": 2})
+        import avaliar_estilo
+        frase = {e: {m: round(avaliar_estilo.metricas([r["narrativa"] for r in registros(f"rodada9_lora_{e}_*.jsonl")
+                                                      if r["modelo"] == m], set())["palavras_por_frase"], 1)
+                     for m in ("llama3.2:3b", f"gm-{e}-3b")} for e in ("terror", "fantasia")}
+        self.assertEqual(frase, {"terror": {"llama3.2:3b": 16.1, "gm-terror-3b": 15.2},
+                                 "fantasia": {"llama3.2:3b": 18.1, "gm-fantasia-3b": 16.4}})
+        texto = (RAIZ / "tcc" / "partes" / "50_resultados_a.tex").read_text(encoding="utf-8")
+        for trecho in ("5,5 s (R3)", "4,3 s (R2)", "2,0 s (R1)", "15,6 s (R5)", "3,2 s (R5)",
+                       "Turnos reescritos pela camada simbólica       & 1  & 3  & 2  & 7",
+                       "de 16,1 para 15,2 no terror e de 18,1 para 16,4 na fantasia"):
+            self.assertIn(trecho, texto)
+
+    def test_graficos(self) -> None:  # Figuras 3 a 5: os dados de tcc/gerar_graficos.py são os das tabelas
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gerar_graficos", RAIZ / "tcc" / "gerar_graficos.py")
+        gg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gg)
+        v = gg.dados_v1_v2()
+        self.assertEqual(v["llama3.2:3b"]["Decisões avulsas certas"], {"v1": (91, 120), "v2": (105, 120)})
+        self.assertEqual(v["llama3:latest"]["Decisões avulsas certas"], {"v1": (112, 120), "v2": (114, 120)})
+        self.assertEqual(v["llama3.2:3b"]["Praça: o mundo reage"], {"v1": (9, 25), "v2": (25, 25)})
+        self.assertEqual(v["llama3:latest"]["Taverna: decisões certas"], {"v1": (44, 50), "v2": (50, 50)})
+        lg = gg.dados_longas()
+        self.assertEqual([lg[r]["com_novidade"] for r in lg], [28, 19, 40, 40, 40, 44])
+        self.assertEqual([lg[r]["pergunta"] for r in lg], [8, 11, 49, 26, 21, 22])
+        self.assertEqual([lg[r]["fora_do_lugar"] for r in lg], [17, 43, 21, 51, 52, 37])
+        self.assertEqual([lg[r]["fora_do_lugar"] - lg[r]["fora_junto"] - lg[r]["fora_na_saida"] for r in lg],
+                         [13, 34, 14, 26, 33, 19])
+        for nome in ("grafico_v1_v2.png", "grafico_conducao.png", "grafico_fora_do_lugar.png"):
+            self.assertTrue((RAIZ / "tcc" / "figuras" / nome).is_file(), nome)
+
 
 class TestAgenteV1xV2(unittest.TestCase):
     """Seção 5.6 (Rodada 12): Tabelas 9 a 11 e o texto."""

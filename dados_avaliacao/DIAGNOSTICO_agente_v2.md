@@ -1023,3 +1023,18 @@ faz, ambas tratadas:
   novo por até 2 s (teste novo com a falha simulada).
 Os testes que imprimiam o progresso de `avaliar.py` ("[roteirizado · v4] rep 1 turno 4: FALHA") passaram a rodar em
 silêncio: aquele "FALHA" era o acerto do turno no roteiro, não um teste falhando. Total: 612 testes.
+
+### 17.6 Células preenchidas e gráficos do TCC (11/10/2026)
+
+Só entrou o que os registros têm; testes/test_tcc.py (test_celulas_preenchidas, test_graficos) recalcula cada número.
+
+| Onde | Antes | Agora | De onde |
+|---|---|---|---|
+| Tabela 3, latência | só Llama (R5) | Gemma 4B 5,5 s (R3); Gemma 1B 4,3 s (R2); Qwen 2,0 s (R1) | média por turno sem a chamada fria, na última rodada de cada modelo |
+| Tabela 5, reescritas R6 | -- | Llama 3: 1; Llama 3.2: 2 | campo `regenerado` de rodada6_dados |
+| Tabela 7, palavras por frase (fantasia) | -- | base 18,1; LoRA 16,4 | avaliar_estilo.metricas sobre rodada9_lora_fantasia |
+
+Ficaram "--", com a razão na legenda: modelos que não jogaram uma rodada (Tabela 3) e o léxico de fantasia (não há *corpus* de espada e feitiçaria).
+
+Gráficos (`python tcc/gerar_graficos.py`): Figura 3, v1 × v2 na Rodada 12 (5 indicadores, 2 modelos); Figura 4, condução nas partidas longas (v2/v3 R13, v4 R14 a 14d); Figura 5, fora do lugar decomposto em resto / junto / na saída. A Rodada 15 entra nas figuras quando os registros chegarem.
+

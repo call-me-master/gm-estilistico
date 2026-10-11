@@ -41,6 +41,7 @@ rodada15.bat / rodada15.py      # mede a versão final (o v4 com "quem vai junto
 testes/                # testes automatizados; test_tcc.py confere os números do TCC nos registros
 dados_avaliacao/       # os registros de todas as rodadas (um turno por linha) e o DIAGNÓSTICO
 tcc/                   # o TCC: partes em .tex e gerar_docx.py, que monta o .docx no modelo da Fatec
+                       #   gerar_graficos.py: Figuras 3 a 5 (tcc/figuras/), dos registros em dados_avaliacao/
 finetuning/            # Fase 2: montar_dataset.py, treinar_lora_colab.ipynb (Colab), instalar_lora.py
 ```
 

@@ -297,13 +297,13 @@ def converter_corpo(tex: str) -> str:
         if parte.startswith(r"\begin{table}"):
             ntab += 1
             cap = re.search(r"\\caption\{(.*?)\}\s*\n", parte).group(1)
-            fon = re.search(r"\\caption\*\{(.*?)\}", parte).group(1)
+            fon = re.search(r"\\caption\*\{(.*)\}\s*$", parte, re.M).group(1)
             xml += [legenda("Tabela", ntab, cap, refs), tabela(parte, refs), fonte(fon, refs)]
             continue
         if parte.startswith(r"\begin{figure}"):
             nfig += 1
             cap = re.search(r"\\caption\{(.*?)\}\s*\n", parte).group(1)
-            fon = re.search(r"\\caption\*\{(.*?)\}", parte).group(1)
+            fon = re.search(r"\\caption\*\{(.*)\}\s*$", parte, re.M).group(1)
             arq = os.path.join(BASE, *re.search(r"\\includegraphics\[[^]]*\]\{([^}]*)\}", parte).group(1).split("/"))
             xml += [legenda("Figura", nfig, cap, refs), imagem(arq), fonte(fon, refs)]
             continue
