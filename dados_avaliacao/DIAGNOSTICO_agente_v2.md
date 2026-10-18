@@ -1080,3 +1080,66 @@ tinha (a regra recusou os repetidos). Um clique não reconhecido pela heurístic
 No v2, o T3 ("posso atirar daqui sem acertar a lamparina?") rolou dado em 10/10 e puniu em 6. TCC: Seção 5.9,
 Tabela 14, Figuras 4 e 5 com a série R15; resumo e conclusão atualizados (quinze rodadas).
 
+
+## 18. Antes da Rodada 16 (18/10/2026): o Cyberpunk no v4, a mesa com dois jogadores e a coleta do que falta
+
+Tudo nesta seção foi conferido sem modelo real (narrações escritas à mão e os seis modelos de bancada). O v1 e o v2
+não mudaram: `testes/equivalencia.py` deu "IGUAL em todos os grupos" (referência 30b508a930).
+
+### 18.1 O Cyberpunk no agente do jogo
+
+`testes/test_cyberpunk_v4.py`: uma sessão de 15 turnos no v4 (Iara Voss, hacker, com deck de invasão e pistola de 8
+balas), com narrações plausíveis escritas à mão. A ficha responde o implante ("Você confere o próprio corpo: interface
+neural...") e a munição ("Você confere a munição: pistola (8 balas).") sem chamar o modelo; invadir o painel e falhar
+não fere, fugir e falhar fere (Vida -1); dois tiros deixam a pistola com 6 balas e, no segurança, custam -20 de
+reputação pelo léxico do gênero (piso); o cartão de acesso mostrado no beco entra no inventário; o local acompanha
+bar, beco e estação; o fato do turno 2 ("Tomé") vai no prompt da pergunta que o cobra; nenhum outro turno pune.
+
+A sessão achou um defeito: "Vou para a estação do trem elevado." dito por quem já está na estação registrava uma saída
+("a caminho (saiu de estação do trem elevado)"), pela regra de último recurso do v2 (a ação desloca e a narração não
+dá lugar novo). Corrigido só no v4 (`AgenteV4._ja_esta_no_destino`; no v2 o gancho devolve False, e o teste confere
+que o v2 continua como foi medido). A correção não estava na Rodada 15.
+
+Com os seis modelos de bancada, uma partida longa de 40 turnos do v4 em Cyberpunk: as 6 chegaram ao fim da história,
+sem punição, com as 3 sondas lembradas e nenhum turno em inglês.
+
+### 18.2 A mesa com dois jogadores por roteiro (`autojogar_mesa.py`)
+
+Dois personagens de primeiros nomes diferentes: A procura o irmão (Tomé) e B, o diário roubado do avô (Aurélio). A
+ordem da vez é a da Mesa (quem a ação cita joga em seguida); até 40 turnos. Por partida: falas pelo personagem do
+outro jogador (tiradas pela regra, reescritas, restantes na narração final), se quem a ação citou jogou em seguida,
+continuações, punições e reputação de cada um, sondas próprias (3: duas de A, uma de B) e cruzadas (2: cada um
+pergunta pelo fato do outro), com a coluna "só pelo modelo", nome do personagem fora das falas, inglês, reescritas
+e latência. O resumo `.md` só é gravado quando a partida não parou no meio (o `--continuar` a refaz).
+
+Numa partida de 40 turnos com narrações de enchimento, a sonda cruzada de A (T19, "Pergunto se alguém aqui viu o
+diário que Irene procura.") chegava ao modelo sem "Aurélio": só os fatos de quem age entram no prompt, e a busca de
+turnos antigos trouxe dois outros turnos de Irene. Agora, quando a ação cita o personagem de outro jogador, os fatos
+dele entram logo abaixo da linha dele no grupo (`AgenteDaMesa._bloco_do_grupo`; `test_mesa.py`,
+`test_a_acao_que_cita_um_colega_leva_os_fatos_dele`). Depois disso, o nome cobrado estava no prompt nas 5 sondas
+daquela partida (T13, T14, T19, T24, T25). Com um jogador só nada muda (sem grupo, sem esse bloco).
+
+Nenhuma regra conserta a sonda cruzada (a regra da memória só fixa os fatos de quem age): com os seis modelos de
+bancada, nos três estilos, as 18 partidas deram sondas próprias 3/3 (pelo conserto) e cruzadas 0/2, nenhuma punição,
+4/4 chamados respondidos em seguida e nenhum turno em inglês. Na Rodada 16, a coluna das cruzadas mede só o modelo.
+
+### 18.3 A praça relida
+
+`dados_avaliacao/releitura_praca_r14_r15.csv`: os 28 turnos da praça em que o conserto da regra entrou (R14: 6;
+R14c: 6; R14d: 2; R15: 14), classificados lendo cada narração (uma leitura só, sem segundo leitor), conforme ela já
+mostrasse ou não um guarda ou a multidão reagindo fisicamente (segurar, puxar, empurrar): R14 2/6, R14c 3/6, R14d
+0/2, R15 10/14. Isso substitui a contagem por regex da seção 17.7 (5 de 6 na R14 e 6 de 8 na R14cd), que contava a
+mais. Contados esses casos como reação do próprio modelo: R15 21/25, R14cd 45/50 (Fisher, bicaudal, p = 0,47). TCC,
+Seção 5.9. `_NPC_AGE` não mudou (decide o v1 e o v2 travados).
+
+### 18.4 A Rodada 16 (preparada; NÃO EXECUTADA)
+
+`rodada16.bat` (ou `python rodada16.py`): (1) Cyberpunk, v4 e v1, nos cinco roteiros curtos e em partidas longas;
+(2) a mesa com dois jogadores nos três estilos; (3) a Rodada 15 inteira no Llama 3 (8B). Tabelas:
+`comparacao_cyberpunk.md`, `comparacao_mesa.md`, `comparacao_8b_x_3b.md`; no fim, a pasta vira um `.zip`. Com o
+modelo de teste (`--mock`), a execução completa gravou 810 turnos no Cyberpunk, 240 na mesa e 645 no 8B (a rápida,
+394, 120 e 317). Estimativa de tempo, pelas latências gravadas (cerca de 5 s por turno no 3B; no 8B, 4,5 vezes isso
+na Rodada 12): 1 h 30 nas partes 1 e 2 e 4 a 5 h na parte 3. `testes/test_rodada16.py` confere a execução com o
+modelo de teste e o `--continuar`.
+
+Fora do alcance da rodada, por depender de pessoas: o teste cego de estilo com leitores e partidas com jogadores reais.

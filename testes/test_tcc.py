@@ -213,6 +213,18 @@ class TestAgenteV1(unittest.TestCase):
         self.assertEqual([rel[k] for k in ordem], [3, 0, 1, 0])
         self.assertEqual(len(linhas), sum(1 for rod in ("rodada6", "rodada7") for r in registros(f"{rod}_dados*.jsonl")
                                           if r.get("testes") and r.get("coerente_com_dado") is not True))
+        # Seção 5.9: a releitura dos turnos da praça consertados pela regra (Rodadas 14 a 15)
+        with (DADOS / "releitura_praca_r14_r15.csv").open(encoding="utf-8-sig") as fh:
+            praca = list(csv.DictReader(fh, delimiter=";"))
+        consertados = {rod: sum(1 for p in (f"{rod}/praca_v4/*.jsonl",) for r in registros(p)
+                                if 3 <= r["turno"] <= 7 and "reacao" in (r.get("consertos") or []))
+                       for rod in ("rodada14", "rodada14c", "rodada14d", "rodada15")}
+        self.assertEqual(consertados, {"rodada14": 6, "rodada14c": 6, "rodada14d": 2, "rodada15": 14})
+        self.assertEqual(len(praca), sum(consertados.values()))
+        ja = {rod: sum(l["releitura"] == "já mostrava" for l in praca if l["rodada"] == rod) for rod in consertados}
+        self.assertEqual(ja, {"rodada14": 2, "rodada14c": 3, "rodada14d": 0, "rodada15": 10})
+        # somados ao que o modelo fez sozinho (11 de 25 na R15; 42 de 50 nas 14c e 14d)
+        self.assertEqual((11 + ja["rodada15"], 42 + ja["rodada14c"] + ja["rodada14d"]), (21, 45))
         texto = " ".join((RAIZ / "tcc" / "partes" / f).read_text(encoding="utf-8") for f in
                          ("30_metodologia.tex", "50_resultados_a.tex"))
         texto = " ".join(texto.split())
@@ -510,6 +522,9 @@ class TestSecao4(unittest.TestCase):
         self.assertIn('AGENTE_DO_JOGO = "v4"', (RAIZ / "interface_grafica.py").read_text(encoding="utf-8"))
         self.assertIn("O Mestre está cansado e precisa dormir", (RAIZ / "gm_estilistico" / "geracao.py").read_text(encoding="utf-8"))
         self.assertEqual(len(avaliar.CENARIO_CONFRONTO), 8)
+        import test_cyberpunk_v4
+
+        self.assertEqual(len(test_cyberpunk_v4.SESSAO), 15)  # a sessão de Cyberpunk no v4 (Seção 4)
 
 
 class TestOTextoDoTCC(unittest.TestCase):
@@ -541,6 +556,8 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "Turnos reescritos & 16/80 & 6/80",
                        "rolou dado nas 10 repetições e puniu em 6",
                        "o conserto da regra entrou em 14 de 25, contra 8 de 50",
+                       "10 dos 14 da Rodada 15 já mostravam", "contra 3 dos 8 das Rodadas 14c e 14d",
+                       "21 de 25 turnos na Rodada 15 e em 45 de 50 nas Rodadas 14c e 14d ($p = 0{,}47$)",
                        "transgressão em 3 das 4, e a regra desfez as 3",
                        "Algo novo aconteceu em 42 de 48 turnos de ação repetida (84 de 96",
                        "numa pergunta em 20 de 160 turnos (43 de 320)",

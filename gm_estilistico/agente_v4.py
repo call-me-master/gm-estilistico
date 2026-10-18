@@ -53,6 +53,7 @@ from .agente import (
     _encurtar,
     atitude_do_lugar,
     frases_com_falas,
+    limpar_local,
     mesmo_lugar,
     sem_frases_copiadas,
 )
@@ -295,6 +296,14 @@ class AgenteV4(AgenteV3):
         self._inventario_antes: list[str] = []
         self._pega_sem_dono = False
         self._marcas_da_acao: list = []
+
+    def _ja_esta_no_destino(self, analise, etapas: tuple[str, ...]) -> bool:
+        """
+        "Vou para a estação" com o personagem já na estação: não é uma saída (teste com o Cyberpunk de 18/10/2026:
+        a regra da saída registrava "a caminho (saiu de estação do trem elevado)").
+        """
+        destino = limpar_local(analise.destino, etapas) if analise.destino else None
+        return bool(destino) and mesmo_lugar(destino, self.estado.localizacao_atual)
 
     # ------------------------------------------------------------ turnos ---
 

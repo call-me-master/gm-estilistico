@@ -7,7 +7,8 @@ regra dele: antes de cada
 turno ela põe no estado do mundo a ficha, o inventário, os fatos e a reputação de quem vai agir; depois do
 turno, recolhe o que é só dele.
 
-De cada personagem: a ficha (Vida, Sanidade, atributos), o inventário, os fatos que ele declarou, a
+De cada personagem: a ficha (Vida, Sanidade, atributos), o inventário, os fatos que ele declarou (quando a
+ação de outro jogador o cita, os fatos dele entram no prompt desse turno, logo abaixo da linha dele no grupo), a
 reputação (as pessoas julgam quem fez), a morte ou a loucura, os turnos hostis seguidos e os intervalos das
 regras de ferimento e de descanso, contados nos turnos DELE.
 
@@ -380,8 +381,16 @@ class AgenteDaMesa(AgenteV4):
         if not outros:
             return ""
         # (a mesa tem um lugar só: quando um personagem muda de lugar, o grupo vai junto)
-        return ("Grupo do personagem (personagens de outros jogadores; o grupo anda junto e está todo no Local "
-                "atual):\n" + "\n".join(f"- {linha_do_grupo(j.ficha, j.inventario)}" for j in outros))
+        texto = ("Grupo do personagem (personagens de outros jogadores; o grupo anda junto e está todo no Local "
+                 "atual):\n" + "\n".join(f"- {linha_do_grupo(j.ficha, j.inventario)}" for j in outros))
+        # A ação cita um colega: o que ele declarou de si, a mesa toda ouviu. Sem isto, "pergunto pelo diário que
+        # Irene procura" chegava ao modelo sem o nome do avô dela (só os fatos de quem age entram no prompt; teste
+        # de 18/10/2026, antes da Rodada 16).
+        alvo = self._alvo
+        if alvo is not None and alvo in outros and alvo.fatos:
+            texto += (f"\nFatos que {alvo.ficha.nome} declarou (verdadeiros nesta história; a ação cita "
+                      f"{primeiro_nome(alvo.ficha.nome)}):\n" + "\n".join(f"- {f['texto']}" for f in alvo.fatos))
+        return texto
 
     def _contexto(self, consulta: str, orcamento: int) -> str:
         """

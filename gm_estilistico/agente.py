@@ -943,6 +943,10 @@ class AgenteV2(LoopDeJogo):
         # e "Eu mastigo a pedra." em 1 de 10. Só entra no padrão se uma rodada A/B mostrar que ajuda.
         self.plateia = plateia
 
+    def _ja_esta_no_destino(self, analise: Analise, etapas: tuple[str, ...]) -> bool:
+        """O lugar para onde o jogador diz que vai é o lugar onde ele já está? (o v2 não confere; o v4, sim)"""
+        return False
+
     def modelo_confiavel(self) -> bool:
         """
         O julgamento social deste modelo merece crédito? Mede-se onde há gabarito: as ações que o léxico
@@ -1601,7 +1605,7 @@ class AgenteV2(LoopDeJogo):
                     novo_local, origem_do_local = candidato, "tirado da ação do jogador" if candidato == limpar_local(citado, etapas) else "tirado da narração"
                     consertos.append("local")
             if analise.desloca and not novo_local and not falhou and reacao != "contencao" \
-                    and not e.localizacao_atual.startswith(A_CAMINHO):
+                    and not e.localizacao_atual.startswith(A_CAMINHO) and not self._ja_esta_no_destino(analise, etapas):
                 # Último recurso: o jogador saiu e ninguém deu nome ao lugar novo. O estado registra ao menos
                 # a saída; senão o prompt seguinte diria "Local atual: taverna" e puxaria a história de volta
                 # (partida longa de 02/10: 32 turnos, 1 mudança de local).

@@ -82,6 +82,7 @@ def main() -> None:
     p.add_argument("--continuar", default=None, metavar="PASTA",
                    help="retoma uma execução interrompida nessa pasta: pula as partes que terminaram")
     p.add_argument("--mock", action="store_true", help="teste do script, sem modelo nenhum")
+    p.add_argument("--interno", action="store_true", help=argparse.SUPPRESS)  # (chamada pela rodada16.py)
     args = p.parse_args()
 
     if args.mock:
@@ -148,8 +149,10 @@ def main() -> None:
         print("Modelos que não rodaram: " + ", ".join(ausentes))
     if falhas:
         print("Partes que falharam: " + "; ".join(falhas))
-        print(f"Para refazer só o que falta, mantendo o que já rodou:\n    rodada15.bat --continuar \"{pasta}\"")
-    print(f"Compacte a pasta {pasta} inteira e envie.")
+        if not args.interno:
+            print(f"Para refazer só o que falta, mantendo o que já rodou:\n    rodada15.bat --continuar \"{pasta}\"")
+    if not args.interno:  # (dentro da Rodada 16, quem compacta e diz o que enviar é ela)
+        print(f"Compacte a pasta {pasta} inteira e envie.")
     if ausentes or falhas:
         raise SystemExit(1)
 

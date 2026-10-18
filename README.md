@@ -38,6 +38,8 @@ garantias.py                    # as doze garantias com os modelos de bancada
 rodada13.bat / rodada13.py      # mede o agente atual e compara com a Rodada 12 (rodada12.bat: como ela foi medida)
 rodada14.bat / rodada14.py      # mede o Agente v4 e compara com o v2 e o v3 da Rodada 13 (Rodadas 14 a 14d)
 rodada15.bat / rodada15.py      # mede a versão final (o v4 com "quem vai junto" e o roteiro do confronto)
+rodada16.bat / rodada16.py      # coleta o que falta medir: Cyberpunk, mesa com dois jogadores, versão final no 8B
+autojogar_mesa.py               # a mesa com dois jogadores jogada por roteiro (sondas próprias e cruzadas)
 testes/                # testes automatizados; test_tcc.py confere os números do TCC nos registros
 dados_avaliacao/       # os registros de todas as rodadas (um turno por linha) e o DIAGNÓSTICO
 tcc/                   # o TCC: partes em .tex e gerar_docx.py, que monta o .docx no modelo da Fatec
@@ -158,7 +160,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 612 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 635 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -187,6 +189,9 @@ python main.py
   Cyberpunk; e a mesa com vários jogadores.
 - **Rodada 15** (versão entregue, llama3.2:3b; `dados_avaliacao/rodada15/`): confronto em 78/80 no v4, contra 10/80
   no v2; roteiros curtos e partidas longas no nível das Rodadas 14c e 14d (DIAGNÓSTICO, seção 17.8; TCC, Seção 5.9).
+- **Rodada 16** (preparada em 18/10/2026, NÃO EXECUTADA): `rodada16.bat` mede, num comando só, o que dá para medir
+  sem pessoas e ainda não foi medido: o Cyberpunk, a mesa com dois jogadores e a versão final no Llama 3 (8B). Ver
+  "Rodada 16" abaixo.
 - **Não realizado**: o teste cego de estilo com avaliadores humanos (preparado em `avaliar_estilo.py`; diante do
   resultado negativo dos adaptadores, não foi aplicado).
 
@@ -510,6 +515,34 @@ punição (0 de 8 nas duas, contra 4 de 8 antes da regra); reescritas 28 em 160 
 registros são recalculados a partir de `dados_avaliacao/` com as réguas deste repositório, e as afirmações da Seção
 4 sobre o protótipo são conferidas no código. Se uma mudança mexer num número que o TCC cita, o teste falha.
 
+## Rodada 16: o que falta medir (preparada em 18/10/2026; NÃO EXECUTADA)
+
+Antes: o Ollama aberto, com os dois modelos baixados (`ollama pull llama3.2:3b` e `ollama pull llama3`).
+
+```powershell
+.\rodada16.bat                 # tudo (estimativa: 1 h 30 no llama3.2:3b e 4 a 5 h no llama3)
+.\rodada16.bat --sem-grande    # só as partes 1 e 2 (1 h 30)
+.\rodada16.bat --so-grande     # só a parte 3 (4 a 5 h)
+.\rodada16.bat --continuar resultados\rodada16_AAAAMMDD_HHMM   # retoma o que parou (repita as mesmas opções)
+python rodada16.py --mock --rapida                            # teste do script, sem modelo nenhum
+```
+
+1. **Cyberpunk** (`cyberpunk/`): o v4 e o v1 (linha de base) nos cinco roteiros curtos das Rodadas 13 a 15, no
+   vocabulário do gênero, e em partidas longas; tabela `comparacao_cyberpunk.md`.
+2. **Mesa com dois jogadores** (`mesa/`, `autojogar_mesa.py`): dois personagens jogados por roteiro, nos três
+   estilos. Mede quando o Mestre fala pelo personagem do outro jogador (e se a regra tira a fala), se quem a ação
+   citou joga em seguida, as punições de cada um e se a narração lembra o fato de quem pergunta (sondas próprias) e
+   o do colega (sondas cruzadas, que nenhuma regra conserta: medem só o modelo); tabela `comparacao_mesa.md`.
+3. **A versão final no modelo maior** (`llama3_8b/`): a Rodada 15 inteira no Llama 3 (8B); tabela
+   `comparacao_8b_x_3b.md`.
+
+As estimativas de tempo vêm das Rodadas 12 e 15 (cerca de 5 s por turno no 3B e 4,5 vezes isso no 8B). No fim, a
+pasta vira um .zip ao lado dela, e o caminho aparece na tela ("Envie este arquivo: ...").
+
+Duas mudanças no v4 depois da Rodada 15, antes da coleta (o v1 e o v2 continuam travados): "vou para a estação",
+dito já na estação, não registra mais uma saída (`testes/test_cyberpunk_v4.py`); e, na mesa, a ação que cita o
+personagem de outro jogador leva ao prompt os fatos que ele declarou (`testes/test_mesa.py`). DIAGNÓSTICO, seção 18.
+
 ## Memória de longo prazo
 
 - O estado guarda **todos** os turnos da partida (com o local de cada um).
@@ -639,8 +672,9 @@ personagens jogam a mesma história, **um de cada vez**:
   outro lado, não para o túnel inteiro). O computador do anfitrião precisa
   ficar ligado, com o jogo e a mesa abertos, durante a partida.
 
-O que é de cada personagem: ficha, inventário, fatos que ele declarou,
-reputação ("as pessoas julgam quem fez"), morte ou loucura. O que é da mesa:
+O que é de cada personagem: ficha, inventário, fatos que ele declarou (a ação
+que cita outro personagem leva ao prompt os fatos dele), reputação ("as
+pessoas julgam quem fez"), morte ou loucura. O que é da mesa:
 o lugar (o grupo anda junto), os companheiros recrutados, a etapa da Jornada
 do Herói e a memória. Morrer tira só aquele personagem da história; ela
 acaba quando chega ao fim ou quando não resta ninguém. Na vez de alguém da
@@ -741,7 +775,8 @@ gênero-alvo. Duas opções:
   confronto; cada um com N repetições por modelo, um registro por turno em `resultados/` (`.jsonl`) e um resumo
   (`.md`). **Partida longa** (`autojogar.py`): 40 turnos com um jogador roteirizado.
 - **Comparação** (`comparar_agentes.py`): tabelas por série (agente × rodada), com o teste exato de Fisher.
-- **Rodadas**: `rodada13.bat`, `rodada14.bat` e `rodada15.bat` rodam tudo e comparam com as rodadas anteriores.
+- **Rodadas**: `rodada13.bat`, `rodada14.bat` e `rodada15.bat` rodam tudo e comparam com as rodadas anteriores;
+  `rodada16.bat` coleta o que falta (Cyberpunk, mesa com dois jogadores, versão final no 8B).
 - **Sem modelo**: `garantias.py` (as doze garantias com os seis modelos simulados), os *replays*
   (`analisar_registros.py`, `replay_v3.py`, `replay_v4.py`) e os testes (`testes/`, com a trava de equivalência e a
   trava do TCC).
@@ -751,7 +786,8 @@ gênero-alvo. Duas opções:
 
 1. Ampliar os verbos de reação que `_NPC_AGE` reconhece (puxar, segurar, empurrar; Rodada 15, praça) num agente
    novo, sem mexer no v1/v2 travados, e medir de novo.
-2. Repetir as Rodadas 13 a 15 no Llama 3 (8B) e em modelos de outras famílias.
-3. Avaliar a narração com jogadores reais, em partidas livres, e medir a mesa com vários jogadores e o Cyberpunk.
+2. Rodar a Rodada 16 (`rodada16.bat`) e repetir as medições em modelos de outras famílias.
+3. Avaliar a narração com jogadores reais, em partidas livres (a Rodada 16 mede a mesa e o Cyberpunk só com
+   jogadores roteirizados).
 4. Ampliar o *corpus* de Espada e Feitiçaria (contos de Robert E. Howard em domínio público) e treinar de novo os
    adaptadores, usando-os só na redação da cena.

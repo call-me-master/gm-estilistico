@@ -274,6 +274,21 @@ class TestTextoDosJogadores(unittest.TestCase):
         mesa.jogar("j1", "Pergunto ao barman pelo capitão Horácio.")  # um nome de fora da mesa
         self.assertEqual(len(mesa.jogador("j1").fatos), 1)
 
+    def test_a_acao_que_cita_um_colega_leva_os_fatos_dele(self) -> None:
+        # (teste de 18/10/2026: "pergunto pelo diário que Irene procura" chegava ao modelo sem o nome do avô dela)
+        mesa = mesa_de(*[F(c) for c in CENAS[:4]])
+        mesa.jogar("j1", "Digo a todos que me chamo Ana e que procuro minha irmã, Clara, sumida desde o inverno.")
+        mesa.jogar("j2", "Pergunto se alguém aqui viu a irmã que Ana procura.")
+        de_bento = pedido(mesa)
+        self.assertIn("Fatos que Ana Prado declarou (verdadeiros nesta história; a ação cita Ana):\n"
+                      "- Digo a todos que me chamo Ana e que procuro minha irmã, Clara", de_bento)
+        self.assertNotIn("Fatos que o jogador declarou", de_bento)  # (Bento não declarou nada)
+        mesa.jogar("j1", "Observo o salão.")  # (Ana responde: a ação de Bento a citou)
+        self.assertIn("Fatos que o jogador declarou", pedido(mesa))
+        self.assertNotIn("Fatos que Bento Lobo declarou", pedido(mesa))
+        mesa.jogar("j2", "Peço uma caneca de vinho.")  # não cita Ana: os fatos dela ficam de fora
+        self.assertNotIn("Fatos que Ana Prado declarou", pedido(mesa))
+
 
 # ============================================== o que é de cada personagem ===
 
