@@ -68,18 +68,19 @@ No cenário de dados, cada modelo enfrentou as mesmas 25 rolagens (17 sucessos).
 		INDICADOR & \multicolumn{2}{c}{LLAMA 3 (8B)} & \multicolumn{2}{c}{LLAMA 3.2 (3B)} \\
 		 & R6 & R7 & R6 & R7 \\
 		\midrule
-		Narração contradiz o dado (heurística + leitura)  & 2  & 0  & 1  & 2 \\
+		Contradições com o dado marcadas pela heurística  & 2  & 0  & 0  & 2 \\
+		Contradições na releitura (marcados e ambíguos)   & 3  & 0  & 1  & 0 \\
 		Narração pelo nome, sem ``você''              & 0  & 0  & 12 & 0 \\
 		Cita números da ficha                         & 4  & 0  & 1  & 0 \\
 		Turnos reescritos pela camada simbólica       & 1  & 3  & 2  & 7 \\
 		Latência média                                & 22,6 s & 18,6 s & 4,4 s & 4,1 s \\
 		\bottomrule
 	\end{tabular}
-	\caption*{Fonte: elaborado pelos autores.}
+	\caption*{Releitura: os turnos marcados ou deixados ambíguos pela heurística, relidos um a um na revisão do texto; a lista está no pacote do projeto. Fonte: elaborado pelos autores.}
 	\label{tab:dados}
 \end{table}
 
-A narração pelo nome no Llama 3.2 caiu de 12/25 para 0/25 ($p < 0{,}001$), e os números da ficha desapareceram da narração. As contradições com o dado são raras nos dois modelos, e com amostras desse tamanho a mudança (de 2 para 0 no Llama 3 e de 1 para 2 no Llama 3.2) não permite concluir efeito. Na Rodada 10, com 50 rolagens por modelo, a heurística conseguiu julgar 24 turnos no Llama 3 e 22 no Llama 3.2; neles, a narração respeitou o dado em 24 de 24 e em 21 de 22. Os outros 26 e 28 turnos ficaram ambíguos (a narração indicava sucesso e falha, ou nenhum dos dois) e estão fora da conta: o resultado vale para os turnos julgados, e não para as 50 narrações.
+A narração pelo nome no Llama 3.2 caiu de 12/25 para 0/25 ($p < 0{,}001$), e os números da ficha desapareceram da narração. As contradições com o dado são raras nos dois modelos. A heurística marcou 4 nas duas rodadas, e a releitura confirmou só 1 (as outras 3 narram de fato o resultado do dado); entre os turnos que a heurística deixou ambíguos, a releitura achou outras 3, todas na Rodada 6. Com amostras desse tamanho, a mudança entre as rodadas não permite concluir efeito. Na Rodada 10, com 50 rolagens por modelo, a heurística conseguiu julgar 24 turnos no Llama 3 e 22 no Llama 3.2; neles, a narração respeitou o dado em 24 de 24 e em 21 de 22. Os outros 26 e 28 turnos ficaram ambíguos (a narração indicava sucesso e falha, ou nenhum dos dois) e estão fora da conta: o resultado vale para os turnos julgados, e não para as 50 narrações.
 
 \subsection{Estilo literário}
 

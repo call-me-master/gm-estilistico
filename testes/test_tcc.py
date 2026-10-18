@@ -201,6 +201,18 @@ class TestAgenteV1(unittest.TestCase):
         self.assertEqual({m: (sum(r.get("coerente_com_dado") is None for r in d10 if r["modelo"] == m),
                               sum(1 for r in d10 if r["modelo"] == m)) for m in ("llama3:latest", "llama3.2:3b")},
                          {"llama3:latest": (26, 50), "llama3.2:3b": (28, 50)})
+        # Tabela 3: contradições com o dado (heurística) e a releitura gravada no pacote
+        import csv
+        heur = {(rod, m): sum(r.get("coerente_com_dado") is False for r in registros(f"{rod}_dados*.jsonl") if r["modelo"] == m)
+                for rod in ("rodada6", "rodada7") for m in ("llama3:latest", "llama3.2:3b")}
+        with (DADOS / "releitura_dados_r6_r7.csv").open(encoding="utf-8-sig") as fh:
+            linhas = list(csv.DictReader(fh, delimiter=";"))
+        rel = {k: sum(l["releitura"] == "contradiz" for l in linhas if (l["rodada"], l["modelo"]) == k) for k in heur}
+        ordem = [("rodada6", "llama3:latest"), ("rodada7", "llama3:latest"), ("rodada6", "llama3.2:3b"), ("rodada7", "llama3.2:3b")]
+        self.assertEqual([heur[k] for k in ordem], [2, 0, 0, 2])
+        self.assertEqual([rel[k] for k in ordem], [3, 0, 1, 0])
+        self.assertEqual(len(linhas), sum(1 for rod in ("rodada6", "rodada7") for r in registros(f"{rod}_dados*.jsonl")
+                                          if r.get("testes") and r.get("coerente_com_dado") is not True))
         texto = " ".join((RAIZ / "tcc" / "partes" / f).read_text(encoding="utf-8") for f in
                          ("30_metodologia.tex", "50_resultados_a.tex"))
         texto = " ".join(texto.split())
