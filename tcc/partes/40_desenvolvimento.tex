@@ -21,7 +21,7 @@ O modelo responde num formato estruturado, que a gramática de saída do Ollama 
 
 \subsection{Módulo de Controle: o Agente v1}
 
-Na primeira versão do Módulo de Controle, o modelo devolve o local atual, uma lista livre de atualizações de estado (campo, valor e motivo) e a narrativa, e o controle trata essa resposta como uma proposta. As regras da Tabela \ref{tab:regras} decidem o que é aplicado. Quando uma regra é violada, o modelo recebe um aviso com o motivo e reescreve o turno uma vez. Se a falha persistir, a proposta é vetada. Cada regra nasceu de uma falha observada nos dados brutos das rodadas de avaliação ou numa partida livre.
+Na primeira versão do Módulo de Controle, o modelo devolve o local atual, uma lista livre de atualizações de estado (campo, valor e motivo) e a narrativa, e o controle trata essa resposta como uma proposta. As regras do Quadro \ref{quad:regras} decidem o que é aplicado. Quando uma regra é violada, o modelo recebe um aviso com o motivo e reescreve o turno uma vez. Se a falha persistir, a proposta é vetada. Cada regra nasceu de uma falha observada nos dados brutos das rodadas de avaliação ou numa partida livre.
 
 \begin{table}[H]
 	\centering
@@ -46,14 +46,14 @@ Na primeira versão do Módulo de Controle, o modelo devolve o local atual, uma 
 		\bottomrule
 	\end{tabular}
 	\caption*{Fonte: elaborado pelos autores.}
-	\label{tab:regras}
+	\label{quad:regras}
 \end{table}
 
 As ações arriscadas são resolvidas pelo sistema, e não pelo modelo, nas duas versões. O controle identifica o atributo exigido pelo verbo da ação (``ataco'', ``me escondo'', ``convenço''), rola o dado, informa o resultado ao modelo, que apenas o narra, e confere se a narração o respeitou. Ações sem risco, como olhar, conversar ou pegar, não exigem rolagem. Cada estilo tem o seu sistema de regras. No \textbf{terror cósmico}, a ficha tem Vida, Sanidade, Força, Agilidade e Intelecto; os testes são de d100 contra o atributo multiplicado por 15, e os encontros com o sobrenatural provocam um teste de Sanidade, cujo sucesso reduz a perda à metade. Em \textbf{espada e feitiçaria}, a ficha tem classe, Pontos de Vida e os seis atributos do d20, de 8 a 15, com compra por pontos; os testes somam o modificador e a proficiência da classe a um d20 e comparam o total com a dificuldade 12 \cite{srd2023}. NPCs recrutados para o grupo recebem uma ficha gerada pelo sistema a partir do seu papel na história.
 
 \subsection{Módulo de Controle: o Agente v2}
 
-As Rodadas 1 a 11 mostraram onde validar propostas não basta. Nos 2.094 turnos registrados até então, 324 das 547 punições de reputação aplicadas pelo Agente v1 caíram sobre ações comuns, como cumprimentar, olhar ou perguntar (contadas pelo léxico do Agente v2 na versão entregue). O jogador roteirizado, que só colabora, terminou 9 de 11 partidas longas com a reputação no mínimo. Dos 92 itens que entraram no inventário, 78 não entrariam pelas regras do Agente v2: não eram itens (``não há mudança''), eram repetições ou vieram de ações que não rendem item, como um cumprimento. O local mudou em 10 de 153 ações de deslocamento das partidas longas da Rodada 10. Em todos esses casos quem decidia era o modelo, e por isso o resultado mudava de um modelo para outro. No Agente v2 a decisão muda de lugar (Tabela \ref{tab:agentes}).
+As Rodadas 1 a 11 mostraram onde validar propostas não basta. Nos 2.094 turnos registrados até então, 324 das 547 punições de reputação aplicadas pelo Agente v1 caíram sobre ações comuns, como cumprimentar, olhar ou perguntar (contadas pelo léxico do Agente v2 na versão entregue). O jogador roteirizado, que só colabora, terminou 9 de 11 partidas longas com a reputação no mínimo. Dos 92 itens que entraram no inventário, 78 não entrariam pelas regras do Agente v2: não eram itens (``não há mudança''), eram repetições ou vieram de ações que não rendem item, como um cumprimento. O local mudou em 10 de 153 ações de deslocamento das partidas longas da Rodada 10. Em todos esses casos quem decidia era o modelo, e por isso o resultado mudava de um modelo para outro. No Agente v2 a decisão muda de lugar (Quadro \ref{quad:agentes}).
 
 \begin{table}[H]
 	\centering
@@ -74,7 +74,7 @@ As Rodadas 1 a 11 mostraram onde validar propostas não basta. Nos 2.094 turnos 
 		\bottomrule
 	\end{tabular}
 	\caption*{Fonte: elaborado pelos autores.}
-	\label{tab:agentes}
+	\label{quad:agentes}
 \end{table}
 
 O modelo deixa de escrever deltas e motivos livres e passa a preencher um formulário de opções fechadas, com a narrativa por último. Antes de qualquer chamada ao modelo, um léxico lê a frase do jogador. Ele reconhece verbos de famílias neutras (cortesia, percepção, estudo, fala, espera, movimento, comércio e consumo) e garante que essas ações não custam reputação, seja qual for a marca do modelo: é o teto. Reconhece também a ofensa, a agressão a um morador e o dano ao que é dos outros, que custam reputação mesmo sem marca: é o piso. E diz se a ação leva o personagem a outro lugar e se pode render um item. O léxico é estreito de propósito: o que ele não reconhece fica em aberto e continua sendo julgado pelo modelo.
@@ -85,18 +85,26 @@ Depois da comparação da Seção 5.6, três regras foram acrescentadas ao Agent
 
 \subsection{Módulo de Estrutura}
 
-O Módulo de Estrutura implementa a Jornada do Herói em dez etapas \cite{campbell1949,vogler2007}. Cada etapa tem um objetivo narrativo; por exemplo, no ``Encontro com o Mentor'', alguém ou algo dá conselho, ajuda ou um item importante. A etapa atual e o seu objetivo entram no prompt de todos os turnos. No Agente v1, o modelo propunha o avanço e o controle o validava; como a história não andava (Seção 5.5), cada etapa ganhou um orçamento de quatro turnos, ao fim do qual o controle a conclui. No Agente v2 o ritmo é só da regra: no último turno do orçamento, o Mestre é instruído a fazer o objetivo acontecer naquela narração, e a etapa avança. A conclusão da décima etapa encerra a partida como história concluída, que pode ser exportada como um livro em PDF com um capítulo por etapa. Com isso, o início, o meio e o fim deixam de depender do modelo, como recomendam \citeonline{kabashkin2025}.
+O Módulo de Estrutura implementa a Jornada do Herói em dez etapas, uma simplificação das doze de \citeonline{vogler2007}, que organiza a jornada descrita por \citeonline{campbell1949}: Mundo Comum, Chamado à Aventura, Recusa do Chamado, Encontro com o Mentor, Travessia do Primeiro Limiar, Provações, Aliados e Inimigos, Provação Suprema, Recompensa, Caminho de Volta e Retorno Transformado. Ficam de fora a Aproximação da Caverna Oculta e a Ressurreição: no protótipo, o caminho até a Provação Suprema fica nas Provações (``desafios, aliados e inimigos aparecem no caminho''), e a última ameaça antes do desfecho, no Caminho de Volta (``a fuga ou o retorno, com uma última ameaça''); o Retorno Transformado corresponde ao Retorno com o Elixir. Com o orçamento de quatro turnos por etapa, descrito a seguir, as dez etapas somam os 40 turnos da partida longa. Cada etapa tem um objetivo narrativo; por exemplo, no ``Encontro com o Mentor'', alguém ou algo dá conselho, ajuda ou um item importante. A etapa atual e o seu objetivo entram no prompt de todos os turnos. No Agente v1, o modelo propunha o avanço e o controle o validava; como a história não andava (Seção 5.5), cada etapa ganhou um orçamento de quatro turnos, ao fim do qual o controle a conclui. No Agente v2 o ritmo é só da regra: no último turno do orçamento, o Mestre é instruído a fazer o objetivo acontecer naquela narração, e a etapa avança. A conclusão da décima etapa encerra a partida como história concluída, que pode ser exportada como um livro em PDF com um capítulo por etapa. Com isso, o início, o meio e o fim deixam de depender do modelo, como recomendam \citeonline{kabashkin2025}.
 
 \subsection{Interface}
 
-A interface tem tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. A Figura \ref{fig.jogo} mostra uma partida no estilo espada e feitiçaria.
+A interface tem tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. As Figuras \ref{fig.jogo} e \ref{fig.ficha} mostram trechos da mesma tela, numa partida no estilo espada e feitiçaria: a narração, com as atualizações de estado aprovadas, e a ficha do personagem.
 
 \begin{figure}[H]
 	\centering
-	\caption{Tela de jogo: narração, atualizações de estado aprovadas e ficha do personagem.}
-	\includegraphics[width=\textwidth]{figuras/tela_jogo.png}
+	\caption{Tela de jogo: narração e atualizações de estado aprovadas (recorte).}
+	\includegraphics[width=\textwidth]{figuras/tela_narracao.png}
 	\caption*{Fonte: elaborado pelos autores.}
 	\label{fig.jogo}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\caption{Tela de jogo: ficha do personagem, local e inventário (recorte da mesma tela).}
+	\includegraphics[width=0.42\textwidth]{figuras/tela_ficha.png}
+	\caption*{Fonte: elaborado pelos autores.}
+	\label{fig.ficha}
 \end{figure}
 
 \subsection{Extensões posteriores à avaliação}

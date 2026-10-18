@@ -29,6 +29,8 @@ PROJETO = os.path.dirname(BASE)
 TEX = os.path.join(BASE, "main.tex")
 MODELO = os.path.join(BASE, "modelo_fatec_v1.6.docx")
 SAIDA = os.path.join(BASE, "TCC_GM_Estilistico.docx")
+# a mesma versão no roteiro do modelo da Fatec: 3 METODOLOGIA (com o desenvolvimento), 4 RESULTADOS, 5 CONCLUSÃO
+SAIDA_TEMPLATE = os.path.join(BASE, "TCC_GM_Estilistico_template.docx")
 
 FONTE = '<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>'
 ESP = '<w:spacing w:before="113" w:after="113" w:line="240" w:lineRule="auto"/>'
@@ -50,6 +52,7 @@ AUTORES = {
     "vogler2007": ("Vogler", "Vogler", 2007),
     "fisher1922": ("Fisher", "Fisher", 1922),
     "meta2024": ("Meta AI", "Meta AI", 2024),
+    "meta2024b": ("Meta AI", "Meta AI", 2024),
     "ollama2026": ("Ollama", "Ollama", 2026),
     "unsloth2026": ("Unsloth AI", "Unsloth AI", 2026),
     "srd2023": ("Wizards of the Coast", "Wizards of the Coast", 2023),
@@ -63,7 +66,7 @@ CITADAS = set()
 REFERENCIAS = {
     "brasil1998": "BRASIL. **Lei n.º 9.610, de 19 de fevereiro de 1998**. Altera, atualiza e consolida a legislação sobre direitos autorais e dá outras providências. Diário Oficial da União, Brasília, DF, 1998. Disponível em: https://www.planalto.gov.br/ccivil_03/leis/l9610.htm. Acesso em: 1 out. 2026.",
     "campbell1949": "CAMPBELL, Joseph. **The Hero with a Thousand Faces**. New York: Pantheon Books, 1949.",
-    "chen2025": "CHEN, B. Optimization Strategies for Role-Playing Games Based on Large Language Models. In: INTERNATIONAL CONFERENCE ON DATA SCIENCE AND ENGINEERING, 2., 2025. **Proceedings** [...]. ICDSE 2025, 2025. p. 632-637.",
+    "chen2025": "CHEN, Bowei. Optimization Strategies for Role-Playing Games Based on Large Language Models. In: INTERNATIONAL CONFERENCE ON DATA SCIENCE AND ENGINEERING, 2., 2025. **Proceedings of the 2nd International Conference on Data Science and Engineering (ICDSE 2025)**. [S. l.]: SciTePress, 2025. v. 1, p. 632-637. DOI: 10.5220/0013703100004670. Disponível em: https://www.scitepress.org/PublishedPapers/2025/137031/. Acesso em: 18 out. 2026.",
     "dettmers2023": "DETTMERS, Tim et al. QLoRA: Efficient Finetuning of Quantized LLMs. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS, 36., 2023. **Proceedings** [...]. NeurIPS 2023, 2023. Disponível em: https://arxiv.org/abs/2305.14314. Acesso em: 1 out. 2026.",
     "fisher1922": "FISHER, Ronald A. On the Interpretation of χ² from Contingency Tables, and the Calculation of P. **Journal of the Royal Statistical Society**, v. 85, n. 1, p. 87-94, 1922.",
     "gallotta2024": "GALLOTTA, Roberto et al. **Large Language Models and Games**: A Survey and Roadmap. arXiv preprint arXiv:2402.18659, 2024. Disponível em: https://arxiv.org/abs/2402.18659. Acesso em: 28 out. 2025.",
@@ -76,6 +79,7 @@ REFERENCIAS = {
     "lovecraft1928": "LOVECRAFT, H. P. The Call of Cthulhu. **Weird Tales**, Chicago, v. 11, n. 2, 1928. Domínio público.",
     "maleki2024": "MALEKI, Mahdi Farrokhi; ZHAO, Richard. **Procedural Content Generation in Games**: A Survey with Insights on Emerging LLM Integration. arXiv preprint arXiv:2410.15644, 2024. Disponível em: https://arxiv.org/abs/2410.15644. Acesso em: 28 out. 2025.",
     "meta2024": "META AI. **Introducing Meta Llama 3**: The most capable openly available LLM to date. 2024. Disponível em: https://ai.meta.com/blog/meta-llama-3/. Acesso em: 1 out. 2026.",
+    "meta2024b": "META AI. **Llama 3.2**: Revolutionizing edge AI and vision with open, customizable models. 25 set. 2024. Disponível em: https://ai.meta.com/blog/llama-3-2-connect-2024-vision-edge-mobile-devices/. Acesso em: 18 out. 2026.",
     "novikova2025": "NOVIKOVA, Jekaterina et al. Consistency in Language Models: Current Landscape, Challenges, and Future Directions. In: ICML 2025 WORKSHOP ON RELIABLE AND RESPONSIBLE FOUNDATION MODELS, 2025. **Proceedings** [...]. 2025. Disponível em: https://arxiv.org/abs/2505.00268. Acesso em: 28 out. 2025.",
     "ollama2026": "OLLAMA. **Ollama**: get up and running with large language models locally. 2026. Disponível em: https://ollama.com. Acesso em: 1 out. 2026.",
     "srd2023": "WIZARDS OF THE COAST. **System Reference Document 5.1**. Licenciado sob Creative Commons Attribution 4.0. 2023. Disponível em: https://dnd.wizards.com/resources/systems-reference-document. Acesso em: 1 out. 2026.",
@@ -190,7 +194,7 @@ def fonte(t: str, refs) -> str:
 
 
 # --------------------------------------------------------------- tabelas ---
-def tabela(corpo: str, refs) -> str:
+def tabela(corpo: str, refs, quadro: bool = False) -> str:
     spec = re.search(r"\\begin\{tabular\}\{(.*?)\}\s*\n", corpo).group(1)
     # C{2cm} = coluna de largura fixa com o texto centralizado (\newcolumntype no preâmbulo)
     larguras_cm = [float(x) for x in re.findall(r"[pC]\{([\d.]+)cm\}", spec)]
@@ -228,11 +232,14 @@ def tabela(corpo: str, refs) -> str:
         for span, c in cels:
             larg = sum(w[col:col + span])
             bordas = ""
-            if i == 0:
+            if quadro:
+                bordas = "".join(f'<w:{lado} w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
+                                 for lado in ("top", "left", "bottom", "right"))
+            elif i == 0:
                 bordas += '<w:top w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
-            if i == cab[-1]:
+            if not quadro and i == cab[-1]:
                 bordas += '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="000000"/>'
-            if i == len(linhas) - 1:
+            elif not quadro and i == len(linhas) - 1:
                 bordas += '<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
             jc = "center" if b == 0 or span > 1 else alinh[col]
             fmt_runs = "".join(run(x, f | ({"b"} if b == 0 else set()), 20) for x, f in inline(c, refs))
@@ -279,33 +286,44 @@ def imagem(caminho: str, largura_cm=16.0) -> str:
 # ---------------------------------------------------------------- corpo ---
 def converter_corpo(tex: str) -> str:
     # numeração de tabelas e figuras para \ref
+    # (rótulos "quad:": quadros, com texto, numerados à parte das tabelas, como pede a ABNT)
     refs = {}
-    ntab = nfig = 0
+    ntab = nfig = nquad = 0
     for m in re.finditer(r"\\begin\{(table|figure)\}.*?\\label\{([^}]*)\}", tex, re.S):
-        if m.group(1) == "table":
+        if m.group(1) == "table" and m.group(2).startswith("quad:"):
+            nquad += 1; refs[m.group(2)] = nquad
+        elif m.group(1) == "table":
             ntab += 1; refs[m.group(2)] = ntab
         else:
             nfig += 1; refs[m.group(2)] = nfig
     corpo = tex[tex.index(r"\textual") + len(r"\textual"):tex.index(r"\postextual")]
     corpo = re.sub(r"(?m)^\s*%.*$", "", corpo)
     xml = []
-    nsec = nsub = 0
-    ntab = nfig = 0
+    nsec = nsub = nsubsub = 0
+    ntab = nfig = nquad = 0
     # separa ambientes (table/figure) do texto corrido
     partes = re.split(r"(\\begin\{(?:table|figure)\}\[H\].*?\\end\{(?:table|figure)\})", corpo, flags=re.S)
     for parte in partes:
         if parte.startswith(r"\begin{table}"):
-            ntab += 1
+            quadro = re.search(r"\\label\{quad:", parte) is not None
+            if quadro:
+                nquad += 1
+            else:
+                ntab += 1
             cap = re.search(r"\\caption\{(.*?)\}\s*\n", parte).group(1)
             fon = re.search(r"\\caption\*\{(.*)\}\s*$", parte, re.M).group(1)
-            xml += [legenda("Tabela", ntab, cap, refs), tabela(parte, refs), fonte(fon, refs)]
+            xml += [legenda("Quadro" if quadro else "Tabela", nquad if quadro else ntab, cap, refs),
+                    tabela(parte, refs, quadro), fonte(fon, refs)]
             continue
         if parte.startswith(r"\begin{figure}"):
             nfig += 1
             cap = re.search(r"\\caption\{(.*?)\}\s*\n", parte).group(1)
             fon = re.search(r"\\caption\*\{(.*)\}\s*$", parte, re.M).group(1)
-            arq = os.path.join(BASE, *re.search(r"\\includegraphics\[[^]]*\]\{([^}]*)\}", parte).group(1).split("/"))
-            xml += [legenda("Figura", nfig, cap, refs), imagem(arq), fonte(fon, refs)]
+            g = re.search(r"\\includegraphics\[([^]]*)\]\{([^}]*)\}", parte)
+            arq = os.path.join(BASE, *g.group(2).split("/"))
+            frac = re.search(r"width=([\d.]+)\\textwidth", g.group(1))
+            xml += [legenda("Figura", nfig, cap, refs), imagem(arq, 16.0 * float(frac.group(1)) if frac else 16.0),
+                    fonte(fon, refs)]
             continue
         for bloco in re.split(r"\n\s*\n", parte):
             b = bloco.strip()
@@ -313,15 +331,20 @@ def converter_corpo(tex: str) -> str:
                 continue
             m = re.match(r"\\section\{(?:\\textbf\{)?(.*?)\}?\}$", b)
             if m:
-                nsec += 1; nsub = 0
+                nsec += 1; nsub = nsubsub = 0
                 if xml:
                     xml.append(vazio())
                 xml.append(titulo(f"{nsec} {m.group(1)}"))
                 continue
             m = re.match(r"\\subsection\{(.*)\}$", b)
             if m:
-                nsub += 1
+                nsub += 1; nsubsub = 0
                 xml.append(titulo(f"{nsec}.{nsub} {m.group(1)}"))
+                continue
+            m = re.match(r"\\subsubsection\{(.*)\}$", b)
+            if m:
+                nsubsub += 1
+                xml.append(titulo(f"{nsec}.{nsub}.{nsubsub} {m.group(1)}"))
                 continue
             xml.append(texto_par(b.replace("\n", " "), refs))
     return "".join(xml), refs
@@ -384,9 +407,40 @@ def montar_tex() -> str:
     return tex
 
 
+def para_o_template(tex: str) -> str:
+    """
+    O roteiro do modelo da Fatec tem 4 RESULTADOS e 5 CONCLUSÃO: a seção do desenvolvimento passa a ser a subseção
+    3.1 da metodologia (as subseções dela viram 3.1.1, 3.1.2...) e as chamadas "Seção N" são renumeradas.
+    """
+    ini = tex.index(r"\section{\textbf{DESENVOLVIMENTO DO PROTÓTIPO}}")
+    fim = tex.index(r"\section{", ini + 10)
+    dev = tex[ini:fim].replace(r"\section{\textbf{DESENVOLVIMENTO DO PROTÓTIPO}}", r"\subsection{Desenvolvimento do protótipo}", 1)
+    dev = dev.replace(r"\subsection{", r"\subsubsection{").replace(r"\subsubsection{Desenvolvimento do protótipo}",
+                                                                 r"\subsection{Desenvolvimento do protótipo}", 1)
+    tex = tex[:ini] + dev + tex[fim:]
+
+    def nova(n: str) -> str:
+        sec, _, sub = n.partition(".")
+        if sec == "4":
+            return "3.1" + ("." + sub if sub else "")
+        if sec in ("5", "6"):
+            return str(int(sec) - 1) + ("." + sub if sub else "")
+        return n
+
+    tex = re.sub(r"(Seç(?:ão|ões) )(\d+(?:\.\d+)?)(?: a (\d+(?:\.\d+)?))?",
+                 lambda m: m.group(1) + nova(m.group(2)) + (f" a {nova(m.group(3))}" if m.group(3) else ""), tex)
+    return tex
+
+
 def main():
-    global GLOSSARIO
     tex = montar_tex()
+    gerar(tex, SAIDA)
+    gerar(para_o_template(tex), SAIDA_TEMPLATE)
+
+
+def gerar(tex: str, saida: str):
+    global GLOSSARIO
+    IMAGENS.clear(); CITADAS.clear()
     trabalho = tempfile.mkdtemp(prefix="tcc_")
     T, OUT = os.path.join(trabalho, "modelo"), os.path.join(trabalho, "out")
     with zipfile.ZipFile(MODELO) as z:
@@ -467,9 +521,9 @@ def main():
     core = re.sub(r"<cp:lastModifiedBy>.*?</cp:lastModifiedBy>", f"<cp:lastModifiedBy>{autores}</cp:lastModifiedBy>", core)
     open(core_p, "w", encoding="utf-8").write(core)
 
-    if os.path.exists(SAIDA):
-        os.remove(SAIDA)
-    with zipfile.ZipFile(SAIDA, "w", zipfile.ZIP_DEFLATED) as z:
+    if os.path.exists(saida):
+        os.remove(saida)
+    with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(OUT, "[Content_Types].xml"), "[Content_Types].xml")  # precisa ser o primeiro
         for raiz in ("_rels", "docProps", "word", "customXml"):
             for pasta, _, arquivos in os.walk(os.path.join(OUT, raiz)):
@@ -478,7 +532,7 @@ def main():
                     z.write(caminho, os.path.relpath(caminho, OUT).replace(os.sep, "/"))
     shutil.rmtree(trabalho, ignore_errors=True)
     faltando = set(AUTORES) - CITADAS
-    print("ok", SAIDA, "| tabelas/figuras:", refs, "| não citadas:", faltando)
+    print("ok", saida, "| tabelas/figuras:", refs, "| não citadas:", faltando)
 
 
 if __name__ == "__main__":

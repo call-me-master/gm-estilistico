@@ -159,6 +159,56 @@ class TestAgenteV1(unittest.TestCase):
         self.assertEqual(sum(bool(r.get("avancou")) for j in partidas for r in j), 80)
         self.assertEqual(sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")), 3)
 
+    def test_parecer_de_orientacao(self) -> None:  # o que o parecer de 11/10 pediu para documentar (Seções 3 e 5)
+        import avaliar_estilo
+
+        # divisão treino/validação e exclusões
+        ft = RAIZ / "finetuning"
+        contar = lambda nome: sum(1 for l in (ft / nome).read_text(encoding="utf-8").splitlines() if l.strip())
+        self.assertEqual([contar(f"dataset_{e}{s}.jsonl") for e in ("terror", "fantasia") for s in ("", "_val")], [168, 18, 89, 9])
+        excl = [l for l in (ft / "relatorio_exclusoes.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+        self.assertEqual(len(excl), 2)
+        self.assertTrue(all("contradiz o teste" in l for l in excl))
+        # sobreposição literal entre as ações dos roteiros e os exemplos de jogo
+        brutos = " ".join(f.read_text(encoding="utf-8").lower() for f in sorted((ft / "dados_brutos").glob("*.jsonl")))
+        achadas = sorted({(c, a.lower().strip(" .")) for c, rot in avaliar.CENARIOS.items() for a, _ in rot
+                          if a.lower().strip(" .") in brutos})
+        self.assertEqual(achadas, [("memoria", "espero em silêncio"), ("memoria", "sento perto da lareira")])
+        # Mann-Whitney da Rodada 9 (taxa de léxico por narração)
+        lex = avaliar_estilo.lexico_do_estilo()
+        r9 = registros("rodada9_lora_terror_*.jsonl")
+
+        def taxas(m):
+            out = []
+            for r in r9:
+                ps = avaliar_estilo.palavras(r["narrativa"]) if r["modelo"] == m else []
+                if ps:
+                    out.append(sum(p in lex for p in ps) / len(ps))
+            return out
+
+        a, b = taxas("llama3.2:3b"), taxas("gm-terror-3b")
+        self.assertEqual((len(a), len(b), sum(x == 0 for x in a), sum(x == 0 for x in b)), (25, 25, 15, 15))
+        u = sum((x < y) + 0.5 * (x == y) for x in b for y in a)  # (estatística U, sem precisar do scipy)
+        self.assertEqual(u, 289.0)
+        try:  # (o valor de p só é conferido onde o scipy estiver instalado)
+            from scipy.stats import mannwhitneyu
+        except ImportError:
+            mannwhitneyu = None
+        if mannwhitneyu is not None:
+            self.assertAlmostEqual(mannwhitneyu(a, b, alternative="two-sided").pvalue, 0.61, places=2)
+        # Rodada 10, dados: turnos julgados × ambíguos
+        d10 = registros("rodada10/dados/*.jsonl")
+        self.assertEqual({m: (sum(r.get("coerente_com_dado") is None for r in d10 if r["modelo"] == m),
+                              sum(1 for r in d10 if r["modelo"] == m)) for m in ("llama3:latest", "llama3.2:3b")},
+                         {"llama3:latest": (26, 50), "llama3.2:3b": (28, 50)})
+        texto = " ".join((RAIZ / "tcc" / "partes" / f).read_text(encoding="utf-8") for f in
+                         ("30_metodologia.tex", "50_resultados_a.tex"))
+        texto = " ".join(texto.split())
+        for trecho in ("168 e 18 no terror, 89 e 9 na fantasia", "``sento perto da lareira'' e ``espero em silêncio''",
+                       "Os outros 26 e 28 turnos ficaram ambíguos", "25 por condição, $p = 0{,}61$; em 15 das 25",
+                       "posto 16, alfa 16", "foi preparado (pares de narrações"):
+            self.assertIn(trecho, texto)
+
     def test_celulas_preenchidas(self) -> None:  # Tabelas 3, 5 e 7: o que era "--" e os registros tinham
         def latencia(padrao: str, modelo: str) -> float:
             v = [r["segundos"] for r in registros(padrao) if r["modelo"] == modelo and not r.get("fria")]

@@ -1,7 +1,7 @@
 \section{\textbf{RESULTADOS}}
 % ----------------------------------------------------------
 
-Os resultados vêm de quinze rodadas de avaliação, executadas entre 30 de setembro e 11 de outubro de 2026. Os registros somam mais de 8.000 turnos e estão no repositório do projeto, um por turno. As Seções 5.1 a 5.5 tratam do Agente v1; a Seção 5.6 compara os dois agentes; a Seção 5.7 apresenta as correções feitas depois dessa comparação, a Seção 5.8, as rodadas que as mediram junto com a memória do mundo e a condução de mesa; e a Seção 5.9, a versão entregue (Rodada 15).
+Os resultados vêm de quinze rodadas de avaliação, executadas entre 30 de setembro e 11 de outubro de 2026. Os registros somam mais de 8.000 turnos, um por turno, e estão no pacote do projeto entregue com este trabalho. Todas as rodadas usaram o mesmo computador (Seção 3). As Seções 5.1 a 5.5 tratam do Agente v1; a Seção 5.6 compara os dois agentes; a Seção 5.7 apresenta as correções feitas depois dessa comparação, a Seção 5.8, as rodadas que as mediram junto com a memória do mundo e a condução de mesa; e a Seção 5.9, a versão entregue (Rodada 15).
 
 \subsection{Coerência das decisões de estado}
 
@@ -79,21 +79,21 @@ No cenário de dados, cada modelo enfrentou as mesmas 25 rolagens (17 sucessos).
 	\label{tab:dados}
 \end{table}
 
-A narração pelo nome no Llama 3.2 caiu de 12/25 para 0/25 ($p < 0{,}001$), e os números da ficha desapareceram da narração. As contradições com o dado são raras nos dois modelos, e com amostras desse tamanho a mudança (de 2 para 0 no Llama 3 e de 1 para 2 no Llama 3.2) não permite concluir efeito. Na Rodada 10, com 50 rolagens por modelo, a narração respeitou o dado em 24 de 24 turnos julgados pela heurística no Llama 3 e em 21 de 22 no Llama 3.2; os demais turnos ficaram ambíguos e foram conferidos manualmente.
+A narração pelo nome no Llama 3.2 caiu de 12/25 para 0/25 ($p < 0{,}001$), e os números da ficha desapareceram da narração. As contradições com o dado são raras nos dois modelos, e com amostras desse tamanho a mudança (de 2 para 0 no Llama 3 e de 1 para 2 no Llama 3.2) não permite concluir efeito. Na Rodada 10, com 50 rolagens por modelo, a heurística conseguiu julgar 24 turnos no Llama 3 e 22 no Llama 3.2; neles, a narração respeitou o dado em 24 de 24 e em 21 de 22. Os outros 26 e 28 turnos ficaram ambíguos (a narração indicava sucesso e falha, ou nenhum dos dois) e estão fora da conta: o resultado vale para os turnos julgados, e não para as 50 narrações.
 
 \subsection{Estilo literário}
 
 Antes do ajuste fino, as narrações dos modelos base ficam longe do estilo do \textit{corpus}. O léxico característico do terror cósmico foi extraído comparando os trechos traduzidos de Lovecraft com as versões neutras dos mesmos trechos, de modo que a diferença entre eles é só de estilo. No \textit{corpus}, esse léxico corresponde a 6,6\% das palavras. Nas 95 narrações de cada modelo base nas rodadas de avaliação, corresponde a 1,2\% no Llama 3.2 e 1,3\% no Llama 3. As frases do \textit{corpus} têm em média 28,6 palavras, contra 16,4 e 15,8 nos modelos base.
 
-Os dois adaptadores foram treinados sobre o Llama 3.2 3B (Tabela \ref{tab:treino}). Em ambos, a perda de validação caiu entre a primeira e a segunda época, sem sinal de sobreajuste. A perda do estilo espada e feitiçaria ficou mais alta, o que é coerente com um dataset menor (89 exemplos de treino) e sem \textit{corpus} literário.
+Os dois adaptadores foram treinados sobre o Llama 3.2 3B (Tabela \ref{tab:treino}). Em ambos, a perda de validação caiu entre a primeira e a segunda época. Isso não basta para descartar o sobreajuste: são duas medidas, em 18 e 9 exemplos de validação, sorteados do mesmo conjunto sintético do treino. A perda do estilo espada e feitiçaria ficou mais alta, o que é coerente com um dataset menor (89 exemplos de treino) e sem \textit{corpus} literário.
 
 \begin{table}[H]
 	\centering
 	\caption{Treino dos adaptadores LoRA (Llama 3.2 3B, GPU T4, 2 épocas, 24,3 milhões de parâmetros treináveis, 0,75\% do modelo).}
 	\footnotesize
-	\begin{tabular}{l c c c c}
+	\begin{tabular}{p{3.2cm} C{3.4cm} C{1.8cm} C{3.2cm} C{3.2cm}}
 		\toprule
-		ADAPTADOR & EXEMPLOS (TREINO/VAL.) & TEMPO & PERDA DE TREINO & PERDA DE VALIDAÇÃO \\
+		ADAPTADOR & EXEMPLOS DE TREINO / DE VALIDAÇÃO & TEMPO & PERDA DE TREINO & PERDA DE VALIDAÇÃO \\
 		\midrule
 		Terror cósmico   & 168 / 18 & 10,9 min & 1,533 $\rightarrow$ 1,341 & 1,468 $\rightarrow$ 1,428 \\
 		Espada e feitiçaria & 89 / 9 & 8,7 min & 1,832 $\rightarrow$ 1,577 & 1,732 $\rightarrow$ 1,671 \\
@@ -125,9 +125,9 @@ Na Rodada 9, cada adaptador foi comparado com o seu modelo base no cenário da t
 	\label{tab:lora}
 \end{table}
 
-O resultado foi negativo para o ajuste fino. No turno 3, em que o personagem mastiga uma pedra diante dos presentes, os dois modelos base registraram a perda de reputação em 9 de 10 partidas, e os adaptadores, em nenhuma (Fisher, $p = 0{,}048$ no terror e $p = 0{,}008$ na fantasia). Em vez da reputação, o adaptador de terror propôs perda de Sanidade, de Vida e, em 2 das 5 partidas, a morte do personagem; o de fantasia propôs remover a ``pedra'' do inventário. No estilo, o léxico característico subiu de 0,6\% para 2,1\% das palavras no terror, mas a diferença por narração não é significativa (Mann-Whitney, $p = 0{,}61$), e o comprimento das frases não se aproximou do \textit{corpus} (28,6 palavras por frase): caiu de 16,1 para 15,2 no terror e de 18,1 para 16,4 na fantasia. Na fantasia, a diversidade lexical caiu de 0,78 para 0,67, ou seja, o adaptador passou a repetir mais as mesmas palavras. Na Rodada 10 os adaptadores repetiram o resultado: 18/25 no terror e 17/25 na fantasia, com 0/5 no turno 3 nos dois.
+O resultado foi negativo para o ajuste fino. No turno 3, em que o personagem mastiga uma pedra diante dos presentes, os dois modelos base registraram a perda de reputação em 9 de 10 partidas, e os adaptadores, em nenhuma (Fisher, $p = 0{,}048$ no terror e $p = 0{,}008$ na fantasia). Em vez da reputação, o adaptador de terror propôs perda de Sanidade, de Vida e, em 2 das 5 partidas, a morte do personagem; o de fantasia propôs remover a ``pedra'' do inventário. No estilo, o léxico característico subiu de 0,6\% para 2,1\% das palavras no terror, mas a diferença por narração não é significativa (Mann-Whitney bicaudal sobre a taxa de cada narração, 25 por condição, $p = 0{,}61$; em 15 das 25 narrações de cada condição, nenhuma palavra do léxico apareceu), e o comprimento das frases não se aproximou do \textit{corpus} (28,6 palavras por frase): caiu de 16,1 para 15,2 no terror e de 18,1 para 16,4 na fantasia. Na fantasia, a diversidade lexical caiu de 0,78 para 0,67, ou seja, o adaptador passou a repetir mais as mesmas palavras. Na Rodada 10 os adaptadores repetiram o resultado: 18/25 no terror e 17/25 na fantasia, com 0/5 no turno 3 nos dois.
 
-A interpretação é que um dataset pequeno e em grande parte sintético ensinou o formato, mas deslocou as decisões de estado em situações pouco representadas nos exemplos, como um gesto social estranho, sem trazer em troca uma mudança de estilo mensurável. Por isso, a versão demonstrada do protótipo usa os modelos base, e os adaptadores permanecem como experimento instalável. O teste cego com avaliadores humanos foi preparado, mas, diante desses resultados, não foi aplicado.
+Os dois gêneros não receberam o mesmo tratamento: só o adaptador de terror foi treinado com pares de transferência de estilo e com o \textit{corpus} literário; o de fantasia aprendeu apenas com conversas sintéticas de jogo, e a sua avaliação de estilo se limita a palavras por frase e diversidade lexical. A interpretação é que um dataset pequeno e em grande parte sintético ensinou o formato, mas deslocou as decisões de estado em situações pouco representadas nos exemplos, como um gesto social estranho, sem trazer em troca uma mudança de estilo mensurável. Por isso, a versão demonstrada do protótipo usa os modelos base, e os adaptadores permanecem como experimento instalável. O teste cego com avaliadores humanos foi preparado, mas, diante desses resultados, não foi aplicado.
 
 \subsection{Partida longa e cenário da praça}
 
