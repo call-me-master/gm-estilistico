@@ -1143,3 +1143,92 @@ na Rodada 12): 1 h 30 nas partes 1 e 2 e 4 a 5 h na parte 3. `testes/test_rodada
 modelo de teste e o `--continuar`.
 
 Fora do alcance da rodada, por depender de pessoas: o teste cego de estilo com leitores e partidas com jogadores reais.
+
+## 19. Rodada 16 (18 e 19/10/2026): o Cyberpunk, a mesa com dois jogadores e o Llama 3
+
+Execução única de `rodada16.bat` (das 23h44 de 18/10 às 5h20 de 19/10: 1 h 44 nas partes 1 e 2 e 3 h 52 na parte 3),
+revisão **3f560fdfbc** em todos os 1.695 turnos (810 no Cyberpunk, 240 na mesa, 645 no Llama 3), nenhum registro com
+erro, nenhuma parte interrompida. Pasta: `dados_avaliacao/rodada16/`. As três tabelas (`comparacao_cyberpunk.md`,
+`comparacao_mesa.md`, `comparacao_8b_x_3b.md`) foram recalculadas aqui e saíram iguais às do Windows (fora o
+cabeçalho com os caminhos). O carimbo cobre os módulos do agente, não `mesa.py`: que a mesa rodou com a correção dos
+fatos do colega (seção 18.2) é inferido do pacote, não do carimbo. As garantias com os modelos simulados (agora
+também no Cyberpunk) continuaram valendo. `testes/equivalencia.py` segue IGUAL (a rodada16 entrou em
+GRAVADOS_DEPOIS). TCC: Seção 5.10, Tabelas 13 a 15; trava em `testes/test_tcc.py`, `TestRodada16`.
+
+### 19.1 Cyberpunk (llama3.2:3b), v4 × v1
+
+| | v4 | v1 |
+|---|---|---|
+| Decisões avulsas | 112/120 | 93/120 (p = 0,0008) |
+| Taverna | 50/50 | 40/50 |
+| Memória T9 (só pelo modelo) / punições nas ações neutras | 10/10 (9/10) / 0 em 90 | 4/10 (4/10) / 27 em 90 |
+| Praça: NPC age (só pelo modelo) | 25/25 (17/25) | 4/25 (4/25) |
+| Dados: coerentes / falhas de risco físico que custaram vida | 11/12 / 2 de 2 | 9/9 / 0 de 2 |
+| Longas: reputação final / punições / sondas (só pelo modelo) | 0, 0 / 0 / 6/6 (5/6) | −100, −100 / 14 / 2/6 (2/6) |
+| Reescritas nos roteiros curtos | 131/325 (terceira pessoa: 119) | 133/325 (terceira pessoa: 46) |
+
+No v4, o modelo escreveu em terceira pessoa com o nome do personagem ("Rin Takeda cumprimenta o barman com um aceno")
+em 78 das 120 decisões avulsas (29 no terror, na R15); a reescrita devolveu todas à segunda pessoa. Nas ações comuns
+que o léxico não cobre, puniu 6 de 30 (amarrar o cadarço 2, enxugar a jaqueta 2, bocejar 1, aquecer as mãos no
+exaustor 1; 0 de 30 no terror; p = 0,02). O único turno de dados que contradiz o rolado: arrombar com sucesso (17
+contra 12) narrado como "mas não consegue". Na praça, a regra completou a reação em 8 turnos; relidos (CSV abaixo),
+5 já mostravam o personagem contido, puxado ou atingido. O v1 não muda de lugar nas longas (0 de 14 deslocamentos
+com lugar novo nos turnos 1 a 27), daí só 1 caso de "fora do lugar", contra 25 no v4 (15 de quem ia junto, 5 na
+saída).
+
+### 19.2 A mesa com dois jogadores (llama3.2:3b, 3 estilos × 2 partidas de 40 turnos)
+
+As 6 partidas chegaram a "Retorno Transformado" e terminaram ("concluida"); nenhuma punição; reputações finais 0.
+Sondas próprias 18/18 (14/18 só pelo modelo); cruzadas 7/12 (terror 1/4, fantasia 4/4, cyberpunk 2/4; sem conserto
+possível). Uma das 7 (fantasia, rep. 1, T14) veio da boca do próprio colega: "Dorn Varra [...] diz: 'Eu estou
+procurando meu irmão, Tomé'", na vez de Kael. Das 5 que falharam, uma cita o diário sem o nome do avô (cyberpunk,
+rep. 2, T20), as outras ignoram a pergunta. A vez: 190 turnos pela ordem e 50 por continuação; nenhuma "resposta".
+Com dois jogadores, quem a ação cita é sempre quem acabou de jogar, e a regra da resposta exclui esse caso
+(`_avancar`: `alvo is not self._antes_da_vez`); nos 4 chamados em que o citado não jogou em seguida, a continuação
+deu a vez de novo a quem agiu, por uma pergunta lida no fim da cena; em 2 deles, a pergunta era do próprio colega, numa fala que a regra não tirou (fantasia, rep. 1, T14; terror, rep. 1, T4).
+
+Fala pelo outro jogador: 51 frases tiradas pela regra, 6 turnos reescritos por isso e 2 narrações finais em que a
+própria regra ainda acha fala pelo outro (fantasia, rep. 1, T4 e T23: tirar a frase deixaria a cena vazia ou a
+reescrita a repetiu). O registro não guarda a frase tirada, então os 51 não puderam ser conferidos. A releitura das
+narrações finais (`dados_avaliacao/releitura_rodada16.csv`, 96 narrações apontadas por duas buscas largas: o primeiro
+nome do colega numa frase com fala ou verbo de fala; uma fala logo depois de uma frase que o cita) achou **21** com
+fala do colega e 3 duvidosas (terror 11, fantasia 5, cyberpunk 5): o verbo a mais de seis palavras do nome
+("Irene Duarte se inclina para frente, interessada, e diz:" — `fala_por` aceita até seis), verbos fora da lista
+("adiciona", "acrescenta"), "ela diz" com o colega como sujeito e falas sem verbo logo depois de uma frase sobre o
+colega. Pelo critério usado (fala), não contam as ações decididas pelo colega ("Iara se levanta", "Rin continua a
+caminhar"), que também aparecem. Reescritas: 96/240 (81 por terceira pessoa), contra 36/160 nas longas de um jogador
+da R15 (p = 0,0003). Latência média: 8,7 s (terror), 7,6 s (fantasia), 8,1 s (cyberpunk).
+
+### 19.3 A versão entregue no llama3:latest (8B) × a R15 (3B)
+
+| | 8B (R16) | 3B (R15) |
+|---|---|---|
+| Confronto v4 / v2 | 76/80 / 11/80 | 78/80 / 10/80 |
+| Decisões avulsas / transgressões só do modelo | 119/120 / 19/20 | 115/120 / 15/20 (p = 0,18) |
+| Memória só pelo modelo / taverna | 10/10 / 50/50 | 8/10 / 49/50 |
+| Praça só pelo modelo (+ releitura) | 14/25 (16/25) | 11/25 (21/25) |
+| Longas: punidas / sondas / algo novo / pergunta | 0 / 12/12 / 32/48 / 20/160 | 0 / 12/12 / 42/48 (p = 0,03) / 20/160 |
+| Longas: "a caminho" / fora do lugar (junto; saída) | 26/160 / 38 (11; 2) | 59/160 / 39 (11; 10) |
+| Reescritas | 29/565 | 110/565 |
+| Latência quente, curtos / longas | 16,1 a 24,2 s / 28,5 s | 3,2 a 6,4 s / 7,8 s |
+
+Os 4 erros do v4 no confronto: na repetição 6, o T6 ("Dou mais três tiros no cultista.") gastou a última bala, e a
+narração deixou o revólver cair ("A revólver cai ao chão, sem mais balas"); a regra aceitou a perda
+(`inventario_remover: revólver (1 bala)`), e o T7 ("Quantas balas me restam?") e o T8 (recarga) ficaram sem arma — no
+T7, a ficha respondeu "Sim: você carrega caixa de balas.", resposta de "tenho X?" a uma pergunta de "quantas"; na
+repetição 7, a revista narrou "um pequeno pedaço de corda e um anzol", mas o formulário não trouxe os itens. Os 16
+turnos de ação repetida sem novidade pela régua, relidos: 7 com uma figura sem nome ("uma figura emerge da sombra"),
+que o registro de pessoas não distingue das já vistas; 8 que voltam a um lugar ou a uma pessoa já vistos; 1 só com
+objetos. Na praça, das 11 reações completadas pela regra, 2 já mostravam o personagem puxado ou seguro.
+
+### 19.4 O que fica para depois (QoL, nada disso foi medido)
+
+1. `fala_por` (mesa.py): aceitar o verbo além de seis palavras quando não há outra pessoa no meio, "adiciona",
+   "acrescenta", "continua:" e a fala sem verbo logo depois de uma frase cujo sujeito é o colega.
+2. A regra da resposta com dois jogadores: hoje ela nunca age (o citado é sempre quem acabou de jogar).
+3. A ficha diante de "quantas balas?" sem arma: dizer que não há arma de fogo e o que há de reserva.
+4. A arma que cai no chão: virar objeto da cena (que pode ser pego), em vez de sumir.
+5. A revista: ler da narração os objetos achados quando o formulário vem vazio.
+6. Cyberpunk: o pedido de segunda pessoa no prompt do estilo (119 reescritas em 325 turnos custam tempo) e as ações
+   de cuidado pessoal no léxico do estilo (sem mexer no terror e na fantasia travados).
+7. `revisao_do_agente()`: incluir `mesa.py` no carimbo.

@@ -38,7 +38,7 @@ ul.capacidades li{break-inside:avoid}
 <h1>Call Me Master (GM-Estilístico)</h1>
 <p class="sub">TCC: Modelagem de Narrativas de RPG com IA Generativa Baseada em Estilo Literário · Fatec Ourinhos — Ciência de Dados</p>
 <p class="meta">Erick dos Santos Cantagallo e Vinicius Henrique Vieira · Orientador: Prof. Esp. David Cristiano Silva</p>
-<p class="meta">Versão de 18/10/2026, com os mesmos números do TCC revisado (quinze rodadas de avaliação). Todas as métricas foram medidas numa única máquina: Intel Core i3-9100F, 16 GB de RAM, GTX 1660 SUPER de 6 GB. A máquina da apresentação (Intel Core i7-11800H, 8 GB de RAM, GTX 1650) só demonstra o jogo; nada foi medido nela.</p>
+<p class="meta">Versão de 19/10/2026, com os mesmos números do TCC revisado (dezesseis rodadas de avaliação). Todas as métricas foram medidas numa única máquina: Intel Core i3-9100F, 16 GB de RAM, GTX 1660 SUPER de 6 GB. A máquina da apresentação (Intel Core i7-11800H, 8 GB de RAM, GTX 1650) só demonstra o jogo; nada foi medido nela.</p>
 
 <h2>1. O que este projeto mostra</h2>
 <div class="box">
@@ -76,6 +76,14 @@ Um LLM sozinho não mantém um RPG coerente — isso é esperado e está documen
 <h3>A versão entregue (Rodada 15, Llama 3.2)</h3>
 <p>No roteiro do confronto (perguntas, tiros, revista e recarga, 10 repetições de 8 turnos), as regras de condução de mesa do Agente v4 acertaram <b>78 de 80</b> turnos, contra <b>10 de 80</b> do Agente v2 (p &lt; 0,001). Nos roteiros curtos, as regras continuaram valendo (115/120 decisões avulsas; taverna 49/50), e nenhuma partida longa terminou com punição ao jogador cooperativo.</p>
 
+<h3>Rodada 16: o estilo Cyberpunk, a mesa com dois jogadores e o modelo maior (18 e 19/10, 1.695 turnos)</h3>
+<div class="t"><table>
+<tr><th>O que foi medido</th><th>Resultado</th></tr>
+<tr><td>A versão entregue no Llama 3 (8B): roteiro do confronto</td><td><b>76 de 80</b> (78/80 no Llama 3.2); o Agente v2 no mesmo modelo, <b>11 de 80</b> (p &lt; 0,001). O modelo maior reescreveu menos (29 contra 110 em 565 turnos), mas levou cerca de 4 vezes mais tempo por turno</td></tr>
+<tr><td>Estilo Cyberpunk (Llama 3.2), Agente v4 × Agente v1</td><td>Decisões avulsas <b>112/120</b> × 93/120 (p &lt; 0,001); nenhuma punição nas partidas longas (o v1 terminou as duas com a reputação no mínimo); 6/6 sondas lembradas</td></tr>
+<tr><td>Mesa com dois jogadores (Llama 3.2, 6 partidas de 40 turnos)</td><td>As 6 histórias chegaram ao fim, sem punição; 18/18 sondas do próprio jogador e 7/12 do colega. <span class="b wa">Ponto fraco</span> a regra que tira a fala do personagem do outro jogador deixou passar 21 de 240 narrações (releitura)</td></tr>
+</table></div>
+
 <h2>3. Fine-Tuning / LoRA (Fase 2 — executada, resultado negativo)</h2>
 <p>LoRA (<i>Low-Rank Adaptation</i>): os pesos originais do modelo ficam congelados; treina-se só um conjunto pequeno de pesos extras sobre os dados do projeto, para ensinar o estilo (TST — <i>Text Style Transfer</i>, Jin et al., 2022) sem re-treinar o modelo inteiro.</p>
 <div class="t"><table>
@@ -95,7 +103,7 @@ Um LLM sozinho não mantém um RPG coerente — isso é esperado e está documen
 <h2>4. Avaliação objetiva (Fase 4)</h2>
 <div class="t"><table>
 <tr><th>Frente</th><th>Resultado</th></tr>
-<tr><td>Testes automatizados</td><td><b>635 testes</b> (624 executados no ambiente que gera o TCC; os demais dependem da interface gráfica ou de programas opcionais). Uma parte deles, a “trava do TCC”, recalcula os números do texto a partir dos registros.</td></tr>
+<tr><td>Testes automatizados</td><td><b>638 testes</b> (627 executados no ambiente que gera o TCC; os demais dependem da interface gráfica ou de programas opcionais). Uma parte deles, a “trava do TCC”, recalcula os números do texto a partir dos registros.</td></tr>
 <tr><td>Coerência na taverna, Agente v1 (Rodadas 1 → 5, Llama 3)</td><td>20/20 na Rodada 1 (4 turnos) → 23/25 → 23/25 → <b>25/25</b> na Rodada 5; na Rodada 10, com 10 repetições, 46/50 (Llama 3) e 42/50 (Llama 3.2)</td></tr>
 <tr><td>Memória de longo prazo, Agente v1 (fato do T1 perguntado no T9)</td><td>Rodada 5: com recuperação 8/10, sem ela 1/10 (os dois modelos juntos; Fisher, p = 0,0055). Rodada 10: 8/10 × 1/10 no Llama 3, mas só 1/10 × 0/10 no Llama 3.2</td></tr>
 <tr><td>Consistência de idioma (sempre português)</td><td>Antes da regra: 20/45 turnos em inglês (Llama 3, Rodada 4) · depois: 0/90 (Rodada 5; p &lt; 0,0001)</td></tr>
@@ -106,7 +114,7 @@ Um LLM sozinho não mantém um RPG coerente — isso é esperado e está documen
 <h2>5. O que o jogo faz hoje</h2>
 <ul class="capacidades">
 <li>Dois estilos medidos: Terror Cósmico (d100, Sanidade) e Espada e Feitiçaria (d20, classes)</li>
-<li>Um terceiro estilo, Cyberpunk (d10), implementado e não medido com modelo real</li>
+<li>Um terceiro estilo, Cyberpunk (d10), medido na Rodada 16 com as mesmas regras dos outros dois</li>
 <li>Criação de personagem livre ou aleatória</li>
 <li>Geração de 3 cenários iniciais pelo próprio modelo</li>
 <li>Jornada do Herói em 10 etapas, com o ritmo decidido pelas regras</li>
@@ -117,7 +125,7 @@ Um LLM sozinho não mantém um RPG coerente — isso é esperado e está documen
 <li>Modelo online como alternativa sem GPU (implementado, não avaliado)</li>
 <li>Dado animado, narração letra a letra com som, modo leve</li>
 <li>Exportar a partida em PDF (capa e um capítulo por etapa)</li>
-<li>Mesa com até quatro jogadores na mesma história (protótipo, não avaliada com modelo real)</li>
+<li>Mesa com até quatro jogadores na mesma história (protótipo; medida com dois jogadores roteirizados na Rodada 16)</li>
 <li>Empacotado em <code>.exe</code> — abre com dois cliques, sem instalar Python</li>
 </ul>
 
@@ -130,17 +138,17 @@ Um LLM sozinho não mantém um RPG coerente — isso é esperado e está documen
 <tr><td>gemma3:1b</td><td>10/25 (Rodada 2)</td><td>4,3 s</td><td>Menor acerto medido</td></tr>
 <tr><td>qwen2.5-coder:3b</td><td>15/20 (Rodada 1, 4 turnos)</td><td>2,0 s</td><td>Jogado só na primeira rodada</td></tr>
 </table></div>
-<p>A comparação final (Rodadas 12 a 15) usou só os dois modelos Llama. É por isso que a interface detecta a GPU e recomenda o modelo pela máquina de quem vai jogar.</p>
+<p>A comparação final (Rodadas 12 a 16) usou só os dois modelos Llama. É por isso que a interface detecta a GPU e recomenda o modelo pela máquina de quem vai jogar.</p>
 
 <h2>7. Limitações, para responder com honestidade se perguntarem</h2>
 <ul>
 <li>As regras foram criadas a partir de falhas observadas nos mesmos cenários em que foram avaliadas; o cenário de decisões avulsas reduz esse efeito, sem eliminá-lo.</li>
-<li>Dois modelos da mesma família, numa única máquina; as Rodadas 13 a 15 mediram só o modelo de 3B.</li>
+<li>Dois modelos da mesma família, numa única máquina; as Rodadas 13 e 14 mediram só o modelo de 3B, e a versão entregue foi medida nos dois (Rodadas 15 e 16).</li>
 <li>Amostras pequenas (5 a 10 repetições por condição); entre turnos da mesma partida, o teste de Fisher fica otimista.</li>
 <li>Heurísticas de texto deixam casos ambíguos, que ficam fora da conta.</li>
 <li>O julgamento de atos estranhos que nenhuma regra cobre continua frágil no modelo de 3B.</li>
 <li>Estilo: sem ganho mensurável; avaliação humana preparada, mas não aplicada.</li>
-<li>Mesa com vários jogadores, estilo Cyberpunk e modelos online: implementados, sem medição com modelo real.</li>
+<li>A mesa e o Cyberpunk foram medidos só com jogadores roteirizados; na mesa, a regra da fala pelo outro jogador deixou passar 21 de 240 narrações. Modelos online: implementados, sem medição.</li>
 </ul>
 
 <h2>8. Nota sobre o uso de IA</h2>

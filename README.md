@@ -160,7 +160,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 635 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 638 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —
@@ -182,16 +182,18 @@ python main.py
 
 ## O que foi medido com modelo real e o que não foi
 
-- **Medido** (Rodadas 1 a 14d, `dados_avaliacao/`): o `BackendOllama` com Llama 3 (8B) e Llama 3.2 (3B), nos
-  estilos Terror Cósmico e Espada e Feitiçaria; os Agentes v1 a v4; os adaptadores LoRA (Rodadas 9 e 10).
+- **Medido** (Rodadas 1 a 16, `dados_avaliacao/`): o `BackendOllama` com Llama 3 (8B) e Llama 3.2 (3B), nos
+  três estilos (o Cyberpunk só na Rodada 16); os Agentes v1 a v4; a mesa com dois jogadores roteirizados (Rodada
+  16); os adaptadores LoRA (Rodadas 9 e 10).
 - **Implementado e testado só sem modelo real**: o `BackendClaude` (API da Anthropic, chave em `ANTHROPIC_API_KEY`)
-  e o `BackendOpenAI` (servidores compatíveis com a API da OpenAI; verificado com um servidor de teste); o estilo
-  Cyberpunk; e a mesa com vários jogadores.
+  e o `BackendOpenAI` (servidores compatíveis com a API da OpenAI; verificado com um servidor de teste).
 - **Rodada 15** (versão entregue, llama3.2:3b; `dados_avaliacao/rodada15/`): confronto em 78/80 no v4, contra 10/80
   no v2; roteiros curtos e partidas longas no nível das Rodadas 14c e 14d (DIAGNÓSTICO, seção 17.8; TCC, Seção 5.9).
-- **Rodada 16** (preparada em 18/10/2026, NÃO EXECUTADA): `rodada16.bat` mede, num comando só, o que dá para medir
-  sem pessoas e ainda não foi medido: o Cyberpunk, a mesa com dois jogadores e a versão final no Llama 3 (8B). Ver
-  "Rodada 16" abaixo.
+- **Rodada 16** (18 e 19/10/2026, revisão 3f560fdfbc; `dados_avaliacao/rodada16/`): no Llama 3 (8B), confronto em
+  76/80 no v4, contra 11/80 no v2; no Cyberpunk (Llama 3.2), decisões avulsas em 112/120 no v4, contra 93/120 no
+  v1; na mesa com dois jogadores, 6 histórias até o fim, sem punição, mas 21 de 240 narrações ainda com fala pelo
+  outro jogador na releitura (DIAGNÓSTICO, seção 19; TCC, Seção 5.10).
+- **Não medido com pessoas**: partidas com jogadores reais (só duas partidas livres, como relato).
 - **Não realizado**: o teste cego de estilo com avaliadores humanos (preparado em `avaliar_estilo.py`; diante do
   resultado negativo dos adaptadores, não foi aplicado).
 
@@ -515,7 +517,7 @@ punição (0 de 8 nas duas, contra 4 de 8 antes da regra); reescritas 28 em 160 
 registros são recalculados a partir de `dados_avaliacao/` com as réguas deste repositório, e as afirmações da Seção
 4 sobre o protótipo são conferidas no código. Se uma mudança mexer num número que o TCC cita, o teste falha.
 
-## Rodada 16: o que falta medir (preparada em 18/10/2026; NÃO EXECUTADA)
+## Rodada 16: o Cyberpunk, a mesa com dois jogadores e o Llama 3 (executada em 18 e 19/10/2026)
 
 Antes: o Ollama aberto, com os dois modelos baixados (`ollama pull llama3.2:3b` e `ollama pull llama3`).
 
@@ -536,8 +538,11 @@ python rodada16.py --mock --rapida                            # teste do script,
 3. **A versão final no modelo maior** (`llama3_8b/`): a Rodada 15 inteira no Llama 3 (8B); tabela
    `comparacao_8b_x_3b.md`.
 
-As estimativas de tempo vêm das Rodadas 12 e 15 (cerca de 5 s por turno no 3B e 4,5 vezes isso no 8B). No fim, a
-pasta vira um .zip ao lado dela, e o caminho aparece na tela ("Envie este arquivo: ...").
+As estimativas de tempo vêm das Rodadas 12 e 15 (cerca de 5 s por turno no 3B e 4,5 vezes isso no 8B); a execução
+completa levou 5 h 36 (1 h 44 nas partes 1 e 2 e 3 h 52 na parte 3). No fim, a pasta vira um .zip ao lado dela, e
+o caminho aparece na tela ("Envie este arquivo: ..."). Os registros estão em `dados_avaliacao/rodada16/`, e as
+releituras feitas sobre eles (a fala pelo outro jogador na mesa, a praça, a novidade no 8B), em
+`dados_avaliacao/releitura_rodada16.csv`.
 
 Duas mudanças no v4 depois da Rodada 15, antes da coleta (o v1 e o v2 continuam travados): "vou para a estação",
 dito já na estação, não registra mais uma saída (`testes/test_cyberpunk_v4.py`); e, na mesa, a ação que cita o
@@ -786,8 +791,10 @@ gênero-alvo. Duas opções:
 
 1. Ampliar os verbos de reação que `_NPC_AGE` reconhece (puxar, segurar, empurrar; Rodada 15, praça) num agente
    novo, sem mexer no v1/v2 travados, e medir de novo.
-2. Rodar a Rodada 16 (`rodada16.bat`) e repetir as medições em modelos de outras famílias.
-3. Avaliar a narração com jogadores reais, em partidas livres (a Rodada 16 mede a mesa e o Cyberpunk só com
+2. Repetir as medições em modelos de outras famílias.
+3. Avaliar a narração com jogadores reais, em partidas livres (a Rodada 16 mediu a mesa e o Cyberpunk só com
    jogadores roteirizados).
-4. Ampliar o *corpus* de Espada e Feitiçaria (contos de Robert E. Howard em domínio público) e treinar de novo os
+4. Ampliar a leitura da fala pelo personagem de outro jogador na mesa (verbo a mais de seis palavras do nome,
+   "acrescenta", "adiciona", falas sem verbo depois de uma frase sobre o colega; Rodada 16) e medir de novo.
+5. Ampliar o *corpus* de Espada e Feitiçaria (contos de Robert E. Howard em domínio público) e treinar de novo os
    adaptadores, usando-os só na redação da cena.

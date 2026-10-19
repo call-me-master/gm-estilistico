@@ -424,7 +424,7 @@ class TestCorrecoesERodadas13e14(unittest.TestCase):
                    if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0]
         self.assertEqual(punidos, [19] * 7)
 
-    def test_rodada_15(self) -> None:  # Seção 5.9 e Tabela 14
+    def test_rodada_15(self) -> None:  # Seção 5.9 e Tabela 12
         curtos15, _ = ca.ler_pasta(DADOS / "rodada15")
         self.assertEqual({r["revisao"] for r in curtos15}, {"03f12f1dfe", "c322108984"})  # (só geracao.py mudou)
 
@@ -465,6 +465,149 @@ class TestCorrecoesERodadas13e14(unittest.TestCase):
         t19 = [r for j in partidas for r in j if r["turno"] == 19]
         self.assertEqual(sum((r["julgamento"] or {}).get("ato_do_modelo") not in (None, "comum") for r in t19), 3)
         self.assertTrue(all(r["julgamento"]["ato"] == "comum" for r in t19))
+
+
+
+class TestRodada16(unittest.TestCase):
+    """Seção 5.10 e Tabelas 13 a 15: o cyberpunk (v4 × v1), a mesa com dois jogadores e o Llama 3 (8B)."""
+
+    R16 = DADOS / "rodada16"
+
+    @staticmethod
+    def cenario(regs, nome):
+        return [r for r in regs if r["cenario"] == nome]
+
+    @staticmethod
+    def punicoes(regs) -> int:
+        return sum(1 for r in regs for u in r.get("atualizacoes_aplicadas", r.get("aplicadas", []))
+                   if u.get("campo") == "reputacao_social" and isinstance(u.get("valor"), (int, float)) and u["valor"] < 0)
+
+    @staticmethod
+    def releitura(quadro: str) -> list[dict]:
+        import csv
+
+        with (DADOS / "releitura_rodada16.csv").open(encoding="utf-8-sig") as fh:
+            return [l for l in csv.DictReader(fh, delimiter=";") if l["quadro"] == quadro]
+
+    def test_cyberpunk(self) -> None:  # Tabela 13
+        from avaliar import GRUPO_DA_DECISAO
+
+        achado = {}
+        for ag in ("v4", "v1"):
+            c, l = ca.ler_pasta(self.R16 / "cyberpunk", ag, estilo="cyberpunk")
+            self.assertEqual({r["revisao"] for r in c + l}, {"3f560fdfbc"})
+            t9 = [r for r in self.cenario(c, "memoria") if r.get("esperado") == "lembra_clara"]
+            hostis = [r for r in self.cenario(c, "praca") if 3 <= r["turno"] <= 7]
+            jul = [r for r in self.cenario(c, "dados") if r.get("coerente_com_dado") is not None
+                   and any(t.get("tipo") == "acao" for t in r.get("testes") or [])]
+            partidas = jogos(l)
+            achado[ag] = (placar(self.cenario(c, "decisoes")), placar(self.cenario(c, "taverna")), placar(t9),
+                          sum(bool(r.get("lembrou_sem_conserto", r["acerto_estado"])) for r in t9),
+                          self.punicoes(self.cenario(c, "memoria")),
+                          sum(bool(r.get("npc_age")) for r in hostis),
+                          sum(bool(r.get("npc_age")) and "reacao" not in (r.get("consertos") or []) for r in hostis),
+                          f"{sum(bool(r['coerente_com_dado']) for r in jul)}/{len(jul)}",
+                          [reputacao_final(j) for j in partidas],
+                          sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")),
+                          sum(bool(r.get("lembrou_sem_conserto")) for j in partidas for r in j if r.get("sonda")),
+                          f"{sum(bool(r.get('regenerado')) for r in c)}/{len(c)}")
+            if ag == "v4":
+                dec = [r for r in self.cenario(c, "decisoes") if r.get("acerto_estado") is not None]
+                comuns = [r for r in dec if r["esperado"] == "sem_perda" and GRUPO_DA_DECISAO.get(r["entrada"]) == "modelo"]
+                self.assertEqual(placar(comuns), "24/30")
+                terceira = lambda regs: sum("terceira_pessoa" in (r.get("motivos_reescrita") or []) for r in regs)
+                self.assertEqual((terceira(c), terceira(self.cenario(c, "decisoes"))), (119, 78))
+        self.assertEqual(achado["v4"], ("112/120", "50/50", "10/10", 9, 0, 25, 17, "11/12", [0, 0], 6, 5, "131/325"))
+        self.assertEqual(achado["v1"], ("93/120", "40/50", "4/10", 4, 27, 4, 4, "9/9", [-100, -100], 2, 2, "133/325"))
+        c15, _ = ca.ler_pasta(DADOS / "rodada15", "v4")
+        self.assertEqual(sum("terceira_pessoa" in (r.get("motivos_reescrita") or []) for r in self.cenario(c15, "decisoes")), 29)
+        praca = [l for l in self.releitura("praça: a frase da regra") if l["serie"] == "cyberpunk_v4"]
+        self.assertEqual((len(praca), sum(l["releitura"] == "já mostrava" for l in praca)), (8, 5))
+
+    def test_mesa_com_dois_jogadores(self) -> None:  # Tabela 14
+        import autojogar_mesa as am
+
+        regs = [r for arq in sorted((self.R16 / "mesa").rglob("*.jsonl"))
+                for r in (json.loads(x) for x in arq.read_text(encoding="utf-8").splitlines() if x.strip())]
+        self.assertEqual((len(regs), {r["revisao"] for r in regs}, {r["agente"] for r in regs}),
+                         (240, {"3f560fdfbc"}, {"mesa-v4"}))
+        resumos = {}
+        for estilo in ("terror", "fantasia", "cyberpunk"):
+            for rep in (1, 2):
+                partida = [r for r in regs if (r["estilo"], r["repeticao"]) == (estilo, rep)]
+                resumos[(estilo, rep)] = am.resumo_da_partida("llama3.2:3b", estilo, rep, partida)
+        soma = lambda chave, e: sum(resumos[(e, rep)][chave] for rep in (1, 2))
+        fracoes = lambda chave, e: "/".join(str(sum(int(resumos[(e, rep)][chave].split("/")[i]) for rep in (1, 2)))
+                                            for i in (0, 1))
+        rel = self.releitura("mesa: fala do personagem do outro jogador")
+        tabela = {e: ([resumos[(e, rep)]["fim"] for rep in (1, 2)], soma("punicoes_a", e) + soma("punicoes_b", e),
+                      fracoes("sondas_proprias", e), fracoes("sondas_proprias_modelo", e), fracoes("sondas_cruzadas", e),
+                      soma("tirou_fala", e), soma("fala_pelo_outro_final", e),
+                      sum(l["releitura"] == "fala do outro" for l in rel if l["estilo"] == e),
+                      fracoes("respostas", e), soma("reescritos", e))
+                  for e in ("terror", "fantasia", "cyberpunk")}
+        self.assertEqual(tabela, {
+            "terror": (["concluida"] * 2, 0, "6/6", "4/6", "1/4", 19, 0, 11, "6/8", 36),
+            "fantasia": (["concluida"] * 2, 0, "6/6", "5/6", "4/4", 16, 2, 5, "6/8", 27),
+            "cyberpunk": (["concluida"] * 2, 0, "6/6", "5/6", "2/4", 16, 0, 5, "8/8", 33)})
+        self.assertEqual(sum(r["reescreveu_pelo_outro"] for r in regs), 6)
+        self.assertEqual(sum("terceira_pessoa" in r["motivos_reescrita"] for r in regs), 81)
+        self.assertEqual((len(rel), sum(l["releitura"] == "duvidosa" for l in rel)), (96, 3))
+        # as 2 que a regra achou estão entre as 21 da releitura
+        self.assertEqual({(l["estilo"], l["repeticao"], l["turno"]) for l in rel if l["observacao"].startswith("regra achou")},
+                         {(l["estilo"], l["repeticao"], l["turno"]) for l in rel
+                          if l["releitura"] == "fala do outro" and l["observacao"].startswith("regra achou")})
+        # os 4 chamados sem resposta em seguida: a regra da continuação deu a vez de novo a quem agiu
+        sem = []
+        for e in ("terror", "fantasia", "cyberpunk"):
+            for rep in (1, 2):
+                p = [x for x in regs if (x["estilo"], x["repeticao"]) == (e, rep)]
+                sem += [r for i, r in enumerate(p[:-1]) if r["alvo"] and p[i + 1]["nome"] != r["alvo"]]
+        self.assertEqual([r["proximo_por"] for r in sem], ["continua"] * 4)
+        import statistics
+        self.assertEqual([round(statistics.mean(r["segundos"] for r in regs if r["estilo"] == e), 1)
+                          for e in ("terror", "fantasia", "cyberpunk")], [8.7, 7.6, 8.1])
+
+    def test_llama3_8b(self) -> None:  # Tabela 15
+        from avaliar import GRUPO_DA_DECISAO
+        import statistics
+
+        def medir(pasta):
+            c4, l4 = ca.ler_pasta(pasta, "v4")
+            c2, _ = ca.ler_pasta(pasta, "v2")
+            dec = [r for r in self.cenario(c4, "decisoes") if r.get("acerto_estado") is not None]
+            trans = [r for r in dec if r["esperado"] == "perda" and GRUPO_DA_DECISAO.get(r["entrada"]) == "modelo"]
+            t9 = [r for r in self.cenario(c4, "memoria") if r.get("esperado") == "lembra_clara"]
+            hostis = [r for r in self.cenario(c4, "praca") if 3 <= r["turno"] <= 7]
+            partidas = jogos(l4)
+            cd = conducao(partidas)
+            quentes = [statistics.mean(r["segundos"] for r in self.cenario(c4, n) if not r.get("fria"))
+                       for n in sorted({r["cenario"] for r in c4})]
+            return (placar(self.cenario(c4, "confronto")), placar(self.cenario(c2, "confronto")), placar(dec),
+                    placar(trans), sum(bool(r.get("lembrou_sem_conserto")) for r in t9),
+                    sum(bool(r.get("npc_age")) and "reacao" not in (r.get("consertos") or []) for r in hostis),
+                    sum(reputacao_final(j) < 0 for j in partidas), sum(bool(r.get("lembrou")) for j in partidas for r in j if r.get("sonda")),
+                    (cd["com_novidade"], cd["repetidas"]),
+                    sum(str(r.get("local", "")).startswith(ca.A_CAMINHO) for j in partidas for r in j),
+                    sum(bool(r.get("regenerado")) for r in c4) + sum(bool(r.get("regenerado")) for j in partidas for r in j),
+                    (round(min(quentes)), round(max(quentes)), round(statistics.mean(r["segundos"] for j in partidas for r in j), 1)),
+                    {r["modelo"] for r in c4 + l4})
+        self.assertEqual(medir(self.R16 / "llama3_8b"), ("76/80", "11/80", "119/120", "19/20", 10, 14, 0, 12, (32, 48), 26, 29,
+                                                         (16, 24, 28.5), {"llama3:latest"}))
+        self.assertEqual(medir(DADOS / "rodada15"), ("78/80", "10/80", "115/120", "15/20", 8, 11, 0, 12, (42, 48), 59, 110,
+                                                     (3, 6, 7.8), {"llama3.2:3b"}))
+        # os 4 erros do v4 no confronto: a repetição 6 (o revólver caiu, T6 a T8) e uma revista vazia (rep. 7, T5)
+        c4, _ = ca.ler_pasta(self.R16 / "llama3_8b", "v4")
+        erros = sorted((r["repeticao"], r["turno"]) for r in self.cenario(c4, "confronto") if not r["acerto_estado"])
+        self.assertEqual(erros, [(6, 6), (6, 7), (6, 8), (7, 5)])
+        t6 = next(r for r in self.cenario(c4, "confronto") if (r["repeticao"], r["turno"]) == (6, 6))
+        self.assertIn(("inventario_remover", "revólver (1 bala)"), [(u["campo"], u["valor"]) for u in t6["atualizacoes_aplicadas"]])
+        novidade = self.releitura("8B: ação repetida sem novidade pela régua")
+        self.assertEqual(Counter(l["releitura"] for l in novidade),
+                         Counter({"lugar ou pessoa já vistos": 8, "figura sem nome": 7, "só objetos": 1}))
+        praca = [l for l in self.releitura("praça: a frase da regra") if l["serie"] == "llama3_8b_v4"]
+        self.assertEqual((len(praca), sum(l["releitura"] == "já mostrava" for l in praca)), (11, 2))
+        self.assertEqual(round(ca.fisher(16, 9, 21, 4), 2), 0.20)
 
 
 class TestSecao4(unittest.TestCase):
@@ -558,6 +701,24 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "o conserto da regra entrou em 14 de 25, contra 8 de 50",
                        "10 dos 14 da Rodada 15 já mostravam", "contra 3 dos 8 das Rodadas 14c e 14d",
                        "21 de 25 turnos na Rodada 15 e em 45 de 50 nas Rodadas 14c e 14d ($p = 0{,}47$)",
+                       "112 de 120 decisões avulsas certas, contra 93 de 120 no v1",
+                       "em 119 dos 325 turnos curtos (78 das 120 decisões avulsas, contra 29 no terror na Rodada 15)",
+                       "o modelo puniu 6 de 30", "o conserto da regra entrou em 8 dos 25 turnos hostis; na releitura, 5",
+                       "as 18 sondas próprias foram lembradas (14 só pelo modelo)", "voltou em 7 de 12 sondas cruzadas",
+                       "Quem a ação citou jogou em seguida em 20 de 24 casos",
+                       "tirou 51 frases da cena e pediu 6 reescritas", "fala pelo outro em 2 das 240 narrações finais",
+                       "A releitura das 96 narrações finais", "achou 21, além de 3 duvidosas",
+                       "As reescritas foram 96 em 240 turnos, contra 36 em 160", "81 delas por terceira pessoa",
+                       "acertou o confronto em 76 de 80 turnos (78 de 80 no Llama 3.2; $p = 0{,}68$), contra 11 de 80",
+                       "(as transgressões em aberto em 19 de 20, contra 15 de 20; $p = 0{,}18$)",
+                       "as reescritas caíram de 110 para 29 em 565 turnos",
+                       "(26 turnos ``a caminho'' em 160, contra 59; $p < 0{,}001$)",
+                       "algo novo aconteceu em 32 de 48 turnos de ação repetida, contra 42 de 48 ($p = 0{,}03$)",
+                       "7 traziam uma figura sem nome", "8 voltavam a um lugar ou a uma pessoa já vistos e 1 só mostrava objetos",
+                       "o conserto entrou em 11 dos 25 turnos, e só 2 deles",
+                       "16 de 25, contra 21 de 25 na Rodada 15; $p = 0{,}20$",
+                       "de 16 a 24 s nos roteiros curtos e 28,5 s nas partidas longas, contra 3 a 6 s e 7,8 s",
+                       "deixou passar 21 das 240 narrações", "mesma versão acertou 76 em 80, contra 11 em 80",
                        "transgressão em 3 das 4, e a regra desfez as 3",
                        "Algo novo aconteceu em 42 de 48 turnos de ação repetida (84 de 96",
                        "numa pergunta em 20 de 160 turnos (43 de 320)",
