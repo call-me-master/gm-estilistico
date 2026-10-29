@@ -736,6 +736,8 @@ Ollama instalado e rodando à parte; e não testei o build aqui (o
 PyInstaller gera um `.exe` só quando rodado *dentro* do Windows, não
 dá para gerar de fora).
 
+Com dois cliques em `gerar_exe.bat` (na pasta do projeto, no Windows), ou à mão:
+
 ```bash
 pip install pyinstaller
 pyinstaller --onefile --windowed --name CallMeMaster --icon icone.ico interface_grafica.py

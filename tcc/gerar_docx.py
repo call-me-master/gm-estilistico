@@ -120,7 +120,11 @@ def inline(t: str, refs: dict) -> list[tuple[str, set]]:
     t = re.sub(r"\\citeonline\{([^}]*)\}", lambda m: citeonline(m.group(1)), t)
     t = re.sub(r"\\cite\{([^}]*)\}", lambda m: cite(m.group(1)), t)
     t = re.sub(r"\\gls\{([^}]*)\}", lambda m: GLS[m.group(1)], t)
-    t = re.sub(r"\\ref\{([^}]*)\}", lambda m: str(refs.get(m.group(1), "?")), t)
+    def _ref(m):
+        if m.group(1) not in refs:  # (uma referência a rótulo inexistente saía como "Tabela ?" no documento)
+            raise SystemExit(f"referência a um rótulo que não existe: \\ref{{{m.group(1)}}}")
+        return str(refs[m.group(1)])
+    t = re.sub(r"\\ref\{([^}]*)\}", _ref, t)
     t = re.sub(r"\$([^$]*)\$", lambda m: limpar_math(m.group(1)), t)
     t = t.replace("``", "“").replace("''", "”").replace("---", "—").replace("--", "–")
     t = t.replace(r"\%", "%").replace(r"\_", "_").replace(r"\&", "&").replace("~", "\u00a0")
