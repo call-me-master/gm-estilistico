@@ -474,7 +474,7 @@ def gerar(tex: str, saida: str):
     frente[3] = aut("Erick dos Santos Cantagallo", ref1)
     frente[4] = aut("Vinicius Henrique Vieira", sup1)
     frente[5] = ""
-    frente[6] = aut("Prof. Esp. David Cristiano Silva", ref2)
+    frente[6] = aut("Prof. Esp. David Cristiano da Silva", ref2)
     ind = '<w:ind w:left="567" w:right="567"/>'
     frente[11] = f'<w:p><w:pPr>{ESP}{ind}<w:jc w:val="both"/></w:pPr>' + "".join(run(x, f) for x, f in inline(pt_txt.replace("\n", " "), refs)) + "</w:p>"
     frente[13] = f'<w:p><w:pPr>{ESP}{ind}<w:jc w:val="both"/></w:pPr>{run("Palavras-chave:", {"b"})}{run(" " + pt_kw)}</w:p>'

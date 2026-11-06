@@ -709,22 +709,64 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "tirou 51 frases da cena e pediu 6 reescritas", "fala pelo outro em 2 das 240 narrações finais",
                        "A releitura das 96 narrações finais", "achou 21, além de 3 duvidosas",
                        "As reescritas foram 96 em 240 turnos, contra 36 em 160", "81 delas por terceira pessoa",
-                       "acertou o confronto em 76 de 80 turnos (78 de 80 no Llama 3.2; $p = 0{,}68$), contra 11 de 80",
+                       "acertou o confronto em 76 de 80 turnos (78 de 80 na execução do Llama 3.2; $p = 0{,}68$), contra 11 de 80",
                        "(as transgressões em aberto em 19 de 20, contra 15 de 20; $p = 0{,}18$)",
-                       "as reescritas caíram de 110 para 29 em 565 turnos",
+                       "teve menos reescritas: 29 em 565 turnos, contra 110",
                        "(26 turnos ``a caminho'' em 160, contra 59; $p < 0{,}001$)",
                        "algo novo aconteceu em 32 de 48 turnos de ação repetida, contra 42 de 48 ($p = 0{,}03$)",
                        "7 traziam uma figura sem nome", "8 voltavam a um lugar ou a uma pessoa já vistos e 1 só mostrava objetos",
                        "o conserto entrou em 11 dos 25 turnos, e só 2 deles",
                        "16 de 25, contra 21 de 25 na Rodada 15; $p = 0{,}20$",
                        "de 16 a 24 s nos roteiros curtos e 28,5 s nas partidas longas, contra 3 a 6 s e 7,8 s",
-                       "deixou passar 21 das 240 narrações", "mesma versão acertou 76 em 80, contra 11 em 80",
+                       "deixou passar 21 das 240 narrações", "o protótipo acertou 76 em 80, contra 11 em 80",
                        "transgressão em 3 das 4, e a regra desfez as 3",
                        "Algo novo aconteceu em 42 de 48 turnos de ação repetida (84 de 96",
                        "numa pergunta em 20 de 160 turnos (43 de 320)",
                        "As pessoas fora do lugar foram 39: 11",
                        "restam 18, contra 33 e 19"):
             self.assertIn(trecho, self.texto)
+
+
+class TestRevisoesDaTabela15(unittest.TestCase):
+    """
+    Revisão de 03/11/2026: a Tabela 15 compara duas execuções, em revisões diferentes do código. O texto diz o que
+    conferir_revisoes.py acha nos registros: as mesmas ações; rolagens que só divergem a partir de um teste de
+    Sanidade que uma execução fez e a outra não; a correção do destino sem agir em nenhum turno; e a mesa fora dos
+    roteiros de um jogador.
+    """
+
+    def test_o_que_os_registros_mostram(self) -> None:
+        import conferir_revisoes as cr
+
+        r15, r16 = cr.EXECUCOES.values()
+        for roteiro in cr.ROTEIROS:
+            a = {(r.get("repeticao", 1), r["turno"]): r for r in cr.ler(r15 / roteiro)}
+            b = {(r.get("repeticao", 1), r["turno"]): r for r in cr.ler(r16 / roteiro)}
+            self.assertEqual(set(a), set(b), roteiro)
+            self.assertTrue(all(cr.acao(a[k]) == cr.acao(b[k]) for k in a), roteiro)
+            for rep in {k[0] for k in a}:
+                primeiro = next((k for k in sorted(a) if k[0] == rep and cr.rolagens(a[k]) != cr.rolagens(b[k])), None)
+                if primeiro:
+                    sem_sanidade = [tuple(x for x in cr.rolagens(t[primeiro]) if x[0] != "sanidade") for t in (a, b)]
+                    self.assertEqual(sem_sanidade[0], sem_sanidade[1], (roteiro, primeiro))
+            if not roteiro.endswith("_v2"):
+                for pasta in (r15, r16):
+                    self.assertEqual(cr.regra_do_destino(cr.ler(pasta / roteiro))["destino = lugar atual"], 0, roteiro)
+
+    def test_a_mesa_nao_entra_nos_roteiros_de_um_jogador(self) -> None:
+        import subprocess
+        import sys
+
+        codigo = "import sys; sys.path.insert(0, sys.argv[1]); import avaliar, autojogar; print('gm_estilistico.mesa' in sys.modules)"
+        saida = subprocess.run([sys.executable, "-c", codigo, str(RAIZ)], capture_output=True, text=True, cwd=RAIZ)
+        self.assertEqual(saida.stdout.strip(), "False", saida.stderr[-400:])
+
+    def test_o_texto_diz_isso(self) -> None:
+        texto = "".join(p.read_text(encoding="utf-8") for p in sorted(TCC.glob("*.tex")))
+        for trecho in ("A Tabela \\ref{tab:r16grande} compara duas execuções, em revisões diferentes do código",
+                       "único caso em que age a correção do destino", "Duas execuções do Agente v4",
+                       "os valores de $p$ deste trabalho são exploratórios"):
+            self.assertIn(trecho, texto)
 
 
 if __name__ == "__main__":

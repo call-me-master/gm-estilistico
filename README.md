@@ -160,7 +160,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 638 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 641 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem); onde não houver, aparecem como `skipped` —

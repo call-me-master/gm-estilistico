@@ -42,7 +42,7 @@ Na primeira versão do Módulo de Controle, o modelo devolve o local atual, uma 
 		Depois de dois turnos de hostilidade, os NPCs precisam agir (prender, expulsar, atacar) & Guardas ``impassíveis'' diante de provocações por 9 turnos (partida livre) \\
 		O jogador pode decidir a morte do próprio personagem, narrada de forma sóbria & O pedido do jogador foi ignorado por cinco turnos (partida livre) \\
 		Cada etapa da jornada dura no máximo quatro turnos; depois disso, o controle a conclui & Um avanço de etapa em 32 turnos (partida longa) \\
-		Fatos declarados pelo jogador ficam fixos no contexto & O turno com o nome do irmão não foi recuperado em 0 de 6 sondas (partida longa) \\
+		Fatos declarados pelo jogador ficam fixos no contexto & O turno com o nome do irmão não foi recuperado em nenhuma das seis sondas (partida longa) \\
 		\bottomrule
 	\end{tabular}
 	\caption*{Fonte: elaborado pelos autores.}
@@ -89,15 +89,17 @@ O Módulo de Estrutura implementa a Jornada do Herói em dez etapas, uma simplif
 
 \subsection{Interface}
 
-A interface tem tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. As Figuras \ref{fig.jogo} e \ref{fig.ficha} mostram trechos da mesma tela, numa partida no estilo espada e feitiçaria: a narração, com as atualizações de estado aprovadas, e a ficha do personagem.
+A interface tem tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. As Figuras \ref{fig.jogo} e \ref{fig.ficha} mostram trechos da mesma tela, numa partida no estilo espada e feitiçaria, ainda com o Agente v1: uma ação, a narração e a atualização de estado aprovada, e a ficha do personagem.
 
 \begin{figure}[H]
 	\centering
-	\caption{Tela de jogo: narração e atualizações de estado aprovadas (recorte).}
-	\includegraphics[width=\textwidth]{figuras/tela_narracao.png}
+	\caption{Tela de jogo com o Agente v1: ação, narração e atualização de estado aprovada (recorte; transcrição no texto).}
+	\includegraphics[width=\textwidth]{figuras/tela_narracao_recorte.png}
 	\caption*{Fonte: elaborado pelos autores.}
 	\label{fig.jogo}
 \end{figure}
+
+Transcrito, o recorte da Figura \ref{fig.jogo} traz a ação do jogador (``quero rolar um dado para tentar convidar um dos piratas a se juntar ao meu grupo''), o começo da narração (``Você decide tentar convidar um dos piratas a se juntar ao seu grupo. Você se aproxima de um dos piratas de sombras e começa a falar [...]'') e a linha de estado (``[estado atualizado: reputacao\_social -> -5 (convencer um pirata a se juntar ao seu grupo)]''). O convite custou reputação: é uma das punições indevidas em ações neutras que a Seção 5.6 mede e que o Agente v2 eliminou.
 
 \begin{figure}[H]
 	\centering
