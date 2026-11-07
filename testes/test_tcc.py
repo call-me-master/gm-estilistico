@@ -383,12 +383,18 @@ class TestCorrecoesERodadas13e14(unittest.TestCase):
 
     def test_partidas_longas_por_agente(self) -> None:  # Tabela 13
         colunas = {"V2-R13": longas("rodada13", "v2"), "V3-R13": longas("rodada13", "v3"),
-                   "V4-R14": longas("rodada14", "v4"), "V4-R14b": longas("rodada14b", "v4")}
+                   "V4-R14": longas("rodada14", "v4"), "V4-R14b": longas("rodada14b", "v4"),
+                   "V4-R14c": longas("rodada14c", "v4"), "V4-R14d": longas("rodada14d", "v4"),
+                   "V4-R15": longas("rodada15", "v4")}
         esperado = {  # desfecho, reencontros, estranho, fora, novo, pergunta, nome, fala, punidas, reescritos, latência
             "V2-R13": ("13/52", 31, 0, 17, "28/48", 8, 13, 2, 2, 31, 5.9),
             "V3-R13": ("17/52", 71, 0, 43, "19/48", 11, 7, 2, 1, 35, 6.8),
             "V4-R14": ("24/52", 63, 0, 21, "40/48", 49, 0, 0, 1, 29, 6.9),
             "V4-R14b": ("16/52", 113, 3, 51, "40/48", 26, 1, 0, 3, 51, 7.5),
+            # colunas acrescentadas na versão reduzida do texto (07/11/2026): o que a Seção 5.8 e a 5.9 citavam em prosa
+            "V4-R14c": ("23/52", 102, 1, 52, "40/48", 21, 0, 0, 0, 34, 7.6),
+            "V4-R14d": ("17/52", 95, 0, 37, "44/48", 22, 0, 1, 0, 28, 7.1),
+            "V4-R15": ("18/52", 88, 1, 39, "42/48", 20, 1, 0, 0, 36, 7.9),
         }
         for coluna, partidas in colunas.items():
             h, c = historia(partidas), conducao(partidas)
@@ -688,8 +694,12 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "Em 108 das 652 ações que o léxico reconhece como comuns",
                        "As reescritas caíram de 162 para 54 em 650 turnos",
                        "a Vida mudou 1 vez em 320 turnos e a Sanidade, 3 vezes em 160",
-                       "Desfecho cita o objetivo do personagem (três etapas finais) & 13/52 & 17/52 & 24/52 & 16/52",
-                       "Alguém reaparece fora do lugar onde ficou & 17 & 43 & 21 & 51",
+                       "Desfecho cita o objetivo do personagem (três etapas finais) & 13/52 & 17/52 & 24/52 & 16/52 & 23/52 & 17/52 & 18/52",
+                       "Alguém reaparece fora do lugar onde ficou & 17 & 43 & 21 & 51 & 52 & 37 & 39",
+                       "Jogador repete a ação: turnos em que algo novo acontece & 28/48 & 19/48 & 40/48 & 40/48 & 40/48 & 44/48 & 42/48",
+                       "Cena termina em pergunta & 8/160 & 11/160 & 49/160 & 26/160 & 21/160 & 22/160 & 20/160",
+                       "Partidas em que o jogador cooperativo foi punido & 2/4 & 1/4 & 1/4 & 3/4 & 0/4 & 0/4 & 0/4",
+                       "Turnos reescritos & 31/160 & 35/160 & 29/160 & 51/160 & 34/160 & 28/160 & 36/160",
                        "os turnos reescritos foram 34 e 28 em 160",
                        "o v4 acertou 78 de 80 turnos, contra 10 de 80 no v2",
                        "``Quantas balas eu tenho?'' respondida pela ficha (T1, T7) & 20/20 & 0/20",
@@ -701,7 +711,7 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "o conserto da regra entrou em 14 de 25, contra 8 de 50",
                        "10 dos 14 da Rodada 15 já mostravam", "contra 3 dos 8 das Rodadas 14c e 14d",
                        "21 de 25 turnos na Rodada 15 e em 45 de 50 nas Rodadas 14c e 14d ($p = 0{,}47$)",
-                       "112 de 120 decisões avulsas certas, contra 93 de 120 no v1",
+                       "Decisões avulsas certas & 112/120 & 93/120",
                        "em 119 dos 325 turnos curtos (78 das 120 decisões avulsas, contra 29 no terror na Rodada 15)",
                        "o modelo puniu 6 de 30", "o conserto da regra entrou em 8 dos 25 turnos hostis; na releitura, 5",
                        "as 18 sondas próprias foram lembradas (14 só pelo modelo)", "voltou em 7 de 12 sondas cruzadas",
@@ -720,8 +730,6 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "de 16 a 24 s nos roteiros curtos e 28,5 s nas partidas longas, contra 3 a 6 s e 7,8 s",
                        "deixou passar 21 das 240 narrações", "o protótipo acertou 76 em 80, contra 11 em 80",
                        "transgressão em 3 das 4, e a regra desfez as 3",
-                       "Algo novo aconteceu em 42 de 48 turnos de ação repetida (84 de 96",
-                       "numa pergunta em 20 de 160 turnos (43 de 320)",
                        "As pessoas fora do lugar foram 39: 11",
                        "restam 18, contra 33 e 19"):
             self.assertIn(trecho, self.texto)

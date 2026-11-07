@@ -230,6 +230,9 @@ def tabela(corpo: str, refs, quadro: bool = False) -> str:
     w[-1] = total - sum(w[:-1])
     alinh = ["left" if (x == "l" or x.startswith("p")) else "center" for x in re.findall(r"[pC]\{[^}]*\}|[lcr]", spec)]
     cab = [i for i, (b, _) in enumerate(linhas) if b == 0]
+    # quadro ou tabela longa: pode continuar na página seguinte, com o cabeçalho repetido,
+    # em vez de saltar inteira e deixar a página anterior em branco
+    longa = len(" ".join(miolo.split())) > (1000 if quadro else 3000)  # quadro (texto) parte mais cedo
     out = [f'<w:tbl><w:tblPr><w:tblW w:w="{total}" w:type="dxa"/><w:jc w:val="center"/><w:tblLayout w:type="fixed"/>'
            '<w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'
            + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>"]
@@ -251,7 +254,8 @@ def tabela(corpo: str, refs, quadro: bool = False) -> str:
             jc = "center" if b == 0 or span > 1 else alinh[col]
             fmt_runs = "".join(run(x, f | ({"b"} if b == 0 else set()), 20) for x, f in inline(c, refs))
             # todas as linhas menos a última "seguram" a seguinte: a tabela não se parte entre duas páginas
-            segura = "<w:keepNext/>" if i < len(linhas) - 1 else ""
+            # (na tabela longa, só o cabeçalho segura a primeira linha; o resto pode seguir na página seguinte)
+            segura = "<w:keepNext/>" if i < len(linhas) - 1 and (not longa or i <= cab[-1]) else ""
             p = f'<w:p><w:pPr>{segura}<w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="{jc}"/></w:pPr>{fmt_runs}</w:p>'
             tr.append(f'<w:tc><w:tcPr><w:tcW w:w="{larg}" w:type="dxa"/>' + (f'<w:gridSpan w:val="{span}"/>' if span > 1 else "")
                       + f'<w:tcBorders>{bordas}</w:tcBorders><w:vAlign w:val="center"/></w:tcPr>{p}</w:tc>')
