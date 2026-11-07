@@ -59,6 +59,8 @@ AUTORES = {
     "lovecraft1928": ("Lovecraft", "Lovecraft", 1928),
     "lovecraft1926": ("Lovecraft", "Lovecraft", 1926),
     "brasil1998": ("Brasil", "Brasil", 1998),
+    "cnpq2026": ("Conselho Nacional de Desenvolvimento Científico e Tecnológico",
+                 "Conselho Nacional de Desenvolvimento Científico e Tecnológico", 2026),
 }
 CITADAS = set()
 
@@ -67,6 +69,7 @@ REFERENCIAS = {
     "brasil1998": "BRASIL. **Lei n.º 9.610, de 19 de fevereiro de 1998**. Altera, atualiza e consolida a legislação sobre direitos autorais e dá outras providências. Diário Oficial da União, Brasília, DF, 1998. Disponível em: https://www.planalto.gov.br/ccivil_03/leis/l9610.htm. Acesso em: 1 out. 2026.",
     "campbell1949": "CAMPBELL, Joseph. **The Hero with a Thousand Faces**. New York: Pantheon Books, 1949.",
     "chen2025": "CHEN, Bowei. Optimization Strategies for Role-Playing Games Based on Large Language Models. In: INTERNATIONAL CONFERENCE ON DATA SCIENCE AND ENGINEERING, 2., 2025. **Proceedings of the 2nd International Conference on Data Science and Engineering (ICDSE 2025)**. [S. l.]: SciTePress, 2025. v. 1, p. 632-637. DOI: 10.5220/0013703100004670. Disponível em: https://www.scitepress.org/PublishedPapers/2025/137031/. Acesso em: 18 out. 2026.",
+    "cnpq2026": "CONSELHO NACIONAL DE DESENVOLVIMENTO CIENTÍFICO E TECNOLÓGICO. **Diretrizes de integridade na pesquisa apoiada pelo CNPq**. Brasília, DF: CNPq, 2026. Disponível em: https://www.gov.br/cnpq/pt-br/composicao/comissao-de-integridade/diretrizes. Acesso em: 7 nov. 2026.",
     "dettmers2023": "DETTMERS, Tim et al. QLoRA: Efficient Finetuning of Quantized LLMs. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS, 36., 2023. **Proceedings** [...]. NeurIPS 2023, 2023. Disponível em: https://arxiv.org/abs/2305.14314. Acesso em: 1 out. 2026.",
     "fisher1922": "FISHER, Ronald A. On the Interpretation of χ² from Contingency Tables, and the Calculation of P. **Journal of the Royal Statistical Society**, v. 85, n. 1, p. 87-94, 1922.",
     "gallotta2024": "GALLOTTA, Roberto et al. **Large Language Models and Games**: A Survey and Roadmap. arXiv preprint arXiv:2402.18659, 2024. Disponível em: https://arxiv.org/abs/2402.18659. Acesso em: 28 out. 2025.",
