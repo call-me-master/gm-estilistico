@@ -5,15 +5,24 @@ Gera o TCC em .docx a partir das partes em tcc/partes/*.tex, usando o modelo da 
     python tcc/gerar_docx.py        (a partir da pasta do projeto)
 
 O que faz, nesta ordem:
-  1. roda os testes do projeto e põe o número atual de testes no texto (marca NUMERODETESTES);
+  1. roda os testes do projeto e põe os números atuais de testes no texto (marcas NUMTOTALTESTES,
+     NUMERODETESTES e NUMPULADOS);
   2. junta as partes num main.tex (só para conferência; o Word não precisa de LaTeX);
-  3. converte o texto, as tabelas, as figuras, as citações (ABNT) e o glossário para o .docx.
+  3. onde houver o LibreOffice e o pypdf, pagina o documento para achar os quadros que passam de uma página
+     (paginar()) e guarda os cortes em cortes_dos_quadros.json; sem eles, usa os cortes guardados e avisa se o
+     texto mudou desde a última medição;
+  4. converte o texto, as tabelas, as figuras, as citações (ABNT) e o glossário para o .docx; o quadro que continua
+     na página seguinte repete o número, o título e o cabeçalho, com "(continua)", "(continuação)" e "(conclusão)".
 
 As partes usam um subconjunto pequeno de LaTeX: \\section, \\subsection, \\textbf, \\textit, \\texttt,
 \\cite{chave}, \\citeonline{chave}, \\ref{rótulo}, tabelas com \\toprule/\\midrule/\\bottomrule e figuras
 com \\includegraphics. Para mudar um número ou um parágrafo, edite a parte e rode de novo.
 A Figura 1 é desenhada por gerar_figura1.py (precisa do matplotlib; a imagem pronta já vem em figuras/).
 """
+import contextlib
+import hashlib
+import io
+import json
 import os
 import re
 import shutil
@@ -61,12 +70,16 @@ AUTORES = {
     "brasil1998": ("Brasil", "Brasil", 1998),
     "cnpq2026": ("Conselho Nacional de Desenvolvimento Científico e Tecnológico",
                  "Conselho Nacional de Desenvolvimento Científico e Tecnológico", 2026),
+    "brasil2026": ("Brasil", "Brasil", 2026),
+    "wasserstein2016": ("Wasserstein; Lazar", "Wasserstein e Lazar", 2016),
 }
 CITADAS = set()
 
 # Referências em ABNT (NBR 6023). Negrito marcado com **...**.
 REFERENCIAS = {
     "brasil1998": "BRASIL. **Lei n.º 9.610, de 19 de fevereiro de 1998**. Altera, atualiza e consolida a legislação sobre direitos autorais e dá outras providências. Diário Oficial da União, Brasília, DF, 1998. Disponível em: https://www.planalto.gov.br/ccivil_03/leis/l9610.htm. Acesso em: 1 out. 2026.",
+    "brasil2026": "BRASIL. Ministério da Ciência, Tecnologia e Inovação. Conselho Nacional de Desenvolvimento Científico e Tecnológico. **Portaria CNPq n.º 2.664, de 6 de março de 2026**. Institui a Política de Integridade na Atividade Científica do CNPq. Diário Oficial da União: seção 1, Brasília, DF, n. 47, p. 4, 11 mar. 2026. Disponível em: https://www.in.gov.br/web/dou/-/portaria-cnpq-n-2.664-de-6-de-marco-de-2026-691779232. Acesso em: 9 nov. 2026.",
+    "wasserstein2016": "WASSERSTEIN, Ronald L.; LAZAR, Nicole A. The ASA's Statement on p-Values: Context, Process, and Purpose. **The American Statistician**, v. 70, n. 2, p. 129-133, 2016. DOI: 10.1080/00031305.2016.1154108.",
     "campbell1949": "CAMPBELL, Joseph. **The Hero with a Thousand Faces**. New York: Pantheon Books, 1949.",
     "chen2025": "CHEN, Bowei. Optimization Strategies for Role-Playing Games Based on Large Language Models. In: INTERNATIONAL CONFERENCE ON DATA SCIENCE AND ENGINEERING, 2., 2025. **Proceedings of the 2nd International Conference on Data Science and Engineering (ICDSE 2025)**. [S. l.]: SciTePress, 2025. v. 1, p. 632-637. DOI: 10.5220/0013703100004670. Disponível em: https://www.scitepress.org/PublishedPapers/2025/137031/. Acesso em: 18 out. 2026.",
     "cnpq2026": "CONSELHO NACIONAL DE DESENVOLVIMENTO CIENTÍFICO E TECNOLÓGICO. **Diretrizes de integridade na pesquisa apoiada pelo CNPq**. Brasília, DF: CNPq, 2026. Disponível em: https://www.gov.br/cnpq/pt-br/composicao/comissao-de-integridade/diretrizes. Acesso em: 7 nov. 2026.",
@@ -191,9 +204,46 @@ def titulo(t: str, centro=False) -> str:
     return par(run(t, {"b"}), jc="center" if centro else "left", primeira=0, keep=True)
 
 
-def legenda(tipo: str, n: int, t: str, refs) -> str:
+def legenda(tipo: str, n: int, t: str, refs, nova_pagina: bool = False) -> str:
     corpo = run(f"{tipo} {n} – ") + "".join(run(x, f) for x, f in inline(t, refs))
-    return par(corpo, jc="center", primeira=0, keep=True)
+    if not nova_pagina:
+        return par(corpo, jc="center", primeira=0, keep=True)
+    # continuação de um quadro ou tabela: o título se repete no alto da página seguinte
+    return f'<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/>{ESP}<w:jc w:val="center"/></w:pPr>{corpo}</w:p>'
+
+
+def indicacao(t: str) -> str:
+    """'(continua)', '(continuação)' ou '(conclusão)', à direita, logo acima do cabeçalho repetido."""
+    return (f'<w:p><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60" w:line="240" w:lineRule="auto"/>'
+            f'<w:jc w:val="right"/></w:pPr>{run(t, frozenset(), 20)}</w:p>')
+
+
+# ------------------------------------------------- continuação de quadros ---
+# Quadro ou tabela que ocupa mais de uma página (anotação 12 da revisão de 09/11/2026): cada página repete o
+# número, o título e o cabeçalho, com "(continua)", "(continuação)" ou "(conclusão)", e a fonte vem no fim.
+# Os cortes (índice, no corpo da tabela, da primeira linha de cada parte nova) dependem da paginação: paginar()
+# gera o .docx com marcadores, pagina com o LibreOffice, lê em que página caiu cada linha e repete até os
+# cortes pararem de mudar. O resultado fica em cortes_dos_quadros.json, usado onde o LibreOffice não existe.
+CORTES_ARQ = os.path.join(BASE, "cortes_dos_quadros.json")
+CORTES: dict = {}       # rótulo -> cortes, do arquivo que está sendo gerado
+SONDAS = False          # só em paginar(): marca cada linha e o fim de cada parte que continua
+FOLGA_PT = 24           # sobra mínima até a margem inferior no fim de uma parte (o Word pagina um pouco diferente)
+_id_marca = [0]
+
+
+def apelido(rotulo: str) -> str:
+    # só letras e dígitos: o LibreOffice codifica os outros sinais no nome do destino ("_" vira "5F")
+    return re.sub(r"[^A-Za-z0-9]", "", rotulo)
+
+
+def marcador(nome: str) -> str:
+    _id_marca[0] += 1
+    return f'<w:bookmarkStart w:id="{_id_marca[0]}" w:name="{nome}"/><w:bookmarkEnd w:id="{_id_marca[0]}"/>'
+
+
+def sonda_do_fim(rotulo: str, parte: int) -> str:
+    return (f'<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>'
+            f'{marcador(f"Fim{apelido(rotulo)}P{parte}")}</w:p>')
 
 
 def fonte(t: str, refs) -> str:
@@ -201,7 +251,8 @@ def fonte(t: str, refs) -> str:
 
 
 # --------------------------------------------------------------- tabelas ---
-def tabela(corpo: str, refs, quadro: bool = False) -> str:
+def tabela(corpo: str, refs, quadro: bool = False, faixa: tuple = (0, None), rotulo: str = "") -> str:
+    """faixa: as linhas do corpo desta parte (o cabeçalho vem em todas as partes)."""
     spec = re.search(r"\\begin\{tabular\}\{(.*?)\}\s*\n", corpo).group(1)
     # C{2cm} = coluna de largura fixa com o texto centralizado (\newcolumntype no preâmbulo)
     larguras_cm = [float(x) for x in re.findall(r"[pC]\{([\d.]+)cm\}", spec)]
@@ -236,7 +287,10 @@ def tabela(corpo: str, refs, quadro: bool = False) -> str:
     out = [f'<w:tbl><w:tblPr><w:tblW w:w="{total}" w:type="dxa"/><w:jc w:val="center"/><w:tblLayout w:type="fixed"/>'
            '<w:tblCellMar><w:left w:w="70" w:type="dxa"/><w:right w:w="70" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'
            + "".join(f'<w:gridCol w:w="{x}"/>' for x in w) + "</w:tblGrid>"]
-    for i, (b, cels) in enumerate(linhas):
+    do_corpo = [i for i, (b, _) in enumerate(linhas) if b == 1]
+    escolhidas = cab + do_corpo[faixa[0]:faixa[1]]
+    for pos, i in enumerate(escolhidas):
+        b, cels = linhas[i]
         tr = ['<w:tr><w:trPr><w:cantSplit/>' + ('<w:tblHeader/>' if b == 0 else "") + '</w:trPr>']
         col = 0
         for span, c in cels:
@@ -253,9 +307,11 @@ def tabela(corpo: str, refs, quadro: bool = False) -> str:
                 bordas += '<w:bottom w:val="single" w:sz="8" w:space="0" w:color="000000"/>'
             jc = "center" if b == 0 or span > 1 else alinh[col]
             fmt_runs = "".join(run(x, f | ({"b"} if b == 0 else set()), 20) for x, f in inline(c, refs))
+            if SONDAS and b == 1 and col == 0:
+                fmt_runs = marcador(f"Sonda{apelido(rotulo)}L{do_corpo.index(i)}") + fmt_runs
             # todas as linhas menos a última "seguram" a seguinte: a tabela não se parte entre duas páginas
             # (na tabela longa, só o cabeçalho segura a primeira linha; o resto pode seguir na página seguinte)
-            segura = "<w:keepNext/>" if i < len(linhas) - 1 and (not longa or i <= cab[-1]) else ""
+            segura = "<w:keepNext/>" if pos < len(escolhidas) - 1 and (not longa or i <= cab[-1]) else ""
             p = f'<w:p><w:pPr>{segura}<w:spacing w:before="40" w:after="40" w:line="240" w:lineRule="auto"/><w:jc w:val="{jc}"/></w:pPr>{fmt_runs}</w:p>'
             tr.append(f'<w:tc><w:tcPr><w:tcW w:w="{larg}" w:type="dxa"/>' + (f'<w:gridSpan w:val="{span}"/>' if span > 1 else "")
                       + f'<w:tcBorders>{bordas}</w:tcBorders><w:vAlign w:val="center"/></w:tcPr>{p}</w:tc>')
@@ -323,8 +379,20 @@ def converter_corpo(tex: str) -> str:
                 ntab += 1
             cap = re.search(r"\\caption\{(.*?)\}\s*\n", parte).group(1)
             fon = re.search(r"\\caption\*\{(.*)\}\s*$", parte, re.M).group(1)
-            xml += [legenda("Quadro" if quadro else "Tabela", nquad if quadro else ntab, cap, refs),
-                    tabela(parte, refs, quadro), fonte(fon, refs)]
+            rotulo = re.search(r"\\label\{([^}]*)\}", parte).group(1)
+            tipo, num = ("Quadro", nquad) if quadro else ("Tabela", ntab)
+            # corte 0: o quadro começa na página seguinte; os outros cortes abrem as continuações
+            cortes = [c for c in CORTES.get(rotulo, []) if c > 0]
+            limites = [0] + cortes + [None]
+            for k in range(len(limites) - 1):
+                ini, fim = limites[k], limites[k + 1]
+                xml.append(legenda(tipo, num, cap, refs, nova_pagina=k > 0 or 0 in CORTES.get(rotulo, [])))
+                if cortes:
+                    xml.append(indicacao("(continua)" if k == 0 else "(conclusão)" if fim is None else "(continuação)"))
+                xml.append(tabela(parte, refs, quadro, faixa=(ini, fim), rotulo=rotulo))
+                if SONDAS and fim is not None:
+                    xml.append(sonda_do_fim(rotulo, k))
+            xml.append(fonte(fon, refs))
             continue
         if parte.startswith(r"\begin{figure}"):
             nfig += 1
@@ -366,7 +434,8 @@ def pos_textual(tex: str, refs) -> str:
     for k in sorted(CITADAS, key=lambda k: REFERENCIAS[k].upper()):
         partes = re.split(r"\*\*(.*?)\*\*", REFERENCIAS[k])
         rs = "".join(run(p, {"b"} if i % 2 else set()) for i, p in enumerate(partes) if p)
-        xml.append(f'<w:p><w:pPr><w:spacing w:before="0" w:after="240" w:line="240" w:lineRule="auto"/><w:jc w:val="left"/></w:pPr>{rs}</w:p>')
+        # keepLines: a referência não se divide entre duas páginas (o endereço e o acesso ficam com o resto)
+        xml.append(f'<w:p><w:pPr><w:keepLines/><w:spacing w:before="0" w:after="240" w:line="240" w:lineRule="auto"/><w:jc w:val="left"/></w:pPr>{rs}</w:p>')
     xml += [vazio(), titulo("GLOSSÁRIO", centro=True)]
     for nome, desc in sorted(GLOSSARIO, key=lambda x: x[0]):
         rs = run(nome, {"b"}) + run(": ") + "".join(run(x, f) for x, f in inline(desc, refs))
@@ -410,9 +479,11 @@ def montar_tex() -> str:
     pasta = os.path.join(BASE, "partes")
     tex = "".join(open(os.path.join(pasta, nome), encoding="utf-8").read() for nome in sorted(os.listdir(pasta))
                   if nome.endswith(".tex"))
-    if tex.count("NUMERODETESTES") != 1:
-        raise SystemExit("a marca NUMERODETESTES deve aparecer uma vez nas partes")
-    tex = tex.replace("NUMERODETESTES", str(executados))
+    for marca, valor in (("NUMERODETESTES", executados), ("NUMTOTALTESTES", int(achado.group(1))),
+                         ("NUMPULADOS", int(achado.group(1)) - executados)):
+        if tex.count(marca) != 1:
+            raise SystemExit(f"a marca {marca} deve aparecer uma vez nas partes")
+        tex = tex.replace(marca, str(valor))
     open(TEX, "w", encoding="utf-8").write(tex)
     print(f"main.tex montado ({executados} testes passando; {achado.group(1)} no total, os outros pulados)")
     return tex
@@ -443,10 +514,103 @@ def para_o_template(tex: str) -> str:
     return tex
 
 
+def _destinos(pdf: str) -> dict:
+    """Marcadores exportados como destinos do PDF: nome -> (página, altura do ponto na página, em pt)."""
+    from pypdf import PdfReader
+
+    leitor = PdfReader(pdf)
+    return {str(nome).lstrip("/"): (leitor.get_destination_page_number(d), float(d.top) if d.top is not None else None)
+            for nome, d in leitor.named_destinations.items()}
+
+
+def _recortar(cortes: dict, destinos: dict, rotulos: list, base_pt: float) -> dict:
+    """
+    Uma mudança por volta, no primeiro quadro (na ordem do texto) que ainda precisa dela: a parte que passou de uma
+    página termina antes da primeira linha que caiu na página seguinte, e a parte que continua sem folga até a
+    margem inferior cede a última linha. Os quadros seguintes só são medidos depois que os anteriores param de mudar.
+    """
+    linhas: dict = {}
+    for nome, (pagina, y) in destinos.items():
+        m = re.match(r"Sonda(.+)L(\d+)$", nome)
+        if m:
+            linhas.setdefault(m.group(1), {})[int(m.group(2))] = (pagina, y or 0.0)
+    por_apelido = {apelido(r): r for r in rotulos}
+    novos = {r: list(c) for r, c in cortes.items()}
+    for ap, pos in sorted(linhas.items(), key=lambda kv: (kv[1][0][0], -kv[1][0][1])):
+        rotulo, n = por_apelido[ap], max(pos) + 1
+        atuais = sorted(cortes.get(rotulo, []))
+        limites = [0] + [c for c in atuais if c > 0] + [n]
+        for k in range(len(limites) - 1):
+            ini, fim = limites[k], limites[k + 1]
+            vaza = next((j for j in range(ini + 1, fim) if pos[j][0] != pos[ini][0]), None)
+            pagina, y = destinos.get(f"Fim{ap}P{k}", (None, None))
+            if vaza is not None and k == 0 and vaza < 3 and 0 not in atuais:
+                # só uma ou duas linhas caberiam no pé da página: o quadro começa na página seguinte (corte 0)
+                novos[rotulo] = [0]
+                return novos
+            if vaza is not None:
+                troca = vaza
+            elif fim < n and (pagina != pos[ini][0] or y is None or y - base_pt < FOLGA_PT) and fim - 1 > ini:
+                troca = fim - 1
+            else:
+                continue
+            novos[rotulo] = sorted((set(atuais) - {fim}) | {troca})
+            return novos
+    return novos
+
+
+def paginar(tex: str, nome: str) -> dict:
+    """Os cortes de cada quadro ou tabela que passa de uma página, na paginação do LibreOffice."""
+    global CORTES, SONDAS
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    pasta = tempfile.mkdtemp(prefix="tcc_paginas_")
+    docx = os.path.join(pasta, nome)
+    rotulos = re.findall(r"\\label\{([^}]*)\}", tex)
+    cortes: dict = {}
+    try:
+        for _ in range(80):
+            CORTES, SONDAS = cortes, True
+            with contextlib.redirect_stdout(io.StringIO()):
+                gerar(tex, docx)
+            with zipfile.ZipFile(docx) as z:
+                base_pt = int(re.search(r'<w:pgMar [^>]*w:bottom="(\d+)"', z.read("word/document.xml").decode()).group(1)) / 20
+            subprocess.run([exe, "--headless", "--convert-to", 'pdf:writer_pdf_Export:{"ExportBookmarksToPDFDestination":'
+                            '{"type":"boolean","value":"true"}}', "--outdir", pasta, docx], check=True, capture_output=True)
+            novos = _recortar(cortes, _destinos(os.path.splitext(docx)[0] + ".pdf"), rotulos, base_pt)
+            if novos == cortes:
+                return cortes
+            cortes = novos
+        raise SystemExit("a paginação dos quadros não se estabilizou")
+    finally:
+        CORTES, SONDAS = {}, False
+        shutil.rmtree(pasta, ignore_errors=True)
+
+
 def main():
+    global CORTES
     tex = montar_tex()
-    gerar(tex, SAIDA)
-    gerar(para_o_template(tex), SAIDA_TEMPLATE)
+    salvos = json.load(open(CORTES_ARQ, encoding="utf-8")) if os.path.exists(CORTES_ARQ) else {}
+    try:
+        import pypdf  # noqa: F401
+        mede = bool(shutil.which("soffice") or shutil.which("libreoffice"))
+    except ImportError:
+        mede = False
+    gerador = open(os.path.abspath(__file__), encoding="utf-8").read()
+    for t, saida in ((tex, SAIDA), (para_o_template(tex), SAIDA_TEMPLATE)):
+        nome = os.path.basename(saida)
+        impressao = hashlib.sha256((t + gerador).encode("utf-8")).hexdigest()[:16]
+        if mede:
+            salvos[nome] = {"texto": impressao, "cortes": paginar(t, nome)}
+        elif salvos.get(nome, {}).get("texto") != impressao:
+            print(f"[aviso] {nome}: sem o LibreOffice e o pypdf, os cortes dos quadros que continuam na página seguinte "
+                  "vêm de cortes_dos_quadros.json, medidos para outro texto; confira essas páginas")
+        CORTES = salvos.get(nome, {}).get("cortes", {})
+        gerar(t, saida)
+        print("   continuações:", CORTES or "nenhuma")
+    CORTES = {}
+    if mede:
+        with open(CORTES_ARQ, "w", encoding="utf-8") as f:
+            json.dump(salvos, f, ensure_ascii=False, indent=2)
 
 
 def gerar(tex: str, saida: str):

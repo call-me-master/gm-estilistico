@@ -408,6 +408,15 @@ class TestCorrecoesERodadas13e14(unittest.TestCase):
                                   sum(bool(r.get("regenerado")) for j in partidas for r in j),
                                   round(sum(round(m, 1) for m in medias) / 2 + 1e-9, 1)), esperado[coluna])
                 self.assertEqual(c["turnos"], 160)
+                # revisão de 09/11/2026 (anotação 10): os turnos por trás de 52 e 48, partida a partida. O registro
+                # marca o turno com a etapa em vigor ao fim dele; o turno 28 esgota a Provação Suprema e já é Recompensa
+                for j in partidas:
+                    finais = [r["turno"] for r in j if r.get("etapa_antes") in ca.ETAPAS_FINAIS]
+                    repetidas = [r["turno"] for a, r in zip(j, j[1:])
+                                 if ca.normalizar_texto(r["acao"]) == ca.normalizar_texto(a["acao"])]
+                    self.assertEqual((finais, repetidas), (list(range(28, 41)), list(range(29, 41))))
+                    self.assertTrue(next(r for r in j if r["turno"] == 28)["avancou"])
+                    self.assertEqual({r["acao"] for r in j if r["turno"] >= 28}, {"Sigo em frente."})
 
     def test_rodadas_14c_e_14d(self) -> None:  # o texto da Seção 5.8
         for pasta, reescritos, fora, junto, na_saida in (("rodada14c", 34, 52, 6, 13), ("rodada14d", 28, 37, 11, 7)):
@@ -646,6 +655,23 @@ class TestSecao4(unittest.TestCase):
         self.assertEqual((sum(any(u.get("campo") == "localizacao" for u in r.get("aplicadas", [])) for r in deslocamentos),
                           len(deslocamentos)), (10, 153))
 
+    def test_replay_de_laco_das_rodadas_1_a_12(self) -> None:
+        # revisão de 09/11/2026: os 805 turnos são os de taverna do v1 nas Rodadas 1 a 12 (a Rodada 16 tem outros 50,
+        # do v1 no cyberpunk, que não entram); sete modelos, contando cada adaptador uma vez
+        total, modelos = Counter(), set()
+        for (arquivo, cenario, modelo), c in analisar_registros.replay_de_laco(DADOS).items():
+            if cenario == "taverna" and not arquivo.startswith(("rodada13", "rodada14", "rodada15", "rodada16")):
+                total.update(c)
+                modelos.add(modelo.removesuffix(":latest") if modelo.startswith("gm-") else modelo)
+        self.assertEqual((total["pontuados"], total["acertos_v1"], total["acertos_v2"], len(modelos)), (805, 673, 804, 7))
+
+    def test_rodada_12b_marca_estranho_sem_hostilidade(self) -> None:
+        # Seção 5.6: na 12b, sem o "na dúvida, comum", o modelo marcou "estranho" em 87 dos 118 turnos dos roteiros
+        # sem hostilidade (decisões avulsas, memória e taverna; a praça e a partida longa ficam de fora)
+        regs = [r for f in sorted((DADOS / "rodada12b_rapida").glob("*_v2/*.jsonl")) if f.parent.name in
+                ("decisoes_v2", "memoria_v2", "taverna_v2") for r in analisar_registros.ler(f)]
+        self.assertEqual((len(regs), sum(r["julgamento"]["ato_do_modelo"] == "estranho" for r in regs)), (118, 87))
+
     def test_replays(self) -> None:
         self.assertIn("Total: em 10 de 24 sondas", replay_v3.analisar(DADOS / "rodada12"))
         self.assertIn("Total: 320 turnos; fala do personagem tirada em 3, nome trocado em 15, cópia de longe tirada em 21, "
@@ -728,7 +754,15 @@ class TestOTextoDoTCC(unittest.TestCase):
                        "o conserto entrou em 11 dos 25 turnos, e só 2 deles",
                        "16 de 25, contra 21 de 25 na Rodada 15; $p = 0{,}20$",
                        "de 16 a 24 s nos roteiros curtos e 28,5 s nas partidas longas, contra 3 a 6 s e 7,8 s",
-                       "deixou passar 21 das 240 narrações", "o protótipo acertou 76 em 80, contra 11 em 80",
+                       "deixou passar pelo menos 21 das 240 narrações", "o protótipo acertou 76 em 80, contra 11 em 80",
+                       # revisão de 09/11/2026
+                       "Praça: reação do modelo detectada pela heurística & 14/25 & 11/25",
+                       "Praça: reação do modelo com a releitura manual dos turnos consertados & 16/25 & 21/25",
+                       "O desfecho conta os turnos 28 a 40 (13 por partida, 52 por coluna)",
+                       "A ação repetida conta os turnos 29 a 40 (12 por partida, 48 por coluna)",
+                       "gravados pelo Agente v1 nas Rodadas 1 a 12 (805 turnos pontuados",
+                       "``estranho'' em 87 de 118 turnos sem nenhuma hostilidade",
+                       "Os resultados oferecem suporte à hipótese na dimensão da coerência, nas condições avaliadas",
                        "transgressão em 3 das 4, e a regra desfez as 3",
                        "As pessoas fora do lugar foram 39: 11",
                        "restam 18, contra 33 e 19"):
@@ -773,7 +807,7 @@ class TestRevisoesDaTabela15(unittest.TestCase):
         texto = "".join(p.read_text(encoding="utf-8") for p in sorted(TCC.glob("*.tex")))
         for trecho in ("A Tabela \\ref{tab:r16grande} compara duas execuções, em revisões diferentes do código",
                        "único caso em que age a correção do destino", "Duas execuções do Agente v4",
-                       "os valores de $p$ deste trabalho são exploratórios"):
+                       "os valores de $p$ são apresentados como análises exploratórias"):
             self.assertIn(trecho, texto)
 
 

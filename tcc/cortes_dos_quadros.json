@@ -1,0 +1,44 @@
+{
+  "TCC_GM_Estilistico.docx": {
+    "texto": "2e77c96675e87ce1",
+    "cortes": {
+      "quad:config": [
+        0
+      ],
+      "quad:criterios": [
+        0,
+        7
+      ],
+      "quad:regras": [
+        10
+      ],
+      "quad:agentes": [
+        0
+      ],
+      "quad:extensoes": [
+        4
+      ]
+    }
+  },
+  "TCC_GM_Estilistico_template.docx": {
+    "texto": "f5597d6e9afa2152",
+    "cortes": {
+      "quad:config": [
+        0
+      ],
+      "quad:criterios": [
+        0,
+        7
+      ],
+      "quad:regras": [
+        10
+      ],
+      "quad:agentes": [
+        0
+      ],
+      "quad:extensoes": [
+        4
+      ]
+    }
+  }
+}

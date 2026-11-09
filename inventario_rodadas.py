@@ -23,11 +23,16 @@ CARIMBO = re.compile(r"(20\d{6})_(\d{4,6})")
 
 
 FORA_DAS_RODADAS = {"piloto": "Piloto (antes da Rodada 1)",
-                    "partida_longa_antes": "Partida longa, primeira execução (Seção 5.5)"}
+                    "partida_longa_antes": "Partida longa, primeira execução (Seção 4.5)"}
+# a rodada rápida do Llama 3 em 05/10 (DIAGNOSTICO_agente_v2.md, item 9) ficou numa pasta sem "_rapida" no nome;
+# sem esta linha, ela entrava na Rodada 12, que somava 2.304 turnos em vez dos 1.940 que o TCC cita
+RAPIDAS_SEM_O_NOME = {"rodada12_llama3": "12 (rápida, Llama 3)"}
 
 
 def rodada_do_caminho(relativo: Path) -> str:
     """'rodada12b_rapida/...' -> '12b (rápida)'; 'rodada1_turnos_...jsonl' -> '1'; os outros, pelo nome."""
+    if relativo.parts[0] in RAPIDAS_SEM_O_NOME:
+        return RAPIDAS_SEM_O_NOME[relativo.parts[0]]
     m = re.match(r"rodada(\d+)([a-z]?)(_rapida)?", relativo.parts[0])
     if m:
         return m.group(1) + m.group(2) + (" (rápida)" if m.group(3) else "")
@@ -36,7 +41,7 @@ def rodada_do_caminho(relativo: Path) -> str:
 
 
 def chave_de_ordem(rodada: str) -> tuple:
-    m = re.match(r"(\d+)([a-z]?)( \(rápida\))?$", rodada)
+    m = re.match(r"(\d+)([a-z]?)( \(rápida(?:, [^)]*)?\))?$", rodada)
     if not m:
         return (-1, 0, "", rodada)
     return (0, int(m.group(1)), m.group(2), m.group(3) or "")
@@ -155,8 +160,10 @@ def main() -> None:
             + ", ".join(f"`{p}`" for p in pastas) + f" | {no_tcc} | {fora or '—'} |")
     linhas += ["", f"Total: {total} turnos gravados em {sum(len(v) for v in grupos.values())} arquivos.", "",
                "As rodadas rápidas não têm número próprio no TCC: as três de 05/10 com o Llama 3.2 "
-               "(12, 12b e 12c, rápidas) são as \"três rodadas rápidas\" da Tabela 8, e a rápida da Rodada 14 é a "
-               "\"rodada rápida feita antes\" citada na seção das Rodadas 13 e 14.", "",
+               "(12, 12b e 12c, rápidas) são as \"três rodadas rápidas\" da Tabela 8; a de 05/10 com o Llama 3 "
+               "(pasta `rodada12_llama3`) não é citada no TCC e tem linha própria, de modo que a linha da Rodada 12 traz "
+               "só a rodada completa, a que o texto cita; a rápida da Rodada 14 é a \"rodada rápida feita antes\" citada na seção das Rodadas 13 e 14.",
+               "",
                "Os scripts que produziram cada rodada estão na pasta do projeto (`avaliar.py`, `autojogar.py`, "
                "`autojogar_mesa.py`, `rodada13.py` a `rodada16.py`); os datasets do ajuste fino, em `finetuning/` "
                "(`dataset_terror.jsonl`, `dataset_fantasia.jsonl` e as partes de validação) e `corpus/estilo.jsonl`; "
