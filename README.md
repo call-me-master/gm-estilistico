@@ -164,7 +164,8 @@ cobertos por 643 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem) e 1 simula a queda da conexão pelo httpx (só onde o httpx está
-instalado); onde não houver, aparecem como `skipped` —
+instalado); onde não houver, aparecem como `skipped` (o resultado de cada teste na última geração do TCC fica em
+`testes/registro_dos_testes.txt`) —
 incluindo uma reprodução de ponta a ponta do exemplo central do
 referencial teórico ("mastigar a pedra"): a reputação cai, a flag
 `julgado` é ativada, e a reação do lojista na interação seguinte reflete

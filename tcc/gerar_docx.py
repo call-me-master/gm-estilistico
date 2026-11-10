@@ -5,8 +5,8 @@ Gera o TCC em .docx a partir das partes em tcc/partes/*.tex, usando o modelo da 
     python tcc/gerar_docx.py        (a partir da pasta do projeto)
 
 O que faz, nesta ordem:
-  1. roda os testes do projeto e põe os números atuais de testes no texto (marcas NUMTOTALTESTES,
-     NUMERODETESTES e NUMPULADOS);
+  1. roda os testes do projeto, grava o resultado de cada um em testes/registro_dos_testes.txt e põe os números
+     dessa execução no texto (marcas NUMTOTALTESTES, NUMERODETESTES e NUMPULADOS);
   2. junta as partes num main.tex (só para conferência; o Word não precisa de LaTeX);
   3. onde houver o LibreOffice e o pypdf, pagina o documento para achar os quadros que passam de uma página
      (paginar()) e guarda os cortes em cortes_dos_quadros.json; sem eles, usa os cortes guardados e avisa se o
@@ -19,11 +19,14 @@ As partes usam um subconjunto pequeno de LaTeX: \\section, \\subsection, \\textb
 com \\includegraphics. Para mudar um número ou um parágrafo, edite a parte e rode de novo.
 A Figura 1 é desenhada por gerar_figura1.py (precisa do matplotlib; a imagem pronta já vem em figuras/).
 """
+import collections
 import contextlib
+import datetime
 import hashlib
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import struct
@@ -445,9 +448,14 @@ def pos_textual(tex: str, refs) -> str:
     intro = ap[ap.index("\n", ap.index("% ---")) :ap.index(r"\begin{verbatim}")]
     intro = re.sub(r"(?m)^\s*%.*$", "", intro).strip()
     verb = ap[ap.index(r"\begin{verbatim}") + 16:ap.index(r"\end{verbatim}")].strip("\n")
-    xml += [vazio(), titulo(tit.replace("–", "–"), centro=True), texto_par(intro, refs)]
-    for linha in verb.split("\n"):
-        xml.append(f'<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="709"/></w:pPr>{run(linha.replace(" ", chr(160)), {"tt"}, 20)}</w:p>')
+    # o apêndice começa em página nova, e o título, a introdução e os dois exemplos ficam juntos (keepNext em
+    # todas as linhas, menos a última): nenhum exemplo se divide entre duas páginas
+    xml += [f'<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/>{ESP}<w:jc w:val="center"/></w:pPr>{run(tit, {"b"})}</w:p>',
+            texto_par(intro, refs, keep=True)]
+    linhas = verb.split("\n")
+    for i, linha in enumerate(linhas):
+        segura = "<w:keepNext/>" if i < len(linhas) - 1 else ""
+        xml.append(f'<w:p><w:pPr>{segura}<w:keepLines/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="709"/></w:pPr>{run(linha.replace(" ", chr(160)), {"tt"}, 20)}</w:p>')
     return "".join(xml)
 
 
@@ -465,7 +473,8 @@ def resumo(tex: str, refs):
 def montar_tex() -> str:
     """Junta as partes e troca NUMERODETESTES pelo número de testes que passam agora."""
     # (PYTHONIOENCODING: no Windows, um print de teste com "→" quebraria na saída capturada; ver gm_estilistico/terminal.py)
-    saida = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "testes"], cwd=PROJETO,
+    inicio = datetime.datetime.now(datetime.timezone.utc)
+    saida = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "testes", "-v"], cwd=PROJETO,
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     achado = re.search(r"Ran (\d+) tests", saida.stderr)
@@ -476,6 +485,20 @@ def montar_tex() -> str:
     # conta só os testes que RODARAM: os da janela (opcionais) e os que pedem programas ausentes são pulados
     pulados = re.search(r"skipped=(\d+)", final)
     executados = int(achado.group(1)) - (int(pulados.group(1)) if pulados else 0)
+    # registro da execução que deu os números do texto (revisão de 10/11/2026: o total precisa corresponder aos
+    # testes efetivamente registrados): um teste por linha, com o resultado e o motivo de cada um que foi pulado
+    linhas = [l for l in saida.stderr.splitlines() if re.search(r" \.\.\. (ok|skipped .*)$", l)]
+    motivos = collections.Counter(re.search(r" \.\.\. skipped '?(.*?)'?$", l).group(1) for l in linhas if " ... skipped" in l)
+    if len(linhas) != int(achado.group(1)):
+        raise SystemExit(f"o registro tem {len(linhas)} linhas de teste, e o unittest diz {achado.group(1)}")
+    with open(os.path.join(PROJETO, "testes", "registro_dos_testes.txt"), "w", encoding="utf-8") as f:
+        f.write(f"Registro da execução dos testes que dá os números do TCC\n"
+                f"executada em {inicio:%Y-%m-%d %H:%M} UTC, Python {platform.python_version()} ({platform.system()}), "
+                f"com: python -m unittest discover -s testes -v\n\n"
+                f"testes: {achado.group(1)}\npassaram: {executados}\npulados: {int(achado.group(1)) - executados}\n")
+        for motivo, n in motivos.most_common():
+            f.write(f"  {n} pulado(s): {motivo}\n")
+        f.write(f"resultado: {final}\n\n" + "\n".join(linhas) + "\n")
     pasta = os.path.join(BASE, "partes")
     tex = "".join(open(os.path.join(pasta, nome), encoding="utf-8").read() for nome in sorted(os.listdir(pasta))
                   if nome.endswith(".tex"))
