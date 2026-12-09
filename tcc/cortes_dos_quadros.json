@@ -1,37 +1,41 @@
 {
   "TCC_GM_Estilistico.docx": {
-    "texto": "73df0e9fcb6872b6",
+    "texto": "923ef3537c372359",
     "cortes": {
+      "quad:relacionados": [
+        4
+      ],
       "quad:criterios": [
-        0,
-        7
+        6
       ],
       "quad:regras": [
-        10
-      ],
-      "quad:agentes": [
-        0
+        7
       ],
       "quad:extensoes": [
         4
+      ],
+      "quad:correcoes": [
+        0
       ]
     }
   },
   "TCC_GM_Estilistico_template.docx": {
-    "texto": "a83fc092dfc36610",
+    "texto": "9d00870b7aa01fa4",
     "cortes": {
+      "quad:relacionados": [
+        4
+      ],
       "quad:criterios": [
-        0,
-        7
+        6
       ],
       "quad:regras": [
-        10
-      ],
-      "quad:agentes": [
-        0
+        7
       ],
       "quad:extensoes": [
         4
+      ],
+      "quad:correcoes": [
+        0
       ]
     }
   }

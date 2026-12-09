@@ -1,8 +1,8 @@
 Registro da execução dos testes que dá os números do TCC
-executada em 2026-11-10 19:58 UTC, Python 3.13.18 (Linux), com: python -m unittest discover -s testes -v
+executada em 2026-12-09 17:55 UTC, Python 3.13.18 (Linux), com: python -m unittest discover -s testes -v
 
-testes: 643
-passaram: 632
+testes: 651
+passaram: 640
 pulados: 11
   10 pulado(s): teste da janela: rode com GM_TESTE_GUI=1 (ver o texto no topo do arquivo)
   1 pulado(s): httpx não instalado
@@ -634,6 +634,14 @@ test_taverna (test_tcc.TestAgenteV1.test_taverna) ... ok
 test_partidas_longas (test_tcc.TestAgenteV1xV2.test_partidas_longas) ... ok
 test_redacao_do_formulario (test_tcc.TestAgenteV1xV2.test_redacao_do_formulario) ... ok
 test_roteiros_curtos (test_tcc.TestAgenteV1xV2.test_roteiros_curtos) ... ok
+test_etapas_da_memoria (test_tcc.TestCorrecoesDe09DeDezembro.test_etapas_da_memoria) ... ok
+test_fora_do_lugar_corrigido (test_tcc.TestCorrecoesDe09DeDezembro.test_fora_do_lugar_corrigido) ... ok
+test_inventario_dos_registros (test_tcc.TestCorrecoesDe09DeDezembro.test_inventario_dos_registros) ... ok
+test_lexico_so_do_treino (test_tcc.TestCorrecoesDe09DeDezembro.test_lexico_so_do_treino) ... ok
+test_o_texto_traz_as_correcoes (test_tcc.TestCorrecoesDe09DeDezembro.test_o_texto_traz_as_correcoes) ... ok
+test_registro_dos_modelos_e_sementes (test_tcc.TestCorrecoesDe09DeDezembro.test_registro_dos_modelos_e_sementes) ... ok
+test_releitura_dos_turnos_sem_alerta (test_tcc.TestCorrecoesDe09DeDezembro.test_releitura_dos_turnos_sem_alerta) ... ok
+test_variacao_por_partida (test_tcc.TestCorrecoesDe09DeDezembro.test_variacao_por_partida) ... ok
 test_a_ficha_na_rodada_12 (test_tcc.TestCorrecoesERodadas13e14.test_a_ficha_na_rodada_12) ... ok
 test_partidas_longas_por_agente (test_tcc.TestCorrecoesERodadas13e14.test_partidas_longas_por_agente) ... ok
 test_rodada_12_x_rodada_13 (test_tcc.TestCorrecoesERodadas13e14.test_rodada_12_x_rodada_13) ... ok
