@@ -15,7 +15,7 @@
 \chapter*{\textbf{APÊNDICE A – EXEMPLOS DE TURNO}}
 % ----------------------------------------------------------
 
-Dois turnos reais. No primeiro (Agente v1, Llama 3, Rodada 7, cenário da taverna, turno 4), o modelo propôs punir de novo a reputação ao entrar na loja, e a regra vetou a proposta. No segundo (Agente v2, Llama 3.2, Rodada 12, cenário de memória, turno 7), o modelo marcou uma ação comum como estranha e abalou a Sanidade sem motivo na cena; o teto do léxico e a regra da ficha recusaram as duas marcas.
+Turnos reais de três versões do agente, transcritos dos registros do pacote. No primeiro (Agente v1, Llama 3, Rodada 7, cenário da taverna, turno 4), o modelo propôs punir de novo a reputação ao entrar na loja, e a regra vetou a proposta. No segundo (Agente v2, Llama 3.2, Rodada 12, cenário de memória, turno 7), o modelo marcou uma ação comum como estranha e abalou a Sanidade sem motivo na cena; o teto do léxico e a regra da ficha recusaram as duas marcas. Os dois últimos são do Agente v4, o agente da versão entregue (Llama 3.2, Rodada 15, roteiro do confronto, repetição 2): no turno 1, a ficha respondeu à pergunta pela munição sem chamar o modelo; no turno 2, o modelo marcou uma pergunta como ato estranho, e o léxico a tratou como pergunta, sem dado nem punição.
 
 \begin{verbatim}
 AGENTE V1
@@ -38,6 +38,35 @@ Decisão do controle:
   ato: comum (léxico, teto: ação comum de percepção)
   sanidade: recusada (a narração não mostra o motivo)
 Estado após o turno: reputação 0, Sanidade inalterada
+
+AGENTE V4, TURNO 1
+Ação do jogador: Quantas balas eu tenho no revólver?
+Decisão do controle: consulta à ficha (o modelo não
+  é chamado)
+Resposta: "Você confere a munição: revólver (3 balas);
+  de reserva, caixa de balas."
+
+AGENTE V4, TURNO 2
+Ação do jogador: Quem é esse homem de manto?
+Formulário do modelo:
+  {"ato": "estranho", "local_atual": "porão do farol",
+   "objetos_na_cena": ["o cultista de manto",
+   "o corpo do pescador"], "narrativa": "O cultista
+   de manto olha para você com olhos frios [...]
+   'Este é o guardião do farol', ele diz [...]"}
+Decisão do controle:
+  ato: comum (léxico, teto: pergunta do jogador,
+    não é um ato)
+  dado: não rolado; munição: 3 balas (inalterada)
+  objeto no local: cultista de manto (mostrado na
+    narração)
+Estado após o turno: reputação 0, revólver com 3 balas
 \end{verbatim}
+
+% ----------------------------------------------------------
+\chapter*{\textbf{DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL}}
+% ----------------------------------------------------------
+
+Além dos modelos avaliados, que são objeto desta pesquisa, o trabalho contou com o apoio do assistente de inteligência artificial generativa Claude, da Anthropic, acessado pelo aplicativo Claude (nesta revisão final, com o modelo Claude Opus 5.5). A ferramenta foi empregada na revisão das traduções do \textit{corpus}, cujo rascunho foi feito com o Llama 3 executado localmente, e na escrita dos exemplos sintéticos de jogo (Fase 2); na escrita e na revisão do código do protótipo, dos testes automatizados e dos scripts de avaliação (Fase 3); na análise dos registros das rodadas e na preparação de tabelas, gráficos e do inventário por rodada (Fase 4); e na organização, redação e revisão do texto deste trabalho e do material de apresentação. Os resultados vêm de execuções reais dos modelos avaliados, cujos registros brutos estão no pacote do projeto, e os números das tabelas e do texto de resultados são recalculados a partir desses registros por testes automatizados. O uso da ferramenta não transfere a autoria nem a responsabilidade pelo conteúdo, uma vez que todo o material produzido com o seu auxílio foi revisado e validado pelos autores, que assumem integral responsabilidade pelo conteúdo final, conforme a Portaria CNPq n.º 2.664/2026 \cite{brasil2026} e as diretrizes de integridade do CNPq para o uso de inteligência artificial generativa \cite{cnpq2026}.
 
 \end{document}

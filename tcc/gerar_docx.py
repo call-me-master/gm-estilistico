@@ -95,7 +95,7 @@ REFERENCIAS = {
     "kabashkin2025": "KABASHKIN, Igor; ZERVINA, Olga; MISNEVS, Boriss. AI Narrative Modeling: How Machines' Intelligence Reproduces Archetypal Storytelling. **Information**, v. 16, n. 4, p. 319, 2025. Disponível em: https://doi.org/10.3390/info16040319. Acesso em: 28 out. 2025.",
     "lewis2020": "LEWIS, Patrick et al. Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks. In: ADVANCES IN NEURAL INFORMATION PROCESSING SYSTEMS, 33., 2020. **Proceedings** [...]. NeurIPS 2020, 2020. p. 9459-9474. Disponível em: https://arxiv.org/abs/2005.11401. Acesso em: 1 out. 2026.",
     "lovecraft1926": "LOVECRAFT, H. P. The Outsider. **Weird Tales**, Chicago, v. 7, n. 4, 1926. Domínio público.",
-    "lovecraft1928": "LOVECRAFT, H. P. The Call of Cthulhu. **Weird Tales**, Chicago, v. 11, n. 2, 1928. Domínio público.",
+    "lovecraft1928": "LOVECRAFT, H. P. The Call of Cthulhu. **Weird Tales**, Chicago, v. 11, n. 2, 1928. Domínio público. Edição digital usada na tradução: Project Gutenberg, eBook n. 68283, 2022. Disponível em: https://www.gutenberg.org/ebooks/68283. Acesso em: 9 dez. 2026.",
     "maleki2024": "MALEKI, Mahdi Farrokhi; ZHAO, Richard. **Procedural Content Generation in Games**: A Survey with Insights on Emerging LLM Integration. arXiv preprint arXiv:2410.15644, 2024. Disponível em: https://arxiv.org/abs/2410.15644. Acesso em: 28 out. 2025.",
     "meta2024": "META AI. **Introducing Meta Llama 3**: The most capable openly available LLM to date. 2024a. Disponível em: https://ai.meta.com/blog/meta-llama-3/. Acesso em: 1 out. 2026.",
     "meta2024b": "META AI. **Llama 3.2**: Revolutionizing edge AI and vision with open, customizable models. 25 set. 2024b. Disponível em: https://ai.meta.com/blog/llama-3-2-connect-2024-vision-edge-mobile-devices/. Acesso em: 18 out. 2026.",
@@ -433,6 +433,16 @@ def converter_corpo(tex: str) -> str:
 
 
 def pos_textual(tex: str, refs) -> str:
+    # declaração de uso de IA: depois do apêndice, em página nova (pedido dos autores, 09/12/2026). O texto dela é
+    # convertido antes da lista de referências, para que as obras que só ela cita entrem nessa lista.
+    decl_xml = []
+    if r"DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL" in tex:
+        dc = tex[tex.index(r"DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL"):]
+        dtit = re.search(r"(DECLARAÇÃO DE USO DE INTELIGÊNCIA ARTIFICIAL[^}]*)\}", dc).group(1)
+        dtexto = dc[dc.index("\n", dc.index("% ---")):dc.index(r"\end{document}")]
+        dtexto = re.sub(r"(?m)^\s*%.*$", "", dtexto).strip()
+        decl_xml = [f'<w:p><w:pPr><w:keepNext/><w:pageBreakBefore/>{ESP}<w:jc w:val="center"/></w:pPr>{run(dtit, {"b"})}</w:p>']
+        decl_xml += [texto_par(p_.strip(), refs) for p_ in re.split(r"\n\s*\n", dtexto) if p_.strip()]
     xml = [vazio(), titulo("REFERÊNCIAS")]
     for k in sorted(CITADAS, key=lambda k: REFERENCIAS[k].upper()):
         partes = re.split(r"\*\*(.*?)\*\*", REFERENCIAS[k])
@@ -454,9 +464,10 @@ def pos_textual(tex: str, refs) -> str:
             texto_par(intro, refs, keep=True)]
     linhas = verb.split("\n")
     for i, linha in enumerate(linhas):
-        segura = "<w:keepNext/>" if i < len(linhas) - 1 else ""
+        # (cada exemplo fica inteiro numa página; a quebra, se precisar, cai na linha em branco entre dois exemplos)
+        segura = "<w:keepNext/>" if i < len(linhas) - 1 and linha.strip() else ""
         xml.append(f'<w:p><w:pPr>{segura}<w:keepLines/><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="709"/></w:pPr>{run(linha.replace(" ", chr(160)), {"tt"}, 20)}</w:p>')
-    return "".join(xml)
+    return "".join(xml + decl_xml)
 
 
 def resumo(tex: str, refs):

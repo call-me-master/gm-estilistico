@@ -13,7 +13,7 @@ O GM-Estilístico, apresentado ao jogador com o nome \textit{Call Me Master}, é
 
 \subsection{Módulo de Memória}
 
-O estado do mundo inclui a ficha do personagem, a reputação social, o status dos NPCs, o inventário, os objetos visíveis em cada local, o local atual, os companheiros recrutados, a etapa da jornada e o registro de eventos. Esse estado é serializado em JSON, o que permite salvar uma partida e continuá-la depois. A memória tem dois níveis. A \textbf{memória curta} leva ao prompt os três últimos turnos, enquanto a \textbf{memória longa} guarda todos os turnos e, a cada ação, recupera os dois turnos antigos mais relacionados a ela por palavras-chave em comum, com peso dobrado para o que o próprio jogador disse. Essa recuperação é determinística e explicável e dispensa um segundo modelo de \textit{embeddings}, o que é importante num computador doméstico. Trata-se de uma forma simples de RAG \cite{lewis2020}. Além disso, os fatos que o jogador declara, identificados por um nome próprio ou por expressões como ``me chamo'' e ``minha missão'', ficam fixos no contexto. Quando o estado não cabe na janela de contexto do modelo, ele é encurtado em etapas: primeiro saem a história do personagem e o texto dos turnos anteriores e, depois, as lembranças antigas, mas o local, o inventário e os fatos declarados são sempre mantidos.
+O estado do mundo inclui a ficha do personagem, a reputação social, o status dos NPCs, o inventário, os objetos visíveis em cada local, o local atual, os companheiros recrutados, a etapa da jornada e o registro de eventos. Esse estado é serializado em JSON, o que permite salvar uma partida e continuá-la depois. A memória tem dois níveis. A \textbf{memória curta} leva ao prompt os três últimos turnos, enquanto a \textbf{memória longa} guarda todos os turnos e, a cada ação, recupera os dois turnos antigos mais relacionados a ela por palavras-chave em comum, com peso dobrado para o que o próprio jogador disse. Essa recuperação é determinística e explicável e dispensa um segundo modelo de \textit{embeddings}, o que é importante num computador doméstico. Trata-se de uma forma simples de RAG \cite{lewis2020}. Além disso, os fatos que o jogador declara, identificados por um nome próprio ou por expressões como ``me chamo'' e ``minha missão'', ficam fixos no contexto. Um fato pode, assim, chegar ao prompt por três caminhos, medidos separadamente na Seção 5: a recuperação por palavras-chave, que só o encontra quando a ação repete palavras do turno antigo; o fato declarado, mantido fixo no contexto e, no Agente v2, também colado à ação que trata dele, com o nome a citar; e, ainda no v2, o conserto da regra, que repõe a fala do jogador quando a cena omite o fato. Quando o fato chega junto à pergunta, o acerto mede o uso de um fato entregue no próprio turno, e não a recuperação de longo prazo. Quando o estado não cabe na janela de contexto do modelo, ele é encurtado em etapas: primeiro saem a história do personagem e o texto dos turnos anteriores e, depois, as lembranças antigas, mas o local, o inventário e os fatos declarados são sempre mantidos.
 
 \subsection{Módulo de Geração}
 
@@ -89,12 +89,12 @@ O Módulo de Estrutura implementa a Jornada do Herói em dez etapas, uma simplif
 
 \subsection{Interface}
 
-A interface conta com tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. As Figuras \ref{fig.jogo} e \ref{fig.ficha} mostram trechos de uma mesma tela, numa partida no estilo espada e feitiçaria ainda jogada com o Agente v1. A primeira traz uma ação, a narração e a atualização de estado aprovada, e a segunda, a ficha do personagem.
+A interface conta com tela inicial com pixel art animada por estilo, criação de personagem com ficha própria de cada estilo, escolha entre três cenários gerados pelo modelo (os tipos de lugar são sorteados pelo sistema para evitar repetição), animação dos dados, narração com efeito de digitação acompanhada de uma ``voz'' sintetizada (um som curto por sílaba, como nos jogos de texto clássicos), salvamento e carregamento de partidas e um Modo leve, que desliga os efeitos em computadores mais fracos. As Figuras \ref{fig.jogo} e \ref{fig.ficha} mostram trechos de uma mesma tela, numa partida no estilo espada e feitiçaria ainda jogada com o Agente v1. A primeira traz uma ação, o começo da narração e a atualização de estado aprovada, e a segunda, a ficha do personagem. A Figura \ref{fig.jogo} não mostra a versão entregue: ela ilustra a falha que motivou o Agente v2, e dois turnos do Agente v4, o agente da versão entregue, estão transcritos no Apêndice A.
 
 \begin{figure}[H]
 	\centering
-	\caption{Tela de jogo com o Agente v1: ação, narração e atualização de estado aprovada (recorte; transcrição no texto).}
-	\includegraphics[width=\textwidth]{figuras/tela_narracao_recorte.png}
+	\caption{Tela de jogo com o Agente v1: ação, começo da narração e atualização de estado aprovada (recorte ampliado; a narração continua além da borda, e a transcrição está no texto).}
+	\includegraphics[width=\textwidth]{figuras/tela_narracao_recorte_ampliado.png}
 	\caption*{Fonte: elaborado pelos autores.}
 	\label{fig.jogo}
 \end{figure}
@@ -109,7 +109,7 @@ Na transcrição do recorte da Figura \ref{fig.jogo}, aparecem a ação do jogad
 	\label{fig.ficha}
 \end{figure}
 
-\subsection{Extensões posteriores à avaliação}
+\subsection{Extensões posteriores à Rodada 12}
 
 Depois da Rodada 12, o protótipo recebeu as extensões resumidas no Quadro \ref{quad:extensoes}. As que não foram medidas com um modelo real contam com testes automatizados com geradores simulados, e as garantias do Agente v2 valem também no v3, no v4 e no novo estilo. A interface ganhou, ainda, um tema visual e um som ambiente para cada estilo, telas que se adaptam a janelas pequenas e efeitos sonoros sintetizados pelo próprio programa.
 
