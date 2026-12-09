@@ -5,6 +5,51 @@ de Narrativas de RPG com IA Generativa Baseada em Estilo Literário*
 (Cantagallo; Vieira), seguindo os quatro módulos da Fase 3 da
 metodologia (Seção 3).
 
+## Para a banca: rodar o jogo e reproduzir uma tabela do TCC
+
+A versão marcada **`v1.0-tcc`** é a que corresponde aos resultados do TCC: o código dos agentes tem o carimbo de
+revisão `3f560fdfbc`, o mesmo gravado nos registros da Rodada 16. Os registros brutos de todas as rodadas estão em
+`dados_avaliacao/`, e o `INVENTARIO_RODADAS.md` liga cada rodada aos seus arquivos, modelos, agentes e tabelas.
+
+```bash
+git clone https://github.com/USUARIO/gm-estilistico.git
+cd gm-estilistico
+git checkout v1.0-tcc
+python -m venv .venv
+# Windows (PowerShell): .venv\Scripts\Activate.ps1      Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+**Reproduzir uma tabela sem modelo e sem GPU (segundos).** Este comando refaz, a partir dos registros, a Tabela 7 do
+TCC (Agente v1 × Agente v2 nos roteiros curtos, Rodada 12): as decisões avulsas saem 91/120 → 105/120 no Llama 3.2
+(p = 0,029) e 112/120 → 114/120 no Llama 3 (p = 0,78), e a taverna, 49 → 41 e 44 → 50 em 50.
+
+```bash
+python comparar_agentes.py dados_avaliacao/rodada12
+```
+
+Para conferir de uma vez todos os números citados no texto do TCC, recalculados dos registros:
+
+```bash
+python -m unittest discover -s testes -p test_tcc.py -v
+```
+
+(Os dois comandos acima foram conferidos no Linux, com Python 3.13, em 09/12/2026.)
+
+**Rodar o jogo.** Sem modelo nenhum, com o backend simulado: `python main.py`. Com um modelo de verdade, instale o
+Ollama (https://ollama.com), baixe o modelo e abra a interface:
+
+```bash
+ollama pull llama3.2:3b
+python interface_grafica.py
+```
+
+**Repetir uma rodada com modelo real.** `rodada16.bat` (Windows) refaz a Rodada 16 (veja as opções no próprio
+arquivo). Para repetir com fidelidade, fixe o identificador do modelo, a versão do Ollama e o `num_ctx`, que os
+registros não gravam: o `ollama ps` de 30/09/2026, na máquina de avaliação, está em
+`dados_avaliacao/maquina_pessoal_ollama_ps_20260930.txt` (`llama3:latest` = `365c0bd3c000`, `llama3.2:3b` =
+`a80c4f17acd5`, contexto de 4096 *tokens*).
+
 ## Estrutura
 
 ```
