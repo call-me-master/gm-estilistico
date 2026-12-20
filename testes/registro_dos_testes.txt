@@ -1,5 +1,5 @@
 Registro da execução dos testes que dá os números do TCC
-executada em 2026-12-09 17:55 UTC, Python 3.13.18 (Linux), com: python -m unittest discover -s testes -v
+executada em 2026-12-20 15:16 UTC, Python 3.13.18 (Linux), com: python -m unittest discover -s testes -v
 
 testes: 651
 passaram: 640

@@ -12,8 +12,7 @@ revisão `3f560fdfbc`, o mesmo gravado nos registros da Rodada 16. Os registros 
 `dados_avaliacao/`, e o `INVENTARIO_RODADAS.md` liga cada rodada aos seus arquivos, modelos, agentes e tabelas.
 
 ```bash
-# clone este repositório (botão Code > HTTPS, no GitHub) e entre na versão marcada:
-git clone <endereço deste repositório>
+git clone https://github.com/call-me-master/gm-estilistico.git
 cd gm-estilistico
 git checkout v1.0-tcc
 python -m venv .venv
