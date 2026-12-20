@@ -5,7 +5,7 @@ de Narrativas de RPG com IA Generativa Baseada em Estilo Literário*
 (Cantagallo; Vieira), seguindo os quatro módulos da Fase 3 da
 metodologia (Seção 3).
 
-## Para a banca: rodar o jogo e reproduzir uma tabela do TCC
+## Como rodar
 
 A versão marcada **`v1.0-tcc`** é a que corresponde aos resultados do TCC: o código dos agentes tem o carimbo de
 revisão `3f560fdfbc`, o mesmo gravado nos registros da Rodada 16. Os registros brutos de todas as rodadas estão em
@@ -95,7 +95,7 @@ finetuning/            # Fase 2: montar_dataset.py, treinar_lora_colab.ipynb (Co
 ## Configurar no VS Code
 
 ```bash
-# 1. Descompacte o zip e abra a pasta gm_estilistico_prototipo no VS Code
+# 1. Abra no VS Code a pasta do projeto (a do git clone ou a extraída do zip)
 
 # 2. Crie e ative um ambiente virtual (Ctrl+Shift+P > "Python: Create Environment"
 #    faz isso pela interface; ou pelo terminal integrado):
@@ -205,7 +205,7 @@ decisões de estado que o modelo base. `python interface_grafica.py --lora` liga
 
 Os quatro módulos e o ciclo completo (Ação do Jogador → Motor de Jogo
 → Gerenciador de Estado → Interação Futura) estão implementados e
-cobertos por 643 testes automatizados (`testes/`), todos passando — 10 deles
+cobertos por 651 testes automatizados (`testes/`), todos passando — 10 deles
 abrem a janela do jogo e só rodam com a variável `GM_TESTE_GUI=1` (no PowerShell: `$env:GM_TESTE_GUI = "1"`; ver `testes/test_interface.py`),
 3 abrem a página da mesa num navegador (só onde o Playwright está instalado) e 1 lê
 os códigos QR com o OpenCV (idem) e 1 simula a queda da conexão pelo httpx (só onde o httpx está
@@ -248,7 +248,7 @@ python main.py
 
 **Importante primeiro: Ollama serve/roda modelos localmente, mas não
 treina modelos.** Ele não substitui a Fase 2 (fine-tuning) da
-metodologia — para isso ainda é preciso Colab/GPU (item 3 acima) e,
+metodologia — para isso ainda é preciso Colab/GPU (veja "Fine-tuning LoRA", abaixo) e,
 depois, opcionalmente importar o resultado no Ollama via um
 `Modelfile`. O que o Ollama resolve *agora*, sem GPU nenhuma, é rodar o
 Módulo de Geração de ponta a ponta com um LLM de verdade em vez do
@@ -285,15 +285,6 @@ e **"não encontrou o modelo"** (rode `ollama list` e use o nome exato em
 `--modelo-ollama`). A primeira resposta costuma demorar, porque o modelo é
 carregado na memória.
 
-### Estilo sem fine-tuning (caminho mais rápido com o que vocês já têm)
-
-Enquanto a Fase 2 não roda, dá para simular o efeito do fine-tuning por
-*prompting*: colem 3-5 trechos curtos do corpus-alvo dentro de
-`PROMPT_SISTEMA_PADRAO` (em `controle.py`), como exemplos do estilo
-desejado. Não é a mesma coisa que ajustar os pesos do modelo, mas com
-um LLM local decente o resultado já fica perceptivelmente mais próximo
-do estilo-alvo — e funciona hoje, sem GPU, sem Colab.
-
 ## Reduzir o tempo de resposta
 
 Três coisas ajudam, em ordem de impacto:
@@ -301,17 +292,16 @@ Três coisas ajudam, em ordem de impacto:
 1. **Modelo pequeno e generalista, não de código.** `qwen2.5-coder` é
    especializado em programação — além de gerar narrativas piores, não
    é necessariamente mais rápido que um modelo generalista do mesmo
-   tamanho. Para testar sem baixar nada novo, troquem para o
-   `llama3:latest` que vocês já têm (mais lento que um 3B por ser 8B,
-   mas generalista). Para algo pequeno **e** generalista — o melhor dos
-   dois mundos —, `ollama pull llama3.2:3b` é um bom próximo teste.
+   tamanho. Um generalista de 8B, como o `llama3:latest`, é mais lento
+   que um de 3B; para algo pequeno **e** generalista, use o
+   `llama3.2:3b` (`ollama pull llama3.2:3b`).
 2. **`--tokens-max` menor.** Controla `num_predict` (teto de tokens
-   gerados por turno). O padrão é 350; caiam para 150-200 se as cenas
+   gerados por turno). O padrão é 500; reduza para 150-200 se as cenas
    puderem ser mais curtas — resposta proporcionalmente mais rápida.
 3. **GPU vs. CPU.** Se o Ollama estiver rodando só na CPU, é
-   normal cada resposta levar vários segundos. Rodem `ollama ps`
+   normal cada resposta levar vários segundos. Rode `ollama ps`
    durante uma geração: se aparecer `100% GPU` no processador, já está
-   usando a placa de vídeo; se aparecer CPU, verifiquem os drivers
+   usando a placa de vídeo; se aparecer CPU, verifique os drivers
    (NVIDIA/CUDA ou AMD/ROCm, conforme a placa).
 
 A primeira resposta de cada sessão é sempre a mais lenta (o Ollama
@@ -423,7 +413,7 @@ leram.
 
 ### Modelo online com cota (PCs sem GPU)
 
-Na tela de modelos, a opção online usa a API da Anthropic com a chave de vocês. Cada sessão tem uma cota estimada de 60 mil tokens. Quando ela acaba, aparece "O Mestre está cansado e precisa dormir. Sessão encerrada — volte em X h", e a sessão volta depois de 6 h. A barra de status mostra a "energia do Mestre". Para mudar esses valores, edite `COTA_ONLINE_TOKENS` e `HORAS_DE_DESCANSO` em `interface_grafica.py`.
+Na tela de modelos, a opção online usa a API da Anthropic com a sua chave de API. Cada sessão tem uma cota estimada de 60 mil tokens. Quando ela acaba, aparece "O Mestre está cansado e precisa dormir. Sessão encerrada — volte em X h", e a sessão volta depois de 6 h. A barra de status mostra a "energia do Mestre". Para mudar esses valores, edite `COTA_ONLINE_TOKENS` e `HORAS_DE_DESCANSO` em `interface_grafica.py`.
 
 ### Efeitos e Modo leve
 
@@ -776,12 +766,11 @@ roteador de verdade (muitos vêm com o UPnP desligado).
 ## Gerar um .exe (Windows)
 
 Dá para empacotar a interface gráfica num único `.exe`, sem precisar
-instalar Python na máquina de quem for abrir — útil para levar para a
-apresentação. Duas ressalvas importantes: o `.exe` empacota **o app**,
+instalar Python na máquina de quem for abrir. Duas ressalvas importantes: o `.exe` empacota **o app**,
 não o Ollama nem o modelo — quem for rodar o `.exe` ainda precisa do
-Ollama instalado e rodando à parte; e não testei o build aqui (o
-PyInstaller gera um `.exe` só quando rodado *dentro* do Windows, não
-dá para gerar de fora).
+Ollama instalado e rodando à parte; e o build não é coberto pelos
+testes automatizados (o PyInstaller só gera o `.exe` quando rodado
+*dentro* do Windows).
 
 Com dois cliques em `gerar_exe.bat` (no Windows, na pasta do projeto já extraída do `.zip`: aberto de dentro
 do `.zip`, o Windows copia só o `.bat` para uma pasta temporária, sem o `requirements.txt`), ou à mão:
@@ -792,37 +781,19 @@ pyinstaller --onefile --windowed --name CallMeMaster --icon icone.ico interface_
 ```
 
 O executável aparece em `dist\CallMeMaster.exe`; aberto com dois cliques, mostra a tela de escolha de modelo. `--windowed` evita
-abrir um console atrás da janela; tirem essa opção numa primeira
-tentativa se quiserem ver mensagens de erro do próprio Python enquanto
-ajustam o build. Se o `.exe` reclamar de módulo faltando, rodem
+abrir um console atrás da janela; tire essa opção numa primeira
+tentativa se quiser ver mensagens de erro do próprio Python enquanto
+ajusta o build. Se o `.exe` reclamar de módulo faltando, rode
 `pyinstaller --onefile --windowed --hidden-import <nome_do_módulo> ...`
 com o nome que aparecer no erro.
 
-## Onde buscar o corpus
+## Corpus de estilo
 
-O `corpus/estilo.jsonl` (para o fine-tuning real) e os exemplos de
-estilo por *prompting* (acima) precisam de texto de domínio público no
-gênero-alvo. Duas opções:
-
-- **Em português — recomendado, já que o GM narra em português:**
-  *Noite na Taverna* (1855), de Álvares de Azevedo. É uma obra
-  fundadora do gótico/terror na literatura brasileira — cinco homens
-  reunidos numa taverna contam histórias macabras — e está em domínio
-  público (o autor morreu em 1852). Procurem "Noite na Taverna Álvares
-  de Azevedo texto completo" no [Domínio Público](
-  http://www.dominiopublico.gov.br) (portal do governo federal) ou na
-  Wikisource em português. É tematicamente bem próximo do exemplo que
-  já usamos no TCC (a cena da taverna), mas é terror gótico, não
-  "cósmico" no sentido lovecraftiano estrito — vale decidir se topam
-  ampliar a definição do gênero-alvo para isso.
-- **Em inglês — mais fiel ao "terror cósmico" citado no TCC:** contos
-  de H. P. Lovecraft anteriores a 1929, em domínio público nos EUA, via
-  [Project Gutenberg](https://www.gutenberg.org). Atenção: o
-  fine-tuning (ou os exemplos de estilo) ficam em inglês — para um GM
-  que narra em português, isso significa transferir o estilo em um
-  idioma e gerar no outro, o que é uma limitação a mais para discutir
-  no texto do TCC (traduções de Lovecraft já publicadas normalmente têm
-  copyright próprio, então não podem ser usadas como corpus).
+O `corpus/estilo.jsonl` tem 86 trechos de contos de H. P. Lovecraft, em domínio público, traduzidos para o
+português pela equipe, com apoio de modelos de linguagem, a partir do original em inglês: 70 de *The Call of
+Cthulhu* (edição do Project Gutenberg) e 16 de *The Outsider* (edição do The H. P. Lovecraft Archive). O campo
+`_origem` diz de que conto e trecho veio cada linha; a procedência e os contos descartados estão em
+`corpus/LEIA-ME.md`.
 
 ## Avaliação (Fase 4)
 
